@@ -204,6 +204,13 @@ jobs:
         with:
           name: desktop-${{ matrix.nome }}
           path: pacote/
+      # Instalador do PR, sem assinatura de atualização, só para testar à mão antes do merge.
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: teste-desktop-${{ matrix.nome }}
+          path: target/release/bundle/${{ matrix.pacote }}/RenanTalk_*.${{ matrix.pacote == 'nsis' && 'exe' || 'AppImage' }}
+          retention-days: 7
 
   release:
     # O APK e o app em Rust não seguram Windows/Linux do Python: se o job android ou desktop falhar, o release sai sem eles.
