@@ -3,6 +3,7 @@ import concurrent.futures
 import contextlib
 import ctypes
 import os
+import threading
 import time
 import winsound
 
@@ -14,12 +15,23 @@ from bandeja import Bandeja  # noqa: F401  (reexportado para o ditado)
 from luz import Luz  # noqa: F401
 
 _mutex = None
+_com = threading.local()
+
+
+def com_na_thread() -> None:
+    """Inicializa o COM nesta thread, uma vez. A WASAPI do PortAudio só liga em thread com COM (o PortAudio inicia o
+    COM só na thread principal): sem ele o start falha com 'Unanticipated host error' e o áudio cai na MME, lenta.
+    Chamar nas threads que abrem ou ligam áudio; elas vivem o app todo, então não há CoUninitialize."""
+    if not getattr(_com, "ok", False):
+        ctypes.windll.ole32.CoInitializeEx(None, 0)  # MTA; já iniciado (S_FALSE ou outro modelo) serve igual
+        _com.ok = True
 
 
 def _abrir_saida(callback):
     """Saída mono para os bipes: WASAPI com latência baixa (~10-20 ms); se não abrir, a saída padrão (MME, ~90 ms)."""
     import sounddevice as sd
 
+    com_na_thread()
     kw = dict(samplerate=ajustes.FREQ_BIPE_TAXA, channels=1, dtype="float32", latency="low", callback=callback)
     api = next((i for i, a in enumerate(sd.query_hostapis()) if a["name"] == "Windows WASAPI"), None)
     padrao = sd.query_hostapis(api)["default_output_device"] if api is not None else -1
@@ -28,7 +40,7 @@ def _abrir_saida(callback):
         if padrao < 0:
             raise RuntimeError("sem saída padrão na WASAPI")
         fluxo = sd.OutputStream(device=padrao, extra_settings=sd.WasapiSettings(auto_convert=True), **kw)
-        fluxo.start()  # o start também pode falhar (o microfone falhou aqui na WASAPI): conta como não abrir
+        fluxo.start()  # o start também pode falhar: conta como não abrir
         return fluxo
     except Exception as e:  # noqa: BLE001
         log(f"saída do bipe pela WASAPI não abriu ({e!r}), usando a padrão")
