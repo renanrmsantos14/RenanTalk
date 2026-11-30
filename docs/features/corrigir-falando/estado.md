@@ -3,7 +3,7 @@
 - Nível: 1 (um comportamento novo no desktop; sem schema, flow ou dado real)
 - Etapa: 5 de 5 Entregar (PR em rascunho)
 - Próximo passo: QA do Renan no Windows (notebook Betinhos-Renan) · com você
-- Branch e PR: t3/corrigir-ditado-por-voz · PR em rascunho
+- Branch e PR: t3/corrigir-ditado-por-voz · PR #20 (rascunho)
 - Protótipo: sem protótipo (a única tela tocada é um cartão de atalho igual aos que já existem)
 - Go: não se aplica (nível 1); ideia escolhida pelo Renan, trabalho autônomo de madrugada
 - PROD: ainda não (sem release; PR em rascunho)
