@@ -230,10 +230,11 @@ const POSICOES: [&str; 2] = ["embaixo", "topo"];
 const TEMAS: [&str; 3] = ["sistema", "claro", "escuro"];
 const MODOS: [&str; 4] = ["literal", "revisado", "formal", "whatsapp"];
 /// (chave, padrão, para que serve): nenhum atalho pode repetir nem conter outro (mesma regra do Python).
-const ATALHOS: [(&str, &str, &str); 3] = [
+const ATALHOS: [(&str, &str, &str); 4] = [
     ("atalho_ditar", "ctrl+win", "ditar"),
     ("atalho_colar", "alt+win+v", "colar o último ditado"),
     ("atalho_traduzir", "shift+win", "traduzir"),
+    ("atalho_corrigir", "alt+win+c", "corrigir falando"),
 ];
 const COMANDOS: [&str; 6] = ["nova_linha", "ponto_final", "virgula", "interrogacao", "abre_parenteses", "fecha_parenteses"];
 
@@ -870,6 +871,16 @@ mod testes {
     fn padrao_do_traduzir_nao_conflita_com_os_outros() {
         let (d, c, t) = (ATALHOS[0].1, ATALHOS[1].1, ATALHOS[2].1);
         assert!(!atalhos_conflitam(t, d) && !atalhos_conflitam(t, c) && validar_atalho(t).as_deref() == Some(t));
+    }
+
+    #[test]
+    fn padroes_dos_atalhos_validos_e_sem_conflito() {
+        for (i, (chave, a, _)) in ATALHOS.iter().enumerate() {
+            assert_eq!(validar_atalho(a).as_deref(), Some(*a), "{chave}");
+            for (_, b, _) in &ATALHOS[i + 1..] {
+                assert!(!atalhos_conflitam(a, b), "{a} x {b}");
+            }
+        }
     }
 
     #[test]

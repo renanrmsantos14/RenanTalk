@@ -23,6 +23,9 @@ ICONE = os.path.join(ICONES, "renantalk.ico")  # Windows
 ICONE_PNG = os.path.join(ICONES, "renantalk-64.png")  # Linux
 VOCAB_PADRAO = ["Betinhos", "Betinhos Executive Service", "Dataverse", "Power Apps", "Power Automate", "Power BI",
                 "SharePoint", "Microsoft 365", "RD Station", "WebResource", "Planner", "Teams", "WhatsApp"]
+# trecho do nome do app (minúsculas) que indica terminal: no Linux cola com Ctrl+Shift+V; corrigir falando recusa
+TERMINAIS = ("terminal", "xterm", "urxvt", "kitty", "alacritty", "konsole", "tilix", "terminator", "wezterm", "foot",
+             "cmd", "powershell", "pwsh", "conhost", "mintty")
 LIMITE_VOCAB = 850  # caracteres; o Whisper só aproveita ~224 tokens de contexto
 
 os.makedirs(PASTA, exist_ok=True)
@@ -30,6 +33,16 @@ if ANTIGA and not os.path.exists(ARQ_CHAVE) and os.path.exists(os.path.join(ANTI
     import shutil
 
     shutil.copy2(os.path.join(ANTIGA, "chave.txt"), ARQ_CHAVE)
+
+
+def esperar(condicao, limite: float) -> bool:
+    """Espera condicao() ficar verdadeira, checando a cada 20 ms; False se passar do limite (s)."""
+    fim = time.time() + limite
+    while not condicao():
+        if time.time() > fim:
+            return False
+        time.sleep(0.02)
+    return True
 
 
 def log(msg: str) -> None:

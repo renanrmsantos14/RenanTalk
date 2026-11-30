@@ -101,7 +101,8 @@ class Luz:
 
     # API usada pelo ditado
     def definir(self, estado: str, ingles: bool = False) -> None:
-        if estado == "rec":
+        acender = estado == "rec" or (estado == "erro" and self.estado == "idle")  # recusa sem ter gravado
+        if acender:
             self.cfg = ajustes.ler()["luz"]  # vale a partir deste ditado
             self.ingles = ingles
             self.ligada = self.cfg["ligada"]
@@ -110,7 +111,7 @@ class Luz:
                 self.estado = "idle"
                 self.evento.set()
             return
-        if estado == "rec":
+        if acender:
             self.reposicionar = True
             self.nivel = 0.0
         self.estado = estado

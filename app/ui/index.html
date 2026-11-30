@@ -166,6 +166,7 @@ textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(59,130,246,.2)}
       <div class="add"><input id="aapp" placeholder="Aplicativo" maxlength="60" aria-label="Aplicativo"><select class="sel" id="amodo" aria-label="Modo do aplicativo"></select><button class="btn" id="aadd">Adicionar</button></div>
       <div class="msg" id="amsg"></div></div>
     <div class="card"><div>Traduzir para inglês</div><div class="k">Segure o atalho de traduzir (em Ditado e som), fale em português e solte: cola em inglês.</div></div>
+    <div class="card"><div>Corrigir falando</div><div class="k">Logo depois de colar, segure o atalho de corrigir (em Ditado e som) e diga a mudança: o trecho colado é trocado no lugar. Se a IA falhar, o campo fica como estava e a luz acende vermelha.</div></div>
   </section>
   <section class="pane" id="hist">
     <div class="hhead"><div><h1>Histórico</h1><p class="sub">Seus ditados ficam só neste computador, por 30 dias. O áudio não é guardado.</p></div>
@@ -200,6 +201,9 @@ textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(59,130,246,.2)}
       <div class="msg amsg"></div></div>
     <div class="card atalho" data-chave="atalho_traduzir"><div class="row"><div><div>Atalho de traduzir</div><div class="k">Segure, fale em português e solte: cola em inglês (usa a IA da Groq).</div></div><kbd class="atalhov">Shift + Win</kbd></div>
       <div class="mods"><button class="mod" data-m="ctrl">Ctrl</button><button class="mod" data-m="alt">Alt</button><button class="mod" data-m="shift">Shift</button><button class="mod" data-m="win">Win</button><span class="k">+</span><select class="sel tecla" aria-label="Tecla extra do atalho de traduzir"></select></div>
+      <div class="msg amsg"></div></div>
+    <div class="card atalho" data-chave="atalho_corrigir"><div class="row"><div><div>Atalho de corrigir falando</div><div class="k">Até 10 s depois de colar, segure e diga a mudança (“troca terça por quarta”, “mais curto”): o trecho colado é trocado no lugar. Digitou algo no meio, a correção não vale.</div></div><kbd class="atalhov">Alt + Win + C</kbd></div>
+      <div class="mods"><button class="mod" data-m="ctrl">Ctrl</button><button class="mod" data-m="alt">Alt</button><button class="mod" data-m="shift">Shift</button><button class="mod" data-m="win">Win</button><span class="k">+</span><select class="sel tecla" aria-label="Tecla extra do atalho de corrigir"></select></div>
       <div class="msg amsg"></div></div>
   </section>
   <section class="pane" id="apar">

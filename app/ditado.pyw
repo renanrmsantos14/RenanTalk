@@ -1,6 +1,7 @@
 """RenanTalk: ditado por voz com Groq (Whisper large-v3), para Windows e Linux (X11).
 
 Segure Ctrl + Win (Ctrl + Super no Linux), fale e solte: o texto é colado onde estiver o cursor.
+Logo depois, segure Alt + Win + C e diga a mudança ("troca terça por quarta"): o trecho colado é trocado no lugar.
 Ícone na bandeja: configurações, procurar atualização, ver log, sair.
 Dados (chave, vocabulário, log): %APPDATA%\\RenanTalk no Windows, ~/.config/RenanTalk no Linux.
 """
@@ -25,10 +26,11 @@ import sounddevice as sd
 
 import ajustes
 import atualizador
+import corrigir
 import escrita
 import historico
 import substituicoes
-from comum import WINDOWS, cabecalhos_groq, conferir_modelos, fechar_janela, ler_chave, log, prompt_vocabulario
+from comum import WINDOWS, cabecalhos_groq, conferir_modelos, esperar, fechar_janela, ler_chave, log, prompt_vocabulario
 
 if WINDOWS:
     import plataforma_windows as plat
@@ -48,7 +50,9 @@ gravando = False
 quadros: list[bytes] = []
 inicio = 0.0
 outra_tecla = False
-traduzir = False  # o ditado em andamento veio do atalho de traduzir
+tipo = "iniciar"  # atalho que começou o ditado em andamento: "iniciar" (ditar), "traduzir" ou "corrigir"
+ultimo: corrigir.Trecho | None = None  # último trecho colado, para corrigir falando; None = esquecido
+teclando = False  # o próprio app está mandando teclas (Ctrl+V, Shift+←): não contam como digitação
 trava = threading.Lock()
 # Uma thread só para abaixar e restaurar o volume dos outros apps: mantém a ordem, não segura o hook do teclado
 # e, no Windows, as sessões de áudio (COM) são usadas na mesma thread em que foram lidas.
@@ -122,24 +126,36 @@ def iniciar_fluxo() -> None:
         fluxo.start()
 
 
-def comecar(em_ingles: bool = False) -> None:
-    global gravando, inicio, outra_tecla, traduzir
+def falhar(mensagem: str) -> None:
+    log(mensagem)  # nunca o conteúdo
+    LUZ.definir("erro")
+    plat.bipe(300, 250)
+
+
+def recusar(motivo: str) -> None:
+    falhar(f"corrigir: não trocou ({motivo})")
+
+
+def comecar(tipo_novo: str = "iniciar") -> None:
+    global gravando, inicio, outra_tecla, tipo
+    # o app é conferido depois, fora da thread do teclado (a conexão X do Linux não é thread-safe)
+    if tipo_novo == "corrigir" and (motivo := corrigir.bloqueio(ultimo, ultimo and ultimo.app, time.time())):
+        recusar(motivo)  # na hora, sem gravar: nada para corrigir
+        return
     with trava:
         if gravando:
             return
         quadros.clear()
-        outra_tecla, traduzir = False, em_ingles
+        outra_tecla, tipo = False, tipo_novo
         inicio = time.time()
         try:
             iniciar_fluxo()
         except Exception as e:  # noqa: BLE001 - sem microfone nenhum: avisa em vez de falhar calado
-            log(f"erro: nenhum microfone abriu ({e!r})")
-            LUZ.definir("erro")
-            plat.bipe(300, 250)
+            falhar(f"erro: nenhum microfone abriu ({e!r})")
             return
         gravando = True
         fila_volume.submit(abaixar_volume)  # dentro da trava: o parar() não enfileira a restauração antes
-    LUZ.definir("rec", em_ingles)  # inglês: bandeira dos EUA sobre a luz
+    LUZ.definir("rec", tipo_novo == "traduzir")  # inglês: bandeira dos EUA sobre a luz
     plat.bipe(880, 60)
 
 
@@ -148,6 +164,27 @@ def marcar_outra_tecla(qual: str) -> None:
     if not outra_tecla:
         log(f"outra tecla: {qual}")
     outra_tecla = True  # Ctrl+Win+outra tecla = atalho do sistema, não ditado
+    esquecer()  # a tecla pode ter chegado ao campo
+
+
+def esquecer() -> None:
+    """Tecla comum apertada: o cursor ou o texto podem ter mudado, o último trecho não é mais corrigível."""
+    global ultimo
+    if not teclando:
+        ultimo = None
+
+
+def colar(texto: str, app: str) -> corrigir.Trecho:
+    """Cola e guarda o trecho para corrigir falando."""
+    global teclando, ultimo
+    teclando = True
+    try:
+        colou = plat.colar(texto)
+    finally:
+        teclando = False
+    trecho = corrigir.Trecho(texto, app, time.time())
+    ultimo = trecho if colou else None  # não colou: Shift+← apagaria texto do usuário
+    return trecho
 
 
 def parar() -> None:
@@ -156,10 +193,10 @@ def parar() -> None:
         if not gravando:
             return
         gravando = False
-        em_ingles = traduzir  # lido na trava: um comecar() logo depois não troca o modo deste ditado
+        tipo_atual, comecou = tipo, inicio  # lidos na trava: um comecar() logo depois não troca este ditado
         fluxo.stop()
         fila_volume.submit(restaurar_volume)
-    duracao = time.time() - inicio
+    duracao = time.time() - comecou
     log(f"gravou {duracao:.1f}s, outra_tecla={outra_tecla}")
     if outra_tecla or duracao < MINIMO_S:
         LUZ.definir("done")
@@ -171,7 +208,11 @@ def parar() -> None:
         return
     LUZ.definir("proc")
     plat.bipe(660, 60)
-    threading.Thread(target=transcrever_e_colar, args=(audio, duracao, em_ingles), daemon=True).start()
+    if tipo_atual == "corrigir":
+        alvo, args = corrigir_falando, (audio, comecou)
+    else:
+        alvo, args = transcrever_e_colar, (audio, duracao, tipo_atual == "traduzir")
+    threading.Thread(target=alvo, args=args, daemon=True).start()
 
 
 def wav(audio: bytes) -> bytes:
@@ -224,16 +265,66 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
                 final = texto
             pedido = "ingles" if em_ingles else escrita.modo_para(app, a)
             final, modo = escrita.aplicar(final, pedido)  # nunca levanta
-            plat.colar(final + " ")
+            colado = colar(final + " ", app)
             if modo != pedido and pedido in escrita.INSTRUCOES:  # a IA falhou: colou o literal, avisa com bipe grave
                 plat.bipe(300, 150)
         LUZ.definir("done")  # antes de gravar: banco travado ou recálculo das sugestões não atrasam o texto nem a luz
         if texto:
-            historico.gravar(final, app=app, modo=modo, idioma=a["idioma"], duracao_s=duracao, original=texto)  # nunca levanta
+            colado.id = historico.gravar(final, app=app, modo=modo, idioma=a["idioma"], duracao_s=duracao,
+                                         original=texto)  # nunca levanta
     except Exception as e:  # noqa: BLE001 - qualquer falha vira log, luz vermelha e bipe grave
-        log(f"erro: {e!r}")
-        LUZ.definir("erro")
-        plat.bipe(300, 250)
+        falhar(f"erro: {e!r}")
+
+
+def trocar_trecho(audio: bytes, quando: float) -> str | None:
+    """Corrigir falando: aplica a instrução falada ao último trecho e o troca no campo. Devolve o motivo de não ter
+    trocado (o campo fica intacto) ou None. `quando` é a hora em que o atalho foi apertado."""
+    global teclando, ultimo
+    trecho = ultimo
+    if motivo := corrigir.bloqueio(trecho, plat.app_ativo(), quando):  # antes do Whisper: não gasta à toa
+        return motivo
+    instrucao = transcrever(audio)
+    if not instrucao:
+        return "instrução vazia"
+    anterior = trecho.texto.strip()
+    antes, _, depois = trecho.texto.partition(anterior)  # quebra de linha ("nova linha") e espaço das pontas ficam
+    novo = escrita.corrigir(anterior, instrucao)  # nunca levanta
+    if novo is None:
+        return "a IA falhou"
+    if novo == anterior:
+        return "a IA devolveu o mesmo texto"
+    if not esperar(lambda: not plat.modificador_apertado(), 2):  # com Win/Shift apertados, Shift+← vira outro atalho
+        return "as teclas do atalho continuaram apertadas"
+    if ultimo is not trecho or plat.app_ativo() != trecho.app:  # digitou, colou ou trocou de janela nesse meio-tempo
+        return "o campo mudou durante a correção"
+    texto = antes + novo + depois
+    teclando = True
+    try:
+        trocou = plat.substituir(corrigir.teclas(trecho.texto), texto)
+    finally:
+        teclando = False
+    if not trocou:
+        ultimo = None
+        return "área de transferência ocupada (o trecho pode ter ficado selecionado)"
+    ultimo = corrigir.Trecho(texto, trecho.app, time.time(), trecho.id)  # dá para corrigir de novo
+    if trecho.id is not None:  # colar último e o histórico seguem o texto que ficou no campo
+        try:
+            historico.editar(trecho.id, novo)
+        except Exception as e:  # noqa: BLE001 - o campo já foi trocado: histórico desatualizado não vira luz vermelha
+            log(f"corrigir: histórico não atualizou ({type(e).__name__})")
+    return None
+
+
+def corrigir_falando(audio: bytes, quando: float) -> None:
+    try:
+        motivo = trocar_trecho(audio, quando)
+    except Exception as e:  # noqa: BLE001 - Whisper fora do ar e afins: o campo não foi tocado
+        motivo = f"erro {type(e).__name__}"
+    if motivo:
+        recusar(motivo)
+    else:
+        log("corrigir: trocado")
+        LUZ.definir("done")
 
 
 def colar_ultimo(atraso: float = 0.0) -> None:
@@ -251,7 +342,7 @@ def colar_ultimo(atraso: float = 0.0) -> None:
                 log("colar último: histórico vazio")
                 plat.bipe(300, 150)
                 return
-            plat.colar(itens[0]["texto"] + " ")
+            colar(itens[0]["texto"] + " ", plat.app_ativo()).id = itens[0].get("id")
             log("colar último: colado")
         except Exception as e:  # noqa: BLE001 - nunca derruba o app; o motivo vai ao log
             log(f"colar último: falhou ({type(e).__name__})")
@@ -311,4 +402,4 @@ if __name__ == "__main__":
     threading.Thread(target=ajustes.escrever_dispositivos, daemon=True).start()
     threading.Thread(target=historico.ciclo_retencao, daemon=True).start()  # apaga > 30 dias ao iniciar e 1x por dia
     threading.Thread(target=conferir_modelos, args=(MODELO, escrita.MODELO), daemon=True).start()
-    plat.rodar(comecar, parar, marcar_outra_tecla, lambda: gravando, lambda: colar_ultimo(0.1))
+    plat.rodar(comecar, parar, marcar_outra_tecla, lambda: gravando, lambda: colar_ultimo(0.1), esquecer)
