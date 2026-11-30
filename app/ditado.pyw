@@ -148,6 +148,10 @@ def comecar(tipo_novo: str = "iniciar") -> None:
         quadros.clear()
         outra_tecla, tipo = False, tipo_novo
         inicio = time.time()
+        # bipe e luz antes de ligar o microfone: o bipe leva dezenas de ms para sair e a pessoa leva ~200 ms para
+        # reagir a ele, tempo em que o fluxo (já aberto desde o início do app) liga; antes o bipe esperava o start()
+        plat.bipe(880, 60)
+        LUZ.definir("rec", tipo_novo == "traduzir")  # inglês: bandeira dos EUA sobre a luz
         try:
             iniciar_fluxo()
         except Exception as e:  # noqa: BLE001 - sem microfone nenhum: avisa em vez de falhar calado
@@ -155,8 +159,7 @@ def comecar(tipo_novo: str = "iniciar") -> None:
             return
         gravando = True
         fila_volume.submit(abaixar_volume)  # dentro da trava: o parar() não enfileira a restauração antes
-    LUZ.definir("rec", tipo_novo == "traduzir")  # inglês: bandeira dos EUA sobre a luz
-    plat.bipe(880, 60)
+    log(f"microfone ligado em {(time.time() - inicio) * 1000:.0f} ms")
 
 
 def marcar_outra_tecla(qual: str) -> None:
@@ -398,6 +401,8 @@ if __name__ == "__main__":
         bandeja.abrir_configuracoes("key")
     elif "--janela" in sys.argv:  # reiniciado por uma atualização com a janela aberta: reabre em Sobre
         bandeja.abrir_configuracoes("sob")
+    with contextlib.suppress(Exception):  # abre o microfone já (sem ligar): o primeiro ditado não espera abrir
+        garantir_fluxo()
     threading.Thread(target=ciclo_atualizacao, daemon=True).start()
     threading.Thread(target=ajustes.escrever_dispositivos, daemon=True).start()
     threading.Thread(target=historico.ciclo_retencao, daemon=True).start()  # apaga > 30 dias ao iniciar e 1x por dia

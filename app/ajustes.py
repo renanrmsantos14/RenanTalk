@@ -2,10 +2,13 @@
 
 Chaves desconhecidas são preservadas ao salvar (atalhos extras e modos virão depois).
 """
+import functools
+import io
 import json
 import math
 import os
 import threading
+import wave
 
 import numpy as np
 
@@ -247,6 +250,18 @@ def onda_bipe(freq: int, ms: int, volume: int, taxa: int = FREQ_BIPE_TAXA) -> np
     t = np.arange(int(taxa * ms / 1000)) / taxa
     env = np.minimum(1, np.minimum(t, t[::-1]) / 0.008)  # sem estalo no começo e no fim
     return (max(0, min(100, volume)) / 100 * np.sin(2 * np.pi * freq * t) * env).astype(np.float32)
+
+
+@functools.lru_cache(maxsize=16)
+def wav_bipe(freq: int, ms: int, volume: int) -> bytes:
+    """O bipe como WAV 16 bits mono, pronto para tocar da memória (winsound). Guardado: gerado uma vez por tom."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(FREQ_BIPE_TAXA)
+        w.writeframes((onda_bipe(freq, ms, volume) * 32767).astype("<i2").tobytes())
+    return buf.getvalue()
 
 
 def bipe(freq: int, ms: int) -> None:

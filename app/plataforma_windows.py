@@ -1,7 +1,9 @@
 """Peças do RenanTalk específicas do Windows: atalho, colar, bipe, instância única, luz e bandeja."""
 import ctypes
 import os
+import threading
 import time
+import winsound
 
 import keyboard
 
@@ -14,7 +16,20 @@ _mutex = None
 
 
 def bipe(freq: int, ms: int) -> None:
-    ajustes.bipe(freq, ms)  # tom gerado, com o volume dos ajustes (winsound.Beep não tem volume)
+    """Tom gerado, no volume dos ajustes, tocado da memória pelo winsound numa thread: não espera o PortAudio abrir
+    um fluxo de saída a cada bipe (o sd.play fazia isso e atrasava o bipe de início)."""
+    volume = ajustes.ler()["volume"]
+    if volume <= 0:
+        return
+    dados = ajustes.wav_bipe(freq, ms, volume)
+    threading.Thread(target=_tocar, args=(dados, freq, ms), daemon=True).start()
+
+
+def _tocar(dados: bytes, freq: int, ms: int) -> None:
+    try:
+        winsound.PlaySound(dados, winsound.SND_MEMORY | winsound.SND_NODEFAULT)  # SND_ASYNC não aceita memória
+    except Exception:  # noqa: BLE001 - sem saída pelo winsound: tenta o caminho antigo
+        ajustes.bipe(freq, ms)
 
 
 # ---------- colar sem deixar rastro na área de transferência ----------

@@ -131,6 +131,16 @@ class Som(unittest.TestCase):
         self.assertAlmostEqual(float(abs(ajustes.onda_bipe(880, 60, 30)).max()), 0.3, delta=0.01)
         self.assertEqual(float(abs(ajustes.onda_bipe(880, 60, 0)).max()), 0.0)
 
+    def test_wav_do_bipe_tem_o_tom_inteiro(self):
+        import wave
+
+        import numpy as np
+        with wave.open(io.BytesIO(ajustes.wav_bipe(880, 60, 30))) as w:
+            self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate()), (1, 2, ajustes.FREQ_BIPE_TAXA))
+            self.assertEqual(w.getnframes(), int(ajustes.FREQ_BIPE_TAXA * 0.06))
+            pico = abs(np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.int32)).max()
+        self.assertAlmostEqual(pico / 32767, 0.3, delta=0.01)
+
     def test_volume_zero_nao_toca(self):
         sd = mock.MagicMock()
         with mock.patch.dict(sys.modules, {"sounddevice": sd}), mock.patch.object(ajustes, "ler", return_value={"volume": 0}):
