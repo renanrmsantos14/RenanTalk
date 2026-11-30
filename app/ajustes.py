@@ -21,7 +21,7 @@ COMANDOS = ("nova_linha", "ponto_final", "virgula", "interrogacao", "abre_parent
 PADROES = {"volume": 60, "microfone": "", "idioma": "pt", "atalho_ditar": "ctrl+win", "atalho_colar": "alt+win+v",
            "luz": {"ligada": True, "cor": "azul", "espessura": "media", "posicao": "embaixo"},
            "tema": "sistema", "notificacoes": True, "abaixar_outros": False, "volume_outros": 30,
-           "microfone_pronto": True,  # microfone sempre ligado: o ditado começa na hora (só guarda o áudio no atalho)
+           "microfone_pronto": False,  # True = microfone sempre ligado: começa na hora, mas o ícone de mic fica aceso
            "comandos": {c: True for c in COMANDOS},
            "atalho_traduzir": "shift+win", "atalho_corrigir": "alt+win+c", "modo": "literal",
            "modos_apps": {"outlook": "formal", "olk": "formal", "whatsapp": "whatsapp", "code": "literal"}}  # olk = Outlook novo
@@ -312,6 +312,24 @@ def escrever_dispositivos() -> None:
         _gravar_json(ARQ_DISPOSITIVOS, {"dispositivos": listar_entradas()})
     except Exception as e:  # noqa: BLE001
         _log(f"dispositivos: não consegui listar ({e!r})")
+
+
+def indice_wasapi(nome: str, dispositivos: list[dict], apis: list[dict]) -> int | None:
+    """Índice do microfone na WASAPI do Windows, que liga bem mais rápido que a MME (padrão do PortAudio).
+
+    Nome vazio = entrada padrão da WASAPI. A MME corta o nome em 31 caracteres, então o nome salvo pode ser o
+    começo do nome WASAPI. None = sem WASAPI ou microfone não achado nela (fica no caminho antigo)."""
+    api = next((i for i, a in enumerate(apis) if a.get("name") == "Windows WASAPI"), None)
+    if api is None:
+        return None
+    if not nome:
+        padrao = apis[api].get("default_input_device", -1)
+        return padrao if padrao is not None and padrao >= 0 else None
+    entradas = [(i, d["name"]) for i, d in enumerate(dispositivos)
+                if d.get("hostapi") == api and d["max_input_channels"] > 0]
+    exato = [i for i, n in entradas if n == nome]
+    comeco = [i for i, n in entradas if n.startswith(nome)]
+    return (exato or comeco or [None])[0]
 
 
 def indice_do_microfone(nome: str, dispositivos: list[dict]) -> int | None:

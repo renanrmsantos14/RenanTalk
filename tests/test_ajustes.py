@@ -131,6 +131,20 @@ class Som(unittest.TestCase):
         self.assertAlmostEqual(float(abs(ajustes.onda_bipe(880, 60, 30)).max()), 0.3, delta=0.01)
         self.assertEqual(float(abs(ajustes.onda_bipe(880, 60, 0)).max()), 0.0)
 
+    def test_indice_wasapi(self):
+        apis = [{"name": "MME", "default_input_device": 0}, {"name": "Windows WASAPI", "default_input_device": 3}]
+        devs = [{"name": "Microfone (Realtek(R) Audio)", "hostapi": 0, "max_input_channels": 2},
+                {"name": "Microfone (HyperX QuadCast S - ", "hostapi": 0, "max_input_channels": 2},  # MME: 31 letras
+                {"name": "Alto-falantes (Realtek)", "hostapi": 1, "max_input_channels": 0},
+                {"name": "Microfone (Realtek(R) Audio)", "hostapi": 1, "max_input_channels": 2},
+                {"name": "Microfone (HyperX QuadCast S - Chat)", "hostapi": 1, "max_input_channels": 1}]
+        self.assertEqual(ajustes.indice_wasapi("", devs, apis), 3)
+        self.assertEqual(ajustes.indice_wasapi("Microfone (Realtek(R) Audio)", devs, apis), 3)
+        self.assertEqual(ajustes.indice_wasapi("Microfone (HyperX QuadCast S - ", devs, apis), 4)
+        self.assertIsNone(ajustes.indice_wasapi("Mic USB", devs, apis))
+        self.assertIsNone(ajustes.indice_wasapi("", devs, apis[:1]))  # sem WASAPI (Linux)
+        self.assertIsNone(ajustes.indice_wasapi("", devs, [apis[0], {"name": "Windows WASAPI", "default_input_device": -1}]))
+
     def test_wav_do_bipe_tem_o_tom_inteiro(self):
         import wave
 
@@ -432,6 +446,17 @@ class Ditado(unittest.TestCase):
             d.parar()
         d.fluxo = None
         return fluxo, ordem
+
+    def test_windows_abre_pela_wasapi_e_cai_na_mme_se_falhar(self):
+        d = self.d
+        for wasapi, esperado in (("rapido", "rapido"), (None, "mme")):
+            d.fluxo, d.fluxo_mic = None, None
+            with mock.patch.object(d, "WINDOWS", True), mock.patch.object(d, "abrir_wasapi", return_value=wasapi), \
+                    mock.patch.object(d, "abrir", return_value="mme"), \
+                    mock.patch.object(d.ajustes, "ler", return_value={"microfone": ""}):
+                d.garantir_fluxo()
+            self.assertEqual(d.fluxo, esperado)
+        d.fluxo = None
 
     def test_microfone_pronto_comeca_sem_ligar_e_nao_desliga_ao_parar(self):
         fluxo, ordem = self._comecar_e_parar(pronto=True, ativo=True, quadro_ha=0.01)

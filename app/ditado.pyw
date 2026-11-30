@@ -104,12 +104,29 @@ def garantir_fluxo() -> None:
     if fluxo is not None:
         fluxo.close()
         fluxo = None
+    if WINDOWS and (rapido := abrir_wasapi(mic)) is not None:
+        fluxo, fluxo_mic = rapido, mic
+        return
     dispositivo = ajustes.indice_do_microfone(mic, list(sd.query_devices())) if mic else None
     try:
         fluxo, fluxo_mic = abrir(dispositivo), mic
     except Exception as e:  # noqa: BLE001 - dispositivo ocupado ou inválido: cai no padrão
         log(f"microfone {mic!r} não abriu ({e!r}), usando o padrão do sistema")
         fluxo, fluxo_mic = abrir(), None  # None: tenta o escolhido de novo no próximo ditado
+
+
+def abrir_wasapi(mic: str):
+    """Fluxo pela WASAPI com latência baixa: liga em dezenas de ms, contra centenas da MME. O auto_convert deixa o
+    Windows converter da taxa do mixer (48 kHz) para 16 kHz. Qualquer falha: None, e o fluxo abre pela MME."""
+    try:
+        i = ajustes.indice_wasapi(mic, list(sd.query_devices()), list(sd.query_hostapis()))
+        if i is None:
+            return None
+        return sd.RawInputStream(samplerate=TAXA, channels=1, dtype="int16", callback=ao_audio, device=i,
+                                 latency="low", extra_settings=sd.WasapiSettings(auto_convert=True))
+    except Exception as e:  # noqa: BLE001
+        log(f"WASAPI não abriu ({e!r}), usando a MME")
+        return None
 
 
 def abrir(dispositivo=None):
