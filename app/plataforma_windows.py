@@ -1,8 +1,8 @@
 """Peças do RenanTalk específicas do Windows: atalho, colar, bipe, instância única, luz e bandeja."""
+import concurrent.futures
 import contextlib
 import ctypes
 import os
-import threading
 import time
 import winsound
 
@@ -36,23 +36,31 @@ def _abrir_saida(callback):
             with contextlib.suppress(Exception):
                 fluxo.close()
     fluxo = sd.OutputStream(**kw)
-    fluxo.start()
+    try:
+        fluxo.start()
+    except Exception:
+        with contextlib.suppress(Exception):
+            fluxo.close()  # não deixa um fluxo aberto para trás a cada bipe que falha
+        raise
     return fluxo
 
 
 SAIDA = ajustes.SaidaBipe(_abrir_saida)
+_FILA_BIPE = concurrent.futures.ThreadPoolExecutor(max_workers=1)  # uma thread: os bipes saem na ordem pedida
 
 
 def bipe(freq: int, ms: int) -> None:
-    """Tom gerado, no volume dos ajustes, numa thread (abrir a saída pode demorar e não pode travar o atalho)."""
+    """Tom gerado, no volume dos ajustes, fora da thread do atalho (abrir a saída pode demorar e não pode travá-lo)."""
     aj = ajustes.ler()
     if aj["volume"] <= 0:
         return
-    threading.Thread(target=_tocar, args=(freq, ms, aj["volume"], aj["saida_aberta_min"]), daemon=True).start()
+    _FILA_BIPE.submit(_tocar, freq, ms, aj["volume"], aj["saida_aberta_min"])
 
 
 def _tocar(freq: int, ms: int, volume: int, minutos: int) -> None:
-    if minutos > 0 and SAIDA.tocar(ajustes.onda_bipe(freq, ms, volume), minutos):
+    if minutos <= 0:
+        SAIDA.fechar()  # o ajuste foi para 0 com a saída aberta: não espera o tempo antigo
+    elif SAIDA.tocar(ajustes.onda_bipe(freq, ms, volume), minutos):
         return  # saída aberta sob demanda: do segundo bipe em diante sai em ~100 ms
     try:
         dados = ajustes.wav_bipe(freq, ms, volume)

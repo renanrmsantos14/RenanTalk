@@ -199,9 +199,26 @@ class SaidaBipe(unittest.TestCase):
         self.saida.tocar(self.np.ones(5, self.np.float32), 0.002)  # 0,12 s
         fluxo, _ = self.aberturas[0]
         self.assertIsNotNone(self.saida._fluxo)
-        __import__("time").sleep(0.4)
+        import time
+        limite = time.monotonic() + 5  # espera o timer sem depender de a máquina estar ociosa
+        while self.saida._fluxo is not None and time.monotonic() < limite:
+            time.sleep(0.02)
         self.assertIsNone(self.saida._fluxo)
         fluxo.close.assert_called_once()
+
+    def test_timer_antigo_nao_fecha_a_saida_reaproveitada(self):
+        self.saida.tocar(self.np.ones(5, self.np.float32), 5)
+        antigo = self.saida._timer
+        self.saida.tocar(self.np.ones(5, self.np.float32), 5)  # chegou enquanto o antigo disparava
+        self.saida.fechar(antigo)
+        self.assertIsNotNone(self.saida._fluxo)
+        self.assertEqual(len(self.saida._fila), 2)
+
+    def test_active_que_levanta_reabre(self):
+        self.saida.tocar(self.np.ones(5, self.np.float32), 5)
+        type(self.aberturas[0][0]).active = mock.PropertyMock(side_effect=RuntimeError("dispositivo inválido"))
+        self.assertTrue(self.saida.tocar(self.np.ones(5, self.np.float32), 5))
+        self.assertEqual(len(self.aberturas), 2)
 
     def test_reabre_se_a_saida_parou_sozinha(self):
         self.saida.tocar(self.np.ones(5, self.np.float32), 5)

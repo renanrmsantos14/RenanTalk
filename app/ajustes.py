@@ -254,7 +254,9 @@ def onda_bipe(freq: int, ms: int, volume: int, taxa: int = FREQ_BIPE_TAXA) -> np
     """Seno com envelope de 8 ms; o pico é volume/100 do máximo (volume 30 -> 0,3)."""
     t = np.arange(int(taxa * ms / 1000)) / taxa
     env = np.minimum(1, np.minimum(t, t[::-1]) / 0.008)  # sem estalo no começo e no fim
-    return (max(0, min(100, volume)) / 100 * np.sin(2 * np.pi * freq * t) * env).astype(np.float32)
+    onda = (max(0, min(100, volume)) / 100 * np.sin(2 * np.pi * freq * t) * env).astype(np.float32)
+    onda.flags.writeable = False  # guardada no cache e dividida entre chamadas: ninguém pode alterar
+    return onda
 
 
 @functools.lru_cache(maxsize=16)
@@ -285,21 +287,22 @@ class SaidaBipe:
 
     def _callback(self, saida, frames, _tempo, _status) -> None:
         saida.fill(0)
+        fila = self._fila  # o _fechar troca a fila em vez de esvaziar: esta continua inteira até o fim do bloco
         feito = 0
-        while feito < frames and self._fila:
-            onda = self._fila[0]
+        while feito < frames and fila:
+            onda = fila[0]
             k = min(frames - feito, len(onda))
             saida[feito:feito + k, 0] = onda[:k]
             feito += k
             if k == len(onda):
-                self._fila.popleft()
+                fila.popleft()
             else:
-                self._fila[0] = onda[k:]
+                fila[0] = onda[k:]
 
     def tocar(self, onda: np.ndarray, minutos: float) -> bool:
         """Põe a onda na saída (abrindo se preciso). False = a saída não abriu: quem chama usa outro caminho."""
         with self._trava:
-            if self._fluxo is not None and not self._fluxo.active:  # parou sozinha (dispositivo sumiu): reabre
+            if self._fluxo is not None and not self._ativo():  # parou sozinha (dispositivo sumiu): reabre
                 self._fechar()
             if self._fluxo is None:
                 try:
@@ -311,13 +314,24 @@ class SaidaBipe:
             self._fila.append(onda)
             if self._timer is not None:
                 self._timer.cancel()
-            self._timer = threading.Timer(minutos * 60, self.fechar)
-            self._timer.daemon = True
-            self._timer.start()
+            timer = threading.Timer(minutos * 60, lambda: self.fechar(timer))
+            timer.daemon = True
+            self._timer = timer
+            timer.start()
         return True
 
-    def fechar(self) -> None:
+    def _ativo(self) -> bool:
+        try:
+            return bool(self._fluxo.active)
+        except Exception:  # noqa: BLE001 - o PortAudio pode levantar com o dispositivo inválido: trata como parada
+            return False
+
+    def fechar(self, timer=None) -> None:
+        """Fecha a saída. Com `timer`, só se ele ainda for o atual: um bipe que chegou enquanto o timer
+        disparava já agendou outro, e a saída fica aberta."""
         with self._trava:
+            if timer is not None and timer is not self._timer:
+                return
             self._fechar()
 
     def _fechar(self) -> None:
@@ -325,7 +339,7 @@ class SaidaBipe:
             self._timer.cancel()
             self._timer = None
         fluxo, self._fluxo = self._fluxo, None
-        self._fila.clear()
+        self._fila = collections.deque()  # nova fila: o callback em andamento termina na antiga sem IndexError
         if fluxo is not None:
             with contextlib.suppress(Exception):
                 fluxo.close()
