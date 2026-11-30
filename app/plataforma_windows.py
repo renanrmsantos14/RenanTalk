@@ -68,11 +68,12 @@ def _gravar_area(itens: list[tuple[int, bytes]]) -> None:
             _k32.GlobalFree(h)
 
 
-def colar(texto: str) -> None:
-    """Cola pelo Ctrl+V e devolve a área de transferência como estava, sem o ditado no histórico."""
+def colar(texto: str) -> bool:
+    """Cola pelo Ctrl+V e devolve a área de transferência como estava, sem o ditado no histórico.
+    False se não colou (área de transferência ocupada)."""
     if not _abrir_area():
         log("colar: área de transferência ocupada por outro app")
-        return
+        return False
     try:
         anterior = _ler_area()
         _gravar_area([(CF_UNICODETEXT, (texto + "\0").encode("utf-16-le")), *_SEM_HISTORICO])
@@ -86,6 +87,32 @@ def colar(texto: str) -> None:
             _gravar_area([*anterior, *_SEM_HISTORICO] if anterior else [])
         finally:
             _u32.CloseClipboard()
+    return True
+
+
+_VK_SHIFT, _VK_LEFT = 0x10, 0x25
+_MODIFICADORES_VK = (_VK_SHIFT, 0x11, 0x12, 0x5B, 0x5C)  # Shift, Ctrl, Alt, Win esquerdo e direito
+
+
+def modificador_apertado() -> bool:
+    """Ctrl/Alt/Shift/Win apertados no teclado físico (não o estado do hook)."""
+    return any(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000 for vk in _MODIFICADORES_VK)
+
+
+def substituir(n: int, texto: str) -> bool:
+    """Seleciona os n caracteres à esquerda do cursor (Shift+←) e cola o texto por cima.
+
+    Quem chama espera os modificadores soltarem antes (`modificador_apertado`): Win+Shift+← move a janela de monitor."""
+    tecla = ctypes.windll.user32.keybd_event
+    tecla(_VK_SHIFT, 0, 0, 0)
+    try:
+        for _ in range(n):  # KEYEVENTF_EXTENDEDKEY (1): a seta, não o 4 do teclado numérico; 2 = soltar
+            tecla(_VK_LEFT, 0, 1, 0)
+            tecla(_VK_LEFT, 0, 1 | 2, 0)
+    finally:
+        tecla(_VK_SHIFT, 0, 2, 0)
+    time.sleep(0.05 + n / 1000)  # o app termina as setas antes do Ctrl+V (o colar devolve a área de transferência logo depois)
+    return colar(texto)
 
 
 def app_ativo() -> str:
@@ -113,10 +140,13 @@ def app_ativo() -> str:
         return ""
 
 
+_VK_MASCARA = 0xE8  # tecla sem função
+
+
 def _mascarar_win() -> None:
-    # Toque numa tecla sem função (VK 0xE8) para o Windows não abrir o menu Iniciar ao soltar o Win.
-    ctypes.windll.user32.keybd_event(0xE8, 0, 0, 0)
-    ctypes.windll.user32.keybd_event(0xE8, 0, 2, 0)
+    # Toque numa tecla sem função para o Windows não abrir o menu Iniciar ao soltar o Win.
+    ctypes.windll.user32.keybd_event(_VK_MASCARA, 0, 0, 0)
+    ctypes.windll.user32.keybd_event(_VK_MASCARA, 0, 2, 0)
 
 
 _NOMES = {"ctrl": "ctrl", "left ctrl": "ctrl", "right ctrl": "ctrl", "alt": "alt", "left alt": "alt",
@@ -124,8 +154,10 @@ _NOMES = {"ctrl": "ctrl", "left ctrl": "ctrl", "right ctrl": "ctrl", "alt": "alt
           "windows": "win", "left windows": "win", "right windows": "win"}
 
 
-def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None) -> None:
-    """Escuta os atalhos de ditar, traduzir e colar o último (bloqueia a thread principal). Relidos a cada tecla."""
+def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digitar=None) -> None:
+    """Escuta os atalhos de ditar, traduzir, corrigir e colar o último (bloqueia a thread principal). Relidos a cada tecla.
+
+    `ao_iniciar(tipo)` recebe 'iniciar', 'traduzir' ou 'corrigir'; `ao_digitar()` avisa tecla comum fora de atalho."""
     casador = ajustes.Casador()
 
     def evento(ev: keyboard.KeyboardEvent) -> None:
@@ -136,21 +168,24 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None) -> None:
         nome = _NOMES.get(bruto, bruto)
         descer = ev.event_type == "down"
         a = ajustes.ler()
-        ditar, colar, traduzir = (ajustes.validar_atalho(a[c]) for c in ajustes.ATALHOS)
+        ditar, colar, traduzir, corrigir = (ajustes.validar_atalho(a[c]) for c in ajustes.ATALHOS)
         if descer and not esta_gravando():  # solta teclas "presas" (Win+L, etc. não entregam o key-up)
             for m in list(casador.apertadas):
                 if m in ajustes.MODIFICADORES and not keyboard.is_pressed("windows" if m == "win" else m):
                     casador.apertadas.discard(m)
-        r = casador.evento(nome, descer, ditar, esta_gravando(), colar, traduzir)
+        gravando = esta_gravando()
+        r = casador.evento(nome, descer, ditar, gravando, colar, traduzir, corrigir)
         if r == "colar" and ao_colar:
             ajustes.colar_ao_soltar(casador, ao_colar)
-        elif r in ("iniciar", "traduzir"):
-            ao_iniciar(r == "traduzir")
+        elif r in ("iniciar", "traduzir", "corrigir"):
+            ao_iniciar(r)
         elif r == "parar":
             ao_parar()
             _mascarar_win()
         elif r == "outra":
             ao_outra(f"{ev.name!r} scan={ev.scan_code}")  # Ctrl+Win+outra tecla = atalho do Windows
+        elif r == "digitou" and ao_digitar and ev.scan_code not in (0, -_VK_MASCARA):
+            ao_digitar()  # o toque do _mascarar_win (sem scan code; o keyboard usa -vk) não é digitação
 
     keyboard.hook(evento)
     keyboard.wait()

@@ -14,6 +14,7 @@ A transcrição usa o **Whisper large-v3 na Groq**, com ótima precisão em port
 | Erro | Bipe grave e a luz apaga em vermelho. O motivo fica no log. |
 
 - Segurando **Shift + Win** em vez de Ctrl + Win, você fala em português e o texto é colado em inglês (tradução pela IA de texto da Groq).
+- **Corrigir falando:** até 10 s depois de colar, segure **Alt + Win + C**, diga a mudança ("troca terça por quarta", "mais curto") e solte. O trecho colado é selecionado de volta e trocado no lugar pela IA de texto da Groq. Vale só para o último trecho, no mesmo programa e sem nada digitado no meio; fora disso, ou se a IA falhar, o campo fica como estava, a luz acende em vermelho e o motivo vai ao log. Em terminais não funciona.
 - Apertar outra tecla junto (ex.: Ctrl + Win + →) cancela o ditado e deixa o atalho do Windows funcionar.
 - Gravações muito curtas ou em silêncio são ignoradas (o Whisper costuma inventar texto quando recebe silêncio).
 
@@ -78,7 +79,7 @@ Para rodar do código-fonte: `py -3 -m pip install --user -r requirements.txt` e
 
 ## Privacidade
 
-O áudio de cada ditado é enviado à API da Groq para transcrição. O áudio nunca é gravado em disco. O texto de cada ditado fica guardado só neste computador, em `historico.db`, por 30 dias (depois é apagado sozinho); você pode ver, corrigir, excluir um item ou apagar tudo na aba Histórico. Nos modos com IA (Revisado, Formal, WhatsApp) e no atalho de traduzir, o texto transcrito também é enviado à Groq para ser reescrito; no modo Literal (padrão) o texto não sai do computador. O log registra só duração e tamanho do texto, nunca o conteúdo.
+O áudio de cada ditado é enviado à API da Groq para transcrição. O áudio nunca é gravado em disco. O texto de cada ditado fica guardado só neste computador, em `historico.db`, por 30 dias (depois é apagado sozinho); você pode ver, corrigir, excluir um item ou apagar tudo na aba Histórico. Nos modos com IA (Revisado, Formal, WhatsApp) e nos atalhos de traduzir e de corrigir falando, o texto transcrito também é enviado à Groq para ser reescrito; no modo Literal (padrão) o texto não sai do computador. O log registra só duração e tamanho do texto, nunca o conteúdo.
 
 ## Problemas comuns
 

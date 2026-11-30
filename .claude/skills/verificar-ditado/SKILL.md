@@ -37,9 +37,19 @@ description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, 
 - `tests/test_escrita.py` cobre modo por app, fallback e o atalho de traduzir. Fluxo: no mesmo esquema acima, `mock.patch("urllib.request.urlopen", return_value=<BytesIO com {"choices":[{"message":{"content":"..."}}]}>)` e `d.plat.app_ativo` → `"OUTLOOK.EXE"` → colado o texto da IA e `historico.gravar(..., modo="formal")`; `d.transcrever_e_colar(b"", 1.0, True)` → modo `ingles` em qualquer app; `urlopen` com `side_effect=OSError` → colado o texto cru, modo `literal` e o log diz "IA (…) falhou" sem o conteúdo.
 - Atalho de traduzir (padrão `shift+win`): `xdotool keydown shift super`, falar, `keyup` → mesmo ciclo do ditar com `em_ingles=True`.
 
+## Corrigir falando (sem microfone nem IA real)
+- Unitários: `tests/test_corrigir.py` (travas, atalho, IA simulada, fluxo `ditado.pyw` com `plat.substituir` simulado).
+- E2E com o listener real (Xvfb próprio, ex. `:117`, nunca a tela real): carregar `app/ditado.pyw` com `SourceFileLoader`, trocar `d.transcrever` por um iterador de falas, `d.iniciar_fluxo` por um fluxo falso que põe 1 s de áudio alto em `d.quadros`, `urllib.request.urlopen` por uma IA falsa, e chamar `d.plat.rodar(...)` como o `__main__`. Editor GTK que grava o buffer num arquivo a cada mudança. Com `xdotool keydown/keyup`:
+  1. Ctrl+Win 1 s → "Reunião na terça às 10 "; Alt+Win+C 1 s (fala "troca terça por quarta") → "Reunião na quarta às 10 " no lugar, log "corrigir: trocado".
+  2. De novo com a IA devolvendo o mesmo texto → campo igual, log "a IA devolveu o mesmo texto".
+  3. Ditar, `xdotool key x`, Alt+Win+C → campo igual, **um** "nada colado para corrigir" por aperto (a repetição da tecla não repete o bipe) e a luz vermelha na base (`import -window root` 0,15 s depois do keydown).
+  4. Ditar, esperar 11 s, Alt+Win+C → "passou de 10 s do colar".
+- Cuidado: `pkill -f` com um padrão que também está na linha de comando do próprio shell mata o roteiro; use `pgrep -f "python3 .*e2e/…"`.
+
 ## Não dá para provar aqui
 - IA real (modelo `openai/gpt-oss-120b` em `/openai/v1/models` (o llama-3.3-70b foi desligado em 16/08/2026; teste só com mock não pega modelo removido), cada modo, chave inválida → literal): não há chave no Linux; provar no Windows.
 - Ditado real (microfone + Groq): Xvfb não tem áudio. Provar numa máquina com microfone e chave.
+- Corrigir falando no Windows: `keybd_event` com Shift+← (KEYEVENTF_EXTENDEDKEY), espera dos modificadores por `GetAsyncKeyState`, se Win+Alt+C não colide com atalho do sistema/Copilot, e se o Ctrl+V do próprio app chega ao hook depois de `teclando=False` (apagaria o trecho). Word, Outlook, navegador e WhatsApp: Shift+← por caractere em cada um.
 - Windows (`keyboard` + Casador, `winsound`, bandeja Win32, abaixar outros sons via pycaw): delegar ao notebook `Betinhos-Renan`.
 
 ## Evidências

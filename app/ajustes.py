@@ -6,11 +6,10 @@ import json
 import math
 import os
 import threading
-import time
 
 import numpy as np
 
-from comum import PASTA, log as _log
+from comum import PASTA, esperar, log as _log
 from escrita import INSTRUCOES
 
 ARQ_AJUSTES = os.path.join(PASTA, "ajustes.json")
@@ -20,10 +19,10 @@ PADROES = {"volume": 60, "microfone": "", "idioma": "pt", "atalho_ditar": "ctrl+
            "luz": {"ligada": True, "cor": "azul", "espessura": "media", "posicao": "embaixo"},
            "tema": "sistema", "notificacoes": True, "abaixar_outros": False, "volume_outros": 30,
            "comandos": {c: True for c in COMANDOS},
-           "atalho_traduzir": "shift+win", "modo": "literal",
+           "atalho_traduzir": "shift+win", "atalho_corrigir": "alt+win+c", "modo": "literal",
            "modos_apps": {"outlook": "formal", "olk": "formal", "whatsapp": "whatsapp", "code": "literal"}}  # olk = Outlook novo
 MODOS = ("literal", *(m for m in INSTRUCOES if m != "ingles"))  # "ingles" só pelo atalho de traduzir; igual ao MODOS do main.rs
-ATALHOS = ("atalho_ditar", "atalho_colar", "atalho_traduzir")  # nenhum pode repetir nem conter outro
+ATALHOS = ("atalho_ditar", "atalho_colar", "atalho_traduzir", "atalho_corrigir")  # nenhum pode repetir nem conter outro
 IDIOMAS = ("pt", "auto", "en")
 MODIFICADORES = ("ctrl", "alt", "shift", "win")
 TECLAS = tuple("abcdefghijklmnopqrstuvwxyz0123456789") + tuple(f"f{i}" for i in range(1, 13)) + ("space",)
@@ -74,53 +73,55 @@ def atalhos_conflitam(a: str, b: str) -> bool:
 class Casador:
     """Casa as teclas apertadas com os atalhos. Sem X nem teclado: recebe só nomes ('ctrl', 'win', 'd'...).
 
-    `evento(nome, descer, alvo, gravando, alvo_colar=None, alvo_traduzir=None)` devolve 'iniciar', 'traduzir',
-    'parar', 'colar', 'outra' ou None. Traduzir funciona como o de ditar (segure, fale e solte), mas cola em inglês.
+    `evento(nome, descer, alvo, gravando, alvo_colar=None, alvo_traduzir=None, alvo_corrigir=None)` devolve 'iniciar',
+    'traduzir', 'corrigir', 'parar', 'colar', 'outra', 'digitou' (tecla comum fora de atalho, sem ditado) ou None. Traduzir e corrigir funcionam como o de ditar (segure,
+    fale e solte): traduzir cola em inglês, corrigir aplica o que foi dito ao último trecho colado.
     Regra herdada do Ctrl+Win: com o ditado em andamento, qualquer tecla fora do atalho segurado cancela.
-    O atalho de colar só vale com o ditado parado e dispara uma vez por vez apertada (sem repetição da tecla).
+    O atalho de colar só vale com o ditado parado. Todo atalho dispara uma vez por vez apertada (sem repetição da tecla).
     """
 
     def __init__(self) -> None:
         self.apertadas: set[str] = set()
         self._alvos: tuple = ()
-        self._colou = False
-        self._segurado: tuple = ()  # atalho que começou o ditado em andamento (ditar ou traduzir)
+        self._segurado: tuple = ()  # atalho que disparou e ainda está apertado: dispara uma vez por vez apertada
 
     def evento(self, nome: str, descer: bool, alvo: tuple[str, ...], gravando: bool,
-               alvo_colar: tuple[str, ...] | None = None, alvo_traduzir: tuple[str, ...] | None = None) -> str | None:
+               alvo_colar: tuple[str, ...] | None = None, alvo_traduzir: tuple[str, ...] | None = None,
+               alvo_corrigir: tuple[str, ...] | None = None) -> str | None:
         if alvo_colar == alvo:  # iguais: o de ditar manda
             alvo_colar = None
         if alvo_traduzir in (alvo, alvo_colar):
             alvo_traduzir = None
-        if (alvo, alvo_colar, alvo_traduzir) != self._alvos:  # atalho trocado nas configurações: recomeça do zero
-            self._alvos, self.apertadas, self._colou = (alvo, alvo_colar, alvo_traduzir), set(), False
-        colar, traduzir = alvo_colar or (), alvo_traduzir or ()
+        if alvo_corrigir in (alvo, alvo_colar, alvo_traduzir):
+            alvo_corrigir = None
+        alvos = (alvo, alvo_colar, alvo_traduzir, alvo_corrigir)
+        if alvos != self._alvos:  # atalho trocado nas configurações: recomeça do zero
+            self._alvos, self.apertadas, self._segurado = alvos, set(), ()
+        colar, traduzir, corrigir = alvo_colar or (), alvo_traduzir or (), alvo_corrigir or ()
         if descer:
-            if nome not in alvo + colar + traduzir and nome not in MODIFICADORES:
-                return "outra" if gravando else None
+            if nome not in alvo + colar + traduzir + corrigir and nome not in MODIFICADORES:
+                return "outra" if gravando else "digitou"
             self.apertadas.add(nome)
             if gravando:
                 return None if nome in self._segurado else "outra"
-            if self.apertadas == set(alvo):
-                self._segurado = alvo
-                return "iniciar"
-            if traduzir and self.apertadas == set(traduzir):
-                self._segurado = traduzir
-                return "traduzir"
-            if colar and self.apertadas == set(colar) and not self._colou:
-                self._colou = True
-                return "colar"
-            return None
+            if self._segurado:
+                if set(self._segurado) <= self.apertadas:  # repetição da tecla (atalho recusado não avisa de novo)
+                    return None
+                self._segurado = ()  # key-up perdido (Win+L, tela do UAC): não engole o próximo atalho
+            for r, combo in (("iniciar", alvo), ("traduzir", traduzir), ("corrigir", corrigir), ("colar", colar)):
+                if combo and self.apertadas == set(combo):
+                    self._segurado = combo
+                    return r
+            return None if nome in MODIFICADORES else "digitou"
         self.apertadas.discard(nome)
-        if nome in colar:
-            self._colou = False
-        return "parar" if gravando and nome in self._segurado else None
+        if nome not in self._segurado:
+            return None
+        self._segurado = ()
+        return "parar" if gravando else None
 
     def esperar_soltar(self, limite: float = 2.0) -> None:
         """Espera as teclas do atalho serem soltas (ou o limite): colar com Alt/Win apertados vira outro atalho."""
-        fim = time.time() + limite
-        while self.apertadas and time.time() < fim:
-            time.sleep(0.02)
+        esperar(lambda: not self.apertadas, limite)
 
 
 def colar_ao_soltar(casador: Casador, ao_colar) -> None:
@@ -178,7 +179,7 @@ def normalizar(bruto) -> dict:
                 break
             _log(f"ajustes: {chave} inválido ou em conflito com outro atalho {candidato!r}")
         else:
-            t = ()  # nem o padrão serve (o de ditar ocupou o padrão do colar ou do traduzir): fica desligado
+            t = ()  # nem o padrão serve (o de ditar ocupou o padrão de outro): fica desligado
         dados[chave] = "+".join(t)
     if dados["modo"] not in MODOS:
         dados["modo"] = PADROES["modo"]

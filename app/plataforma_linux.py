@@ -26,10 +26,9 @@ from Xlib.protocol import rq  # noqa: E402
 
 import ajustes  # noqa: E402
 import bandeira  # noqa: E402
-from comum import (ARQ_LOG, ICONE_PNG, NOME, PASTA, abrir, abrir_configuracoes,  # noqa: E402
+from comum import (ARQ_LOG, ICONE_PNG, NOME, PASTA, TERMINAIS, abrir, abrir_configuracoes,  # noqa: E402
                    definir_inicio_automatico, inicio_automatico, log)
 
-TERMINAIS = ("terminal", "xterm", "urxvt", "kitty", "alacritty", "konsole", "tilix", "terminator", "wezterm", "foot")
 _trava_arquivo = None
 
 
@@ -162,8 +161,9 @@ def _teclar(*keysyms: int) -> None:
     _xd.sync()
 
 
-def colar(texto: str) -> None:
-    """Chamado fora da thread do GTK: agenda tudo no GTK e espera terminar."""
+def colar(texto: str) -> bool:
+    """Chamado fora da thread do GTK: agenda tudo no GTK e espera terminar. False se o texto não chegou à área de
+    transferência a tempo (o Ctrl+V pode ter colado outra coisa)."""
     pronto = threading.Event()
     estado = {}
 
@@ -176,7 +176,7 @@ def colar(texto: str) -> None:
         return False
 
     GLib.idle_add(copiar)
-    pronto.wait(3)
+    copiou = pronto.wait(3)
     time.sleep(0.05)
     terminal = any(t in _classe_janela_ativa() for t in TERMINAIS)
     if terminal:
@@ -190,6 +190,33 @@ def colar(texto: str) -> None:
         return False
 
     GLib.idle_add(devolver)
+    return copiou
+
+
+_SHIFT_KC, _ESQUERDA_KC = _xd.keysym_to_keycode(XK.XK_Shift_L), _xd.keysym_to_keycode(XK.XK_Left)
+_MODIFICADORES_KC = [kc for ks in (XK.XK_Control_L, XK.XK_Control_R, XK.XK_Alt_L, XK.XK_Alt_R, XK.XK_Shift_L,
+                                    XK.XK_Shift_R, XK.XK_Super_L, XK.XK_Super_R) if (kc := _xd.keysym_to_keycode(ks))]
+
+
+def modificador_apertado() -> bool:
+    mapa = _xd.query_keymap()  # 32 bytes, um bit por keycode
+    return any(mapa[kc // 8] & (1 << (kc % 8)) for kc in _MODIFICADORES_KC)
+
+
+def substituir(n: int, texto: str) -> bool:
+    """Seleciona os n caracteres à esquerda do cursor (Shift+←) e cola o texto por cima.
+
+    Quem chama espera os modificadores soltarem antes (`modificador_apertado`): Super+Shift+← move a janela."""
+    xtest.fake_input(_xd, X.KeyPress, _SHIFT_KC)
+    try:
+        for _ in range(n):
+            xtest.fake_input(_xd, X.KeyPress, _ESQUERDA_KC)
+            xtest.fake_input(_xd, X.KeyRelease, _ESQUERDA_KC)
+    finally:
+        xtest.fake_input(_xd, X.KeyRelease, _SHIFT_KC)
+        _xd.sync()
+    time.sleep(0.05 + n / 1000)  # o app termina as setas antes do Ctrl+V (o colar devolve a área de transferência logo depois)
+    return colar(texto)
 
 
 # ---------- atalho ----------
@@ -209,8 +236,9 @@ def _codigos(local, alvo) -> dict[int, str]:
     return mapa
 
 
-def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None) -> None:
-    """Escuta os atalhos de ditar, traduzir e colar o último (RECORD do X11) numa thread e roda o laço do GTK na principal."""
+def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digitar=None) -> None:
+    """Escuta os atalhos de ditar, traduzir, corrigir e colar o último (RECORD do X11) numa thread e roda o laço do GTK
+    na principal. `ao_iniciar(tipo)` recebe 'iniciar', 'traduzir' ou 'corrigir'; `ao_digitar()` avisa tecla comum."""
     def escutar() -> None:
         local, rec = display.Display(), display.Display()
         casador = ajustes.Casador()
@@ -225,7 +253,7 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None) -> None:
             if reply.category != record.FromServer or reply.client_swapped or not reply.data:
                 return
             a = ajustes.ler()  # relido: vale sem reiniciar
-            alvos = tuple(ajustes.validar_atalho(a[c]) for c in ajustes.ATALHOS)  # ditar, colar, traduzir
+            alvos = tuple(ajustes.validar_atalho(a[c]) for c in ajustes.ATALHOS)  # ditar, colar, traduzir, corrigir
             if alvos != estado["alvo"]:
                 estado["alvo"], estado["codigos"] = alvos, _codigos(local, sum((t or () for t in alvos), ()))
             dados = reply.data
@@ -234,16 +262,19 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None) -> None:
                 if ev.type not in (X.KeyPress, X.KeyRelease):
                     continue
                 nome = estado["codigos"].get(ev.detail, "outra")
-                ditar, colar, traduzir = alvos
-                r = casador.evento(nome, ev.type == X.KeyPress, ditar, esta_gravando(), colar, traduzir)
+                ditar, colar, traduzir, corrigir = alvos
+                descer, gravando = ev.type == X.KeyPress, esta_gravando()
+                r = casador.evento(nome, descer, ditar, gravando, colar, traduzir, corrigir)
                 if r == "colar" and ao_colar:
                     ajustes.colar_ao_soltar(casador, ao_colar)
-                elif r in ("iniciar", "traduzir"):
-                    ao_iniciar(r == "traduzir")
+                elif r in ("iniciar", "traduzir", "corrigir"):
+                    ao_iniciar(r)
                 elif r == "parar":
                     ao_parar()
                 elif r == "outra":
                     ao_outra(f"keycode={ev.detail}")
+                elif r == "digitou" and ao_digitar:
+                    ao_digitar()
 
         rec.record_enable_context(ctx, ao_registro)  # bloqueia
 
@@ -300,14 +331,15 @@ class Luz:
         self.cores = {n: tuple(c / 255 for c in rgb) for n, rgb in ajustes.CORES_LUZ[cfg["cor"]].items()}
 
     def _definir(self, estado: str, ingles: bool = False) -> bool:
-        if estado == "rec":
+        acender = estado == "rec" or (estado == "erro" and self.estado == "idle")  # recusa sem ter gravado
+        if acender:
             self._configurar()
             self.ingles = ingles
         if not self.ligada:  # luz desligada: não mostra a janela (o bipe e o resto do ditado seguem normais)
             if self.estado != "idle":  # e apaga a luz do ditado anterior que ainda estivesse na tela
                 self.estado = "idle"
             return False
-        if estado == "rec":
+        if acender:
             self.nivel = 0.0
             self._posicionar()
             self.jan.show()

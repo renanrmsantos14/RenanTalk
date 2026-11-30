@@ -189,8 +189,8 @@ class AtalhoColar(unittest.TestCase):
         self.assertEqual(s, [None, None, "colar", None, None, "colar"])
 
     def test_tecla_do_colar_sozinha_ou_com_modificadores_errados_nao_dispara(self):
-        self.assertEqual(self.passos([("v", True), ("v", False)]), [None, None])
-        self.assertEqual(self.passos([("ctrl", True), ("alt", True), ("v", True)]), [None, None, None])
+        self.assertEqual(self.passos([("v", True), ("v", False)]), ["digitou", None])  # só digitação
+        self.assertEqual(self.passos([("ctrl", True), ("alt", True), ("v", True)]), [None, None, "digitou"])
 
     def test_outra_tecla_continua_cancelando_o_ditado(self):
         c, g = ajustes.Casador(), False
