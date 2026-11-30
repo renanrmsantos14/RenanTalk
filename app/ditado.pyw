@@ -183,7 +183,7 @@ def comecar(tipo_novo: str = "iniciar") -> None:
         outra_tecla, tipo = False, tipo_novo
         inicio = time.time()
         try:
-            iniciar_fluxo()  # com o microfone sempre ligado (padrão) já está pronto e volta na hora
+            iniciar_fluxo()  # com microfone_pronto ligado já está ouvindo e volta na hora
         except Exception as e:  # noqa: BLE001 - sem microfone nenhum: avisa em vez de falhar calado
             falhar(f"erro: nenhum microfone abriu ({e!r})")
             return
