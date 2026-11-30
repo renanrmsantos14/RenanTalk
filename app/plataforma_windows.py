@@ -1,4 +1,5 @@
 """Peças do RenanTalk específicas do Windows: atalho, colar, bipe, instância única, luz e bandeja."""
+import contextlib
 import ctypes
 import os
 import threading
@@ -15,18 +16,46 @@ from luz import Luz  # noqa: F401
 _mutex = None
 
 
-def bipe(freq: int, ms: int) -> None:
-    """Tom gerado, no volume dos ajustes, tocado da memória pelo winsound numa thread: não espera o PortAudio abrir
-    um fluxo de saída a cada bipe (o sd.play fazia isso e atrasava o bipe de início)."""
-    volume = ajustes.ler()["volume"]
-    if volume <= 0:
-        return
-    dados = ajustes.wav_bipe(freq, ms, volume)
-    threading.Thread(target=_tocar, args=(dados, freq, ms), daemon=True).start()
+def _abrir_saida(callback):
+    """Saída mono para os bipes: WASAPI com latência baixa (~10-20 ms); se não abrir, a saída padrão (MME, ~90 ms)."""
+    import sounddevice as sd
 
-
-def _tocar(dados: bytes, freq: int, ms: int) -> None:
+    kw = dict(samplerate=ajustes.FREQ_BIPE_TAXA, channels=1, dtype="float32", latency="low", callback=callback)
+    api = next((i for i, a in enumerate(sd.query_hostapis()) if a["name"] == "Windows WASAPI"), None)
+    padrao = sd.query_hostapis(api)["default_output_device"] if api is not None else -1
+    fluxo = None
     try:
+        if padrao < 0:
+            raise RuntimeError("sem saída padrão na WASAPI")
+        fluxo = sd.OutputStream(device=padrao, extra_settings=sd.WasapiSettings(auto_convert=True), **kw)
+        fluxo.start()  # o start também pode falhar (o microfone falhou aqui na WASAPI): conta como não abrir
+        return fluxo
+    except Exception as e:  # noqa: BLE001
+        log(f"saída do bipe pela WASAPI não abriu ({e!r}), usando a padrão")
+        if fluxo is not None:
+            with contextlib.suppress(Exception):
+                fluxo.close()
+    fluxo = sd.OutputStream(**kw)
+    fluxo.start()
+    return fluxo
+
+
+SAIDA = ajustes.SaidaBipe(_abrir_saida)
+
+
+def bipe(freq: int, ms: int) -> None:
+    """Tom gerado, no volume dos ajustes, numa thread (abrir a saída pode demorar e não pode travar o atalho)."""
+    aj = ajustes.ler()
+    if aj["volume"] <= 0:
+        return
+    threading.Thread(target=_tocar, args=(freq, ms, aj["volume"], aj["saida_aberta_min"]), daemon=True).start()
+
+
+def _tocar(freq: int, ms: int, volume: int, minutos: int) -> None:
+    if minutos > 0 and SAIDA.tocar(ajustes.onda_bipe(freq, ms, volume), minutos):
+        return  # saída aberta sob demanda: do segundo bipe em diante sai em ~100 ms
+    try:
+        dados = ajustes.wav_bipe(freq, ms, volume)
         winsound.PlaySound(dados, winsound.SND_MEMORY | winsound.SND_NODEFAULT)  # SND_ASYNC não aceita memória
     except Exception:  # noqa: BLE001 - sem saída pelo winsound: tenta o caminho antigo
         ajustes.bipe(freq, ms)

@@ -2,6 +2,8 @@
 
 Chaves desconhecidas são preservadas ao salvar (atalhos extras e modos virão depois).
 """
+import collections
+import contextlib
 import functools
 import io
 import json
@@ -21,7 +23,8 @@ COMANDOS = ("nova_linha", "ponto_final", "virgula", "interrogacao", "abre_parent
 PADROES = {"volume": 60, "microfone": "", "idioma": "pt", "atalho_ditar": "ctrl+win", "atalho_colar": "alt+win+v",
            "luz": {"ligada": True, "cor": "azul", "espessura": "media", "posicao": "embaixo"},
            "tema": "sistema", "notificacoes": True, "abaixar_outros": False, "volume_outros": 30,
-           "microfone_pronto": False,  # True = microfone sempre ligado: começa na hora, mas o ícone de mic fica aceso
+           "microfone_pronto": False,
+           "saida_aberta_min": 5,  # minutos que a saída do bipe fica aberta após o último bipe; 0 = abre a cada bipe  # True = microfone sempre ligado: começa na hora, mas o ícone de mic fica aceso
            "comandos": {c: True for c in COMANDOS},
            "atalho_traduzir": "shift+win", "atalho_corrigir": "alt+win+c", "modo": "literal",
            "modos_apps": {"outlook": "formal", "olk": "formal", "whatsapp": "whatsapp", "code": "literal"}}  # olk = Outlook novo
@@ -171,6 +174,9 @@ def normalizar(bruto) -> dict:
         v = dados[chave]
         ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # json aceita NaN e Infinity
         dados[chave] = max(0, min(100, int(v))) if ok else PADROES[chave]
+    v = dados["saida_aberta_min"]
+    ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    dados["saida_aberta_min"] = max(0, min(60, int(v))) if ok else PADROES["saida_aberta_min"]
     if not isinstance(dados["microfone"], str):
         dados["microfone"] = ""
     if dados["idioma"] not in IDIOMAS:
@@ -263,6 +269,73 @@ def wav_bipe(freq: int, ms: int, volume: int) -> bytes:
         w.setframerate(FREQ_BIPE_TAXA)
         w.writeframes((onda_bipe(freq, ms, volume) * 32767).astype("<i2").tobytes())
     return buf.getvalue()
+
+
+class SaidaBipe:
+    """Saída de áudio aberta sob demanda para os bipes.
+
+    No Windows, abrir a saída a cada bipe (PlaySound ou sd.play) custa ~0,4 s com a CPU ociosa e 1-3 s com ela cheia;
+    com a saída já aberta, o bipe sai em ~100 ms. Abre no primeiro bipe e fecha depois de `minutos` sem bipe: aberta
+    o tempo todo, seguraria a suspensão do Windows e gastaria bateria."""
+
+    def __init__(self, abrir):
+        self._abrir = abrir  # abrir(callback) -> fluxo de saída já ligado, mono float32
+        self._fluxo = None
+        self._fila = collections.deque()  # ondas a tocar, em ordem; o callback consome
+        self._trava = threading.Lock()
+        self._timer = None
+
+    def _callback(self, saida, frames, _tempo, _status) -> None:
+        saida.fill(0)
+        feito = 0
+        while feito < frames and self._fila:
+            onda = self._fila[0]
+            k = min(frames - feito, len(onda))
+            saida[feito:feito + k, 0] = onda[:k]
+            feito += k
+            if k == len(onda):
+                self._fila.popleft()
+            else:
+                self._fila[0] = onda[k:]
+
+    def tocar(self, onda: np.ndarray, minutos: float) -> bool:
+        """Põe a onda na saída (abrindo se preciso). False = a saída não abriu: quem chama usa outro caminho."""
+        with self._trava:
+            if self._fluxo is not None and not self._fluxo.active:  # parou sozinha (dispositivo sumiu): reabre
+                self._fechar()
+            if self._fluxo is None:
+                try:
+                    self._fluxo = self._abrir(self._callback)
+                    _log(f"saída do bipe aberta (fecha após {minutos:g} min sem bipe)")
+                except Exception as e:  # noqa: BLE001
+                    _log(f"saída do bipe não abriu ({e!r})")
+                    return False
+            self._fila.append(onda)
+            if self._timer is not None:
+                self._timer.cancel()
+            self._timer = threading.Timer(minutos * 60, self.fechar)
+            self._timer.daemon = True
+            self._timer.start()
+        return True
+
+    def fechar(self) -> None:
+        with self._trava:
+            self._fechar()
+
+    def _fechar(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        fluxo, self._fluxo = self._fluxo, None
+        self._fila.clear()
+        if fluxo is not None:
+            with contextlib.suppress(Exception):
+                fluxo.close()
+            _log("saída do bipe fechada")
+
+    @property
+    def aberta(self) -> bool:
+        return self._fluxo is not None
 
 
 def bipe(freq: int, ms: int) -> None:

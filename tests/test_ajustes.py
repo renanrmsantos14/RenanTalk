@@ -166,6 +166,61 @@ class Som(unittest.TestCase):
         self.assertAlmostEqual(float(abs(sd.play.call_args[0][0]).max()), 0.3, delta=0.01)
 
 
+class SaidaBipe(unittest.TestCase):
+    """Saída do bipe aberta sob demanda: abre no primeiro bipe, reaproveita nos seguintes e fecha sem uso."""
+
+    def setUp(self):
+        import numpy as np
+        self.np = np
+        self.aberturas = []
+
+        def abrir(callback):
+            fluxo = mock.MagicMock(active=True)
+            self.aberturas.append((fluxo, callback))
+            return fluxo
+        self.saida = ajustes.SaidaBipe(abrir)
+        self.addCleanup(self.saida.fechar)
+
+    def test_abre_uma_vez_e_toca_em_ordem(self):
+        np = self.np
+        self.assertTrue(self.saida.tocar(np.ones(5, np.float32), 5))
+        self.assertTrue(self.saida.tocar(np.full(3, 2, np.float32), 5))
+        self.assertEqual(len(self.aberturas), 1)
+        _fluxo, callback = self.aberturas[0]
+        bloco = np.full((4, 1), 9, np.float32)
+        callback(bloco, 4, None, None)
+        self.assertEqual(bloco[:, 0].tolist(), [1, 1, 1, 1])
+        callback(bloco, 4, None, None)
+        self.assertEqual(bloco[:, 0].tolist(), [1, 2, 2, 2])
+        callback(bloco, 4, None, None)
+        self.assertEqual(bloco[:, 0].tolist(), [0, 0, 0, 0])  # fila vazia: silêncio
+
+    def test_fecha_depois_do_tempo_sem_bipe(self):
+        self.saida.tocar(self.np.ones(5, self.np.float32), 0.002)  # 0,12 s
+        fluxo, _ = self.aberturas[0]
+        self.assertTrue(self.saida.aberta)
+        __import__("time").sleep(0.4)
+        self.assertFalse(self.saida.aberta)
+        fluxo.close.assert_called_once()
+
+    def test_reabre_se_a_saida_parou_sozinha(self):
+        self.saida.tocar(self.np.ones(5, self.np.float32), 5)
+        self.aberturas[0][0].active = False  # dispositivo sumiu
+        self.saida.tocar(self.np.ones(5, self.np.float32), 5)
+        self.assertEqual(len(self.aberturas), 2)
+        self.aberturas[0][0].close.assert_called_once()
+
+    def test_saida_que_nao_abre_devolve_false(self):
+        saida = ajustes.SaidaBipe(mock.MagicMock(side_effect=OSError("sem dispositivo")))
+        self.assertFalse(saida.tocar(self.np.ones(5, self.np.float32), 5))
+        self.assertFalse(saida.aberta)
+
+    def test_minutos_normalizados(self):
+        for bruto, esperado in ((None, 5), (0, 0), (12.7, 12), (999, 60), (-3, 0), (True, 5), ("10", 5)):
+            dados = dict(ajustes.PADROES, saida_aberta_min=bruto)
+            self.assertEqual(ajustes.normalizar(dados)["saida_aberta_min"], esperado, bruto)
+
+
 class Atalho(unittest.TestCase):
     def rodar(self, alvo, passos, gravando_apos=("iniciar",)):
         c, gravando, saidas = ajustes.Casador(), False, []
