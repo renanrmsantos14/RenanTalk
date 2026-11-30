@@ -2,10 +2,15 @@
 
 Chaves desconhecidas são preservadas ao salvar (atalhos extras e modos virão depois).
 """
+import collections
+import contextlib
+import functools
+import io
 import json
 import math
 import os
 import threading
+import wave
 
 import numpy as np
 
@@ -18,6 +23,8 @@ COMANDOS = ("nova_linha", "ponto_final", "virgula", "interrogacao", "abre_parent
 PADROES = {"volume": 60, "microfone": "", "idioma": "pt", "atalho_ditar": "ctrl+win", "atalho_colar": "alt+win+v",
            "luz": {"ligada": True, "cor": "azul", "espessura": "media", "posicao": "embaixo"},
            "tema": "sistema", "notificacoes": True, "abaixar_outros": False, "volume_outros": 30,
+           "microfone_pronto": False,  # True = microfone sempre ligado: começa na hora, mas o ícone de mic fica aceso
+           "saida_aberta_min": 5,  # minutos que a saída do bipe fica aberta após o último bipe; 0 = abre a cada bipe
            "comandos": {c: True for c in COMANDOS},
            "atalho_traduzir": "shift+win", "atalho_corrigir": "alt+win+c", "modo": "literal",
            "modos_apps": {"outlook": "formal", "olk": "formal", "whatsapp": "whatsapp", "code": "literal"}}  # olk = Outlook novo
@@ -163,10 +170,10 @@ def normalizar(bruto) -> dict:
     dados = dict(bruto) if isinstance(bruto, dict) else {}
     for chave, padrao in PADROES.items():
         dados.setdefault(chave, dict(padrao) if isinstance(padrao, dict) else padrao)
-    for chave in ("volume", "volume_outros"):
+    for chave, teto in (("volume", 100), ("volume_outros", 100), ("saida_aberta_min", 60)):
         v = dados[chave]
         ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # json aceita NaN e Infinity
-        dados[chave] = max(0, min(100, int(v))) if ok else PADROES[chave]
+        dados[chave] = max(0, min(teto, int(v))) if ok else PADROES[chave]
     if not isinstance(dados["microfone"], str):
         dados["microfone"] = ""
     if dados["idioma"] not in IDIOMAS:
@@ -190,7 +197,7 @@ def normalizar(bruto) -> dict:
     dados["comandos"] = _normalizar_comandos(dados["comandos"])
     if dados["tema"] not in TEMAS:
         dados["tema"] = PADROES["tema"]
-    for chave in ("notificacoes", "abaixar_outros"):
+    for chave in ("notificacoes", "abaixar_outros", "microfone_pronto"):
         if not isinstance(dados[chave], bool):
             dados[chave] = PADROES[chave]
     return dados
@@ -242,11 +249,101 @@ def _gravar_json(arquivo: str, dados) -> None:
 
 
 # ---------- som ----------
+@functools.lru_cache(maxsize=16)  # gerada uma vez por tom e volume; só lida (fila do bipe, sd.play, WAV)
 def onda_bipe(freq: int, ms: int, volume: int, taxa: int = FREQ_BIPE_TAXA) -> np.ndarray:
     """Seno com envelope de 8 ms; o pico é volume/100 do máximo (volume 30 -> 0,3)."""
     t = np.arange(int(taxa * ms / 1000)) / taxa
     env = np.minimum(1, np.minimum(t, t[::-1]) / 0.008)  # sem estalo no começo e no fim
-    return (max(0, min(100, volume)) / 100 * np.sin(2 * np.pi * freq * t) * env).astype(np.float32)
+    onda = (max(0, min(100, volume)) / 100 * np.sin(2 * np.pi * freq * t) * env).astype(np.float32)
+    onda.flags.writeable = False  # guardada no cache e dividida entre chamadas: ninguém pode alterar
+    return onda
+
+
+@functools.lru_cache(maxsize=16)
+def wav_bipe(freq: int, ms: int, volume: int) -> bytes:
+    """O bipe como WAV 16 bits mono, pronto para tocar da memória (winsound). Guardado: gerado uma vez por tom."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(FREQ_BIPE_TAXA)
+        w.writeframes((onda_bipe(freq, ms, volume) * 32767).astype("<i2").tobytes())
+    return buf.getvalue()
+
+
+class SaidaBipe:
+    """Saída de áudio aberta sob demanda para os bipes.
+
+    No Windows, abrir a saída a cada bipe (PlaySound ou sd.play) custa ~0,4 s com a CPU ociosa e 1-3 s com ela cheia;
+    com a saída já aberta, o bipe sai em ~100 ms. Abre no primeiro bipe e fecha depois de `minutos` sem bipe: aberta
+    o tempo todo, seguraria a suspensão do Windows e gastaria bateria."""
+
+    def __init__(self, abrir):
+        self._abrir = abrir  # abrir(callback) -> fluxo de saída já ligado, mono float32
+        self._fluxo = None
+        self._fila = collections.deque()  # ondas a tocar, em ordem; o callback consome
+        self._trava = threading.Lock()
+        self._timer = None
+
+    def _callback(self, saida, frames, _tempo, _status) -> None:
+        saida.fill(0)
+        fila = self._fila  # o _fechar troca a fila em vez de esvaziar: esta continua inteira até o fim do bloco
+        feito = 0
+        while feito < frames and fila:
+            onda = fila[0]
+            k = min(frames - feito, len(onda))
+            saida[feito:feito + k, 0] = onda[:k]
+            feito += k
+            if k == len(onda):
+                fila.popleft()
+            else:
+                fila[0] = onda[k:]
+
+    def tocar(self, onda: np.ndarray, minutos: float) -> bool:
+        """Põe a onda na saída (abrindo se preciso). False = a saída não abriu: quem chama usa outro caminho."""
+        with self._trava:
+            if self._fluxo is not None and not self._ativo():  # parou sozinha (dispositivo sumiu): reabre
+                self._fechar()
+            if self._fluxo is None:
+                try:
+                    self._fluxo = self._abrir(self._callback)
+                    _log(f"saída do bipe aberta (fecha após {minutos:g} min sem bipe)")
+                except Exception as e:  # noqa: BLE001
+                    _log(f"saída do bipe não abriu ({e!r})")
+                    return False
+            self._fila.append(onda)
+            if self._timer is not None:
+                self._timer.cancel()
+            timer = threading.Timer(minutos * 60, lambda: self.fechar(timer))
+            timer.daemon = True
+            self._timer = timer
+            timer.start()
+        return True
+
+    def _ativo(self) -> bool:
+        try:
+            return bool(self._fluxo.active)
+        except Exception:  # noqa: BLE001 - o PortAudio pode levantar com o dispositivo inválido: trata como parada
+            return False
+
+    def fechar(self, timer=None) -> None:
+        """Fecha a saída. Com `timer`, só se ele ainda for o atual: um bipe que chegou enquanto o timer
+        disparava já agendou outro, e a saída fica aberta."""
+        with self._trava:
+            if timer is not None and timer is not self._timer:
+                return
+            self._fechar()
+
+    def _fechar(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        fluxo, self._fluxo = self._fluxo, None
+        self._fila = collections.deque()  # nova fila: o callback em andamento termina na antiga sem IndexError
+        if fluxo is not None:
+            with contextlib.suppress(Exception):
+                fluxo.close()
+            _log("saída do bipe fechada")
 
 
 def bipe(freq: int, ms: int) -> None:
@@ -296,6 +393,24 @@ def escrever_dispositivos() -> None:
         _gravar_json(ARQ_DISPOSITIVOS, {"dispositivos": listar_entradas()})
     except Exception as e:  # noqa: BLE001
         _log(f"dispositivos: não consegui listar ({e!r})")
+
+
+def indice_wasapi(nome: str, dispositivos: list[dict], apis: list[dict]) -> int | None:
+    """Índice do microfone na WASAPI do Windows, que liga bem mais rápido que a MME (padrão do PortAudio).
+
+    Nome vazio = entrada padrão da WASAPI. A MME corta o nome em 31 caracteres, então o nome salvo pode ser o
+    começo do nome WASAPI. None = sem WASAPI ou microfone não achado nela (fica no caminho antigo)."""
+    api = next((i for i, a in enumerate(apis) if a.get("name") == "Windows WASAPI"), None)
+    if api is None:
+        return None
+    if not nome:
+        padrao = apis[api].get("default_input_device", -1)
+        return padrao if padrao is not None and padrao >= 0 else None
+    entradas = [(i, d["name"]) for i, d in enumerate(dispositivos)
+                if d.get("hostapi") == api and d["max_input_channels"] > 0]
+    exato = [i for i, n in entradas if n == nome]
+    comeco = [i for i, n in entradas if n.startswith(nome)]
+    return (exato or comeco or [None])[0]
 
 
 def indice_do_microfone(nome: str, dispositivos: list[dict]) -> int | None:

@@ -81,6 +81,8 @@ def sair() -> None:
 
 
 def ao_audio(dados, _frames, _tempo, _status) -> None:
+    global ultimo_quadro
+    ultimo_quadro = time.monotonic()
     if gravando:
         quadros.append(bytes(dados))
         a = np.frombuffer(dados, np.int16).astype(np.float32)
@@ -89,6 +91,8 @@ def ao_audio(dados, _frames, _tempo, _status) -> None:
 
 fluxo = None
 fluxo_mic = None  # microfone com que o fluxo foi aberto ("" = padrão do sistema)
+ultimo_quadro = 0.0  # monotonic do último bloco de áudio: fluxo ligado e sem blocos = microfone morto (suspensão, USB)
+VIVO_S = 0.5  # o PortAudio entrega blocos a cada ~10-30 ms; meio segundo sem nenhum é fluxo parado
 
 
 def garantir_fluxo() -> None:
@@ -100,6 +104,9 @@ def garantir_fluxo() -> None:
     if fluxo is not None:
         fluxo.close()
         fluxo = None
+    if WINDOWS and (rapido := abrir_wasapi(mic)) is not None:
+        fluxo, fluxo_mic = rapido, mic
+        return
     dispositivo = ajustes.indice_do_microfone(mic, list(sd.query_devices())) if mic else None
     try:
         fluxo, fluxo_mic = abrir(dispositivo), mic
@@ -108,13 +115,40 @@ def garantir_fluxo() -> None:
         fluxo, fluxo_mic = abrir(), None  # None: tenta o escolhido de novo no próximo ditado
 
 
+def abrir_wasapi(mic: str):
+    """Fluxo pela WASAPI com latência baixa: liga em dezenas de ms, contra centenas da MME. O auto_convert deixa o
+    Windows converter da taxa do mixer (48 kHz) para 16 kHz. Qualquer falha: None, e o fluxo abre pela MME."""
+    try:
+        i = ajustes.indice_wasapi(mic, list(sd.query_devices()), list(sd.query_hostapis()))
+        if i is None:
+            return None
+        return sd.RawInputStream(samplerate=TAXA, channels=1, dtype="int16", callback=ao_audio, device=i,
+                                 latency="low", extra_settings=sd.WasapiSettings(auto_convert=True))
+    except Exception as e:  # noqa: BLE001
+        log(f"WASAPI não abriu ({e!r}), usando a MME")
+        return None
+
+
 def abrir(dispositivo=None):
     return sd.RawInputStream(samplerate=TAXA, channels=1, dtype="int16", callback=ao_audio, device=dispositivo)
+
+
+def fluxo_pronto() -> bool:
+    """Fluxo ligado, no microfone dos ajustes e entregando áudio: o ditado pode começar sem ligar nada."""
+    return (fluxo is not None and fluxo_mic == ajustes.ler()["microfone"] and fluxo.active
+            and time.monotonic() - ultimo_quadro < VIVO_S)
 
 
 def iniciar_fluxo() -> None:
     """Abre e liga o fluxo. Microfone desligado depois de aberto: descarta o fluxo e tenta o padrão."""
     global fluxo, fluxo_mic
+    if fluxo_pronto():
+        return  # microfone sempre ligado: nada a fazer, o ditado começa na hora
+    if fluxo is not None and fluxo.active and time.monotonic() - ultimo_quadro >= VIVO_S:  # ligado e mudo: recria
+        log("microfone ligado sem entregar áudio, reabrindo")
+        with contextlib.suppress(Exception):
+            fluxo.close()
+        fluxo = None
     garantir_fluxo()
     try:
         fluxo.start()
@@ -149,14 +183,15 @@ def comecar(tipo_novo: str = "iniciar") -> None:
         outra_tecla, tipo = False, tipo_novo
         inicio = time.time()
         try:
-            iniciar_fluxo()
+            iniciar_fluxo()  # com microfone_pronto ligado já está ouvindo e volta na hora
         except Exception as e:  # noqa: BLE001 - sem microfone nenhum: avisa em vez de falhar calado
             falhar(f"erro: nenhum microfone abriu ({e!r})")
             return
         gravando = True
         fila_volume.submit(abaixar_volume)  # dentro da trava: o parar() não enfileira a restauração antes
+    plat.bipe(880, 60)  # só depois do microfone ouvindo: falar logo após o bipe não perde nada
     LUZ.definir("rec", tipo_novo == "traduzir")  # inglês: bandeira dos EUA sobre a luz
-    plat.bipe(880, 60)
+    log(f"microfone pronto em {(time.time() - inicio) * 1000:.0f} ms")
 
 
 def marcar_outra_tecla(qual: str) -> None:
@@ -194,7 +229,8 @@ def parar() -> None:
             return
         gravando = False
         tipo_atual, comecou = tipo, inicio  # lidos na trava: um comecar() logo depois não troca este ditado
-        fluxo.stop()
+        if not ajustes.ler()["microfone_pronto"]:
+            fluxo.stop()  # sempre ligado: o fluxo segue rodando, só para de guardar (gravando = False)
         fila_volume.submit(restaurar_volume)
     duracao = time.time() - comecou
     log(f"gravou {duracao:.1f}s, outra_tecla={outra_tecla}")
@@ -398,6 +434,10 @@ if __name__ == "__main__":
         bandeja.abrir_configuracoes("key")
     elif "--janela" in sys.argv:  # reiniciado por uma atualização com a janela aberta: reabre em Sobre
         bandeja.abrir_configuracoes("sob")
+    with contextlib.suppress(Exception):  # abre o microfone já: o primeiro ditado não espera abrir
+        garantir_fluxo()
+        if ajustes.ler()["microfone_pronto"]:
+            fluxo.start()  # sempre ligado: o atalho só começa a guardar o áudio
     threading.Thread(target=ciclo_atualizacao, daemon=True).start()
     threading.Thread(target=ajustes.escrever_dispositivos, daemon=True).start()
     threading.Thread(target=historico.ciclo_retencao, daemon=True).start()  # apaga > 30 dias ao iniciar e 1x por dia

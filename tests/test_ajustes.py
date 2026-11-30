@@ -131,6 +131,30 @@ class Som(unittest.TestCase):
         self.assertAlmostEqual(float(abs(ajustes.onda_bipe(880, 60, 30)).max()), 0.3, delta=0.01)
         self.assertEqual(float(abs(ajustes.onda_bipe(880, 60, 0)).max()), 0.0)
 
+    def test_indice_wasapi(self):
+        apis = [{"name": "MME", "default_input_device": 0}, {"name": "Windows WASAPI", "default_input_device": 3}]
+        devs = [{"name": "Microfone (Realtek(R) Audio)", "hostapi": 0, "max_input_channels": 2},
+                {"name": "Microfone (HyperX QuadCast S - ", "hostapi": 0, "max_input_channels": 2},  # MME: 31 letras
+                {"name": "Alto-falantes (Realtek)", "hostapi": 1, "max_input_channels": 0},
+                {"name": "Microfone (Realtek(R) Audio)", "hostapi": 1, "max_input_channels": 2},
+                {"name": "Microfone (HyperX QuadCast S - Chat)", "hostapi": 1, "max_input_channels": 1}]
+        self.assertEqual(ajustes.indice_wasapi("", devs, apis), 3)
+        self.assertEqual(ajustes.indice_wasapi("Microfone (Realtek(R) Audio)", devs, apis), 3)
+        self.assertEqual(ajustes.indice_wasapi("Microfone (HyperX QuadCast S - ", devs, apis), 4)
+        self.assertIsNone(ajustes.indice_wasapi("Mic USB", devs, apis))
+        self.assertIsNone(ajustes.indice_wasapi("", devs, apis[:1]))  # sem WASAPI (Linux)
+        self.assertIsNone(ajustes.indice_wasapi("", devs, [apis[0], {"name": "Windows WASAPI", "default_input_device": -1}]))
+
+    def test_wav_do_bipe_tem_o_tom_inteiro(self):
+        import wave
+
+        import numpy as np
+        with wave.open(io.BytesIO(ajustes.wav_bipe(880, 60, 30))) as w:
+            self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate()), (1, 2, ajustes.FREQ_BIPE_TAXA))
+            self.assertEqual(w.getnframes(), int(ajustes.FREQ_BIPE_TAXA * 0.06))
+            pico = abs(np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.int32)).max()
+        self.assertAlmostEqual(pico / 32767, 0.3, delta=0.01)
+
     def test_volume_zero_nao_toca(self):
         sd = mock.MagicMock()
         with mock.patch.dict(sys.modules, {"sounddevice": sd}), mock.patch.object(ajustes, "ler", return_value={"volume": 0}):
@@ -140,6 +164,78 @@ class Som(unittest.TestCase):
             ajustes.bipe(880, 60)
         sd.play.assert_called_once()
         self.assertAlmostEqual(float(abs(sd.play.call_args[0][0]).max()), 0.3, delta=0.01)
+
+
+class SaidaBipe(unittest.TestCase):
+    """Saída do bipe aberta sob demanda: abre no primeiro bipe, reaproveita nos seguintes e fecha sem uso."""
+
+    def setUp(self):
+        import numpy as np
+        self.np = np
+        self.aberturas = []
+
+        def abrir(callback):
+            fluxo = mock.MagicMock(active=True)
+            self.aberturas.append((fluxo, callback))
+            return fluxo
+        self.saida = ajustes.SaidaBipe(abrir)
+        self.addCleanup(self.saida.fechar)
+
+    def test_abre_uma_vez_e_toca_em_ordem(self):
+        np = self.np
+        self.assertTrue(self.saida.tocar(np.ones(5, np.float32), 5))
+        self.assertTrue(self.saida.tocar(np.full(3, 2, np.float32), 5))
+        self.assertEqual(len(self.aberturas), 1)
+        _fluxo, callback = self.aberturas[0]
+        bloco = np.full((4, 1), 9, np.float32)
+        callback(bloco, 4, None, None)
+        self.assertEqual(bloco[:, 0].tolist(), [1, 1, 1, 1])
+        callback(bloco, 4, None, None)
+        self.assertEqual(bloco[:, 0].tolist(), [1, 2, 2, 2])
+        callback(bloco, 4, None, None)
+        self.assertEqual(bloco[:, 0].tolist(), [0, 0, 0, 0])  # fila vazia: silêncio
+
+    def test_fecha_depois_do_tempo_sem_bipe(self):
+        self.saida.tocar(self.np.ones(5, self.np.float32), 0.002)  # 0,12 s
+        fluxo, _ = self.aberturas[0]
+        self.assertIsNotNone(self.saida._fluxo)
+        import time
+        limite = time.monotonic() + 5  # espera o timer sem depender de a máquina estar ociosa
+        while self.saida._fluxo is not None and time.monotonic() < limite:
+            time.sleep(0.02)
+        self.assertIsNone(self.saida._fluxo)
+        fluxo.close.assert_called_once()
+
+    def test_timer_antigo_nao_fecha_a_saida_reaproveitada(self):
+        self.saida.tocar(self.np.ones(5, self.np.float32), 5)
+        antigo = self.saida._timer
+        self.saida.tocar(self.np.ones(5, self.np.float32), 5)  # chegou enquanto o antigo disparava
+        self.saida.fechar(antigo)
+        self.assertIsNotNone(self.saida._fluxo)
+        self.assertEqual(len(self.saida._fila), 2)
+
+    def test_active_que_levanta_reabre(self):
+        self.saida.tocar(self.np.ones(5, self.np.float32), 5)
+        type(self.aberturas[0][0]).active = mock.PropertyMock(side_effect=RuntimeError("dispositivo inválido"))
+        self.assertTrue(self.saida.tocar(self.np.ones(5, self.np.float32), 5))
+        self.assertEqual(len(self.aberturas), 2)
+
+    def test_reabre_se_a_saida_parou_sozinha(self):
+        self.saida.tocar(self.np.ones(5, self.np.float32), 5)
+        self.aberturas[0][0].active = False  # dispositivo sumiu
+        self.saida.tocar(self.np.ones(5, self.np.float32), 5)
+        self.assertEqual(len(self.aberturas), 2)
+        self.aberturas[0][0].close.assert_called_once()
+
+    def test_saida_que_nao_abre_devolve_false(self):
+        saida = ajustes.SaidaBipe(mock.MagicMock(side_effect=OSError("sem dispositivo")))
+        self.assertFalse(saida.tocar(self.np.ones(5, self.np.float32), 5))
+        self.assertIsNone(saida._fluxo)
+
+    def test_minutos_normalizados(self):
+        for bruto, esperado in ((None, 5), (0, 0), (12.7, 12), (999, 60), (-3, 0), (True, 5), ("10", 5)):
+            dados = dict(ajustes.PADROES, saida_aberta_min=bruto)
+            self.assertEqual(ajustes.normalizar(dados)["saida_aberta_min"], esperado, bruto)
 
 
 class Atalho(unittest.TestCase):
@@ -405,6 +501,50 @@ class Ditado(unittest.TestCase):
         d.fluxo.close()
         with open(comum.ARQ_LOG, encoding="utf-8") as f:
             self.assertIn("não encontrado, usando o padrão", f.read())
+
+    def _comecar_e_parar(self, pronto, ativo, quadro_ha):
+        """Começa e para um ditado com um fluxo falso; devolve (fluxo, ordem dos eventos)."""
+        d, ordem = self.d, []
+        fluxo = mock.MagicMock(active=ativo)
+        fluxo.start.side_effect = lambda: ordem.append("start")
+        aj = dict(ajustes.PADROES, microfone="", microfone_pronto=pronto)
+        d.fluxo, d.fluxo_mic, d.ultimo_quadro = fluxo, "", d.time.monotonic() - quadro_ha
+        with mock.patch.object(d.ajustes, "ler", return_value=aj), \
+                mock.patch.object(d.plat, "bipe", side_effect=lambda *a: ordem.append(("bipe", a))), \
+                mock.patch.object(d, "LUZ"), mock.patch.object(d, "abrir", return_value=fluxo), \
+                mock.patch.object(d.fila_volume, "submit"):
+            d.comecar()
+            self.assertTrue(d.gravando)
+            d.parar()
+        d.fluxo = None
+        return fluxo, ordem
+
+    def test_windows_abre_pela_wasapi_e_cai_na_mme_se_falhar(self):
+        d = self.d
+        for wasapi, esperado in (("rapido", "rapido"), (None, "mme")):
+            d.fluxo, d.fluxo_mic = None, None
+            with mock.patch.object(d, "WINDOWS", True), mock.patch.object(d, "abrir_wasapi", return_value=wasapi), \
+                    mock.patch.object(d, "abrir", return_value="mme"), \
+                    mock.patch.object(d.ajustes, "ler", return_value={"microfone": ""}):
+                d.garantir_fluxo()
+            self.assertEqual(d.fluxo, esperado)
+        d.fluxo = None
+
+    def test_microfone_pronto_comeca_sem_ligar_e_nao_desliga_ao_parar(self):
+        fluxo, ordem = self._comecar_e_parar(pronto=True, ativo=True, quadro_ha=0.01)
+        fluxo.start.assert_not_called()
+        fluxo.stop.assert_not_called()
+        self.assertEqual(ordem[0], ("bipe", (880, 60)))
+
+    def test_bipe_so_depois_do_microfone_ligado(self):
+        fluxo, ordem = self._comecar_e_parar(pronto=False, ativo=False, quadro_ha=99)
+        self.assertEqual(ordem[:2], ["start", ("bipe", (880, 60))])
+        fluxo.stop.assert_called_once()
+
+    def test_microfone_ligado_e_mudo_e_reaberto(self):
+        fluxo, ordem = self._comecar_e_parar(pronto=True, ativo=True, quadro_ha=5)
+        fluxo.close.assert_called()
+        self.assertEqual(ordem[:2], ["start", ("bipe", (880, 60))])
 
 
 if __name__ == "__main__":
