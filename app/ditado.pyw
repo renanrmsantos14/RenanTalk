@@ -144,6 +144,8 @@ def iniciar_fluxo() -> None:
     global fluxo, fluxo_mic
     if fluxo_pronto():
         return  # microfone sempre ligado: nada a fazer, o ditado começa na hora
+    if WINDOWS:
+        plat.com_na_thread()  # sem COM nesta thread a WASAPI não liga e o microfone cai na MME (centenas de ms)
     if fluxo is not None and fluxo.active and time.monotonic() - ultimo_quadro >= VIVO_S:  # ligado e mudo: recria
         log("microfone ligado sem entregar áudio, reabrindo")
         with contextlib.suppress(Exception):
