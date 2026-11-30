@@ -416,6 +416,39 @@ class Ditado(unittest.TestCase):
         with open(comum.ARQ_LOG, encoding="utf-8") as f:
             self.assertIn("não encontrado, usando o padrão", f.read())
 
+    def _comecar_e_parar(self, pronto, ativo, quadro_ha):
+        """Começa e para um ditado com um fluxo falso; devolve (fluxo, ordem dos eventos)."""
+        d, ordem = self.d, []
+        fluxo = mock.MagicMock(active=ativo)
+        fluxo.start.side_effect = lambda: ordem.append("start")
+        aj = dict(ajustes.PADROES, microfone="", microfone_pronto=pronto)
+        d.fluxo, d.fluxo_mic, d.ultimo_quadro = fluxo, "", d.time.monotonic() - quadro_ha
+        with mock.patch.object(d.ajustes, "ler", return_value=aj), \
+                mock.patch.object(d.plat, "bipe", side_effect=lambda *a: ordem.append(("bipe", a))), \
+                mock.patch.object(d, "LUZ"), mock.patch.object(d, "abrir", return_value=fluxo), \
+                mock.patch.object(d.fila_volume, "submit"):
+            d.comecar()
+            self.assertTrue(d.gravando)
+            d.parar()
+        d.fluxo = None
+        return fluxo, ordem
+
+    def test_microfone_pronto_comeca_sem_ligar_e_nao_desliga_ao_parar(self):
+        fluxo, ordem = self._comecar_e_parar(pronto=True, ativo=True, quadro_ha=0.01)
+        fluxo.start.assert_not_called()
+        fluxo.stop.assert_not_called()
+        self.assertEqual(ordem[0], ("bipe", (880, 60)))
+
+    def test_bipe_so_depois_do_microfone_ligado(self):
+        fluxo, ordem = self._comecar_e_parar(pronto=False, ativo=False, quadro_ha=99)
+        self.assertEqual(ordem[:2], ["start", ("bipe", (880, 60))])
+        fluxo.stop.assert_called_once()
+
+    def test_microfone_ligado_e_mudo_e_reaberto(self):
+        fluxo, ordem = self._comecar_e_parar(pronto=True, ativo=True, quadro_ha=5)
+        fluxo.close.assert_called()
+        self.assertEqual(ordem[:2], ["start", ("bipe", (880, 60))])
+
 
 if __name__ == "__main__":
     unittest.main()

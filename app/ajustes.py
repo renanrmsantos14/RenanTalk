@@ -21,6 +21,7 @@ COMANDOS = ("nova_linha", "ponto_final", "virgula", "interrogacao", "abre_parent
 PADROES = {"volume": 60, "microfone": "", "idioma": "pt", "atalho_ditar": "ctrl+win", "atalho_colar": "alt+win+v",
            "luz": {"ligada": True, "cor": "azul", "espessura": "media", "posicao": "embaixo"},
            "tema": "sistema", "notificacoes": True, "abaixar_outros": False, "volume_outros": 30,
+           "microfone_pronto": True,  # microfone sempre ligado: o ditado começa na hora (só guarda o áudio no atalho)
            "comandos": {c: True for c in COMANDOS},
            "atalho_traduzir": "shift+win", "atalho_corrigir": "alt+win+c", "modo": "literal",
            "modos_apps": {"outlook": "formal", "olk": "formal", "whatsapp": "whatsapp", "code": "literal"}}  # olk = Outlook novo
@@ -193,7 +194,7 @@ def normalizar(bruto) -> dict:
     dados["comandos"] = _normalizar_comandos(dados["comandos"])
     if dados["tema"] not in TEMAS:
         dados["tema"] = PADROES["tema"]
-    for chave in ("notificacoes", "abaixar_outros"):
+    for chave in ("notificacoes", "abaixar_outros", "microfone_pronto"):
         if not isinstance(dados[chave], bool):
             dados[chave] = PADROES[chave]
     return dados
