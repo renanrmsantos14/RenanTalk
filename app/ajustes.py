@@ -23,8 +23,8 @@ COMANDOS = ("nova_linha", "ponto_final", "virgula", "interrogacao", "abre_parent
 PADROES = {"volume": 60, "microfone": "", "idioma": "pt", "atalho_ditar": "ctrl+win", "atalho_colar": "alt+win+v",
            "luz": {"ligada": True, "cor": "azul", "espessura": "media", "posicao": "embaixo"},
            "tema": "sistema", "notificacoes": True, "abaixar_outros": False, "volume_outros": 30,
-           "microfone_pronto": False,
-           "saida_aberta_min": 5,  # minutos que a saída do bipe fica aberta após o último bipe; 0 = abre a cada bipe  # True = microfone sempre ligado: começa na hora, mas o ícone de mic fica aceso
+           "microfone_pronto": False,  # True = microfone sempre ligado: começa na hora, mas o ícone de mic fica aceso
+           "saida_aberta_min": 5,  # minutos que a saída do bipe fica aberta após o último bipe; 0 = abre a cada bipe
            "comandos": {c: True for c in COMANDOS},
            "atalho_traduzir": "shift+win", "atalho_corrigir": "alt+win+c", "modo": "literal",
            "modos_apps": {"outlook": "formal", "olk": "formal", "whatsapp": "whatsapp", "code": "literal"}}  # olk = Outlook novo
@@ -170,13 +170,10 @@ def normalizar(bruto) -> dict:
     dados = dict(bruto) if isinstance(bruto, dict) else {}
     for chave, padrao in PADROES.items():
         dados.setdefault(chave, dict(padrao) if isinstance(padrao, dict) else padrao)
-    for chave in ("volume", "volume_outros"):
+    for chave, teto in (("volume", 100), ("volume_outros", 100), ("saida_aberta_min", 60)):
         v = dados[chave]
         ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # json aceita NaN e Infinity
-        dados[chave] = max(0, min(100, int(v))) if ok else PADROES[chave]
-    v = dados["saida_aberta_min"]
-    ok = isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-    dados["saida_aberta_min"] = max(0, min(60, int(v))) if ok else PADROES["saida_aberta_min"]
+        dados[chave] = max(0, min(teto, int(v))) if ok else PADROES[chave]
     if not isinstance(dados["microfone"], str):
         dados["microfone"] = ""
     if dados["idioma"] not in IDIOMAS:
@@ -252,6 +249,7 @@ def _gravar_json(arquivo: str, dados) -> None:
 
 
 # ---------- som ----------
+@functools.lru_cache(maxsize=16)  # gerada uma vez por tom e volume; só lida (fila do bipe, sd.play, WAV)
 def onda_bipe(freq: int, ms: int, volume: int, taxa: int = FREQ_BIPE_TAXA) -> np.ndarray:
     """Seno com envelope de 8 ms; o pico é volume/100 do máximo (volume 30 -> 0,3)."""
     t = np.arange(int(taxa * ms / 1000)) / taxa
@@ -332,10 +330,6 @@ class SaidaBipe:
             with contextlib.suppress(Exception):
                 fluxo.close()
             _log("saída do bipe fechada")
-
-    @property
-    def aberta(self) -> bool:
-        return self._fluxo is not None
 
 
 def bipe(freq: int, ms: int) -> None:

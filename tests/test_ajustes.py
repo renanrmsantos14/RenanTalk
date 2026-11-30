@@ -198,9 +198,9 @@ class SaidaBipe(unittest.TestCase):
     def test_fecha_depois_do_tempo_sem_bipe(self):
         self.saida.tocar(self.np.ones(5, self.np.float32), 0.002)  # 0,12 s
         fluxo, _ = self.aberturas[0]
-        self.assertTrue(self.saida.aberta)
+        self.assertIsNotNone(self.saida._fluxo)
         __import__("time").sleep(0.4)
-        self.assertFalse(self.saida.aberta)
+        self.assertIsNone(self.saida._fluxo)
         fluxo.close.assert_called_once()
 
     def test_reabre_se_a_saida_parou_sozinha(self):
@@ -213,7 +213,7 @@ class SaidaBipe(unittest.TestCase):
     def test_saida_que_nao_abre_devolve_false(self):
         saida = ajustes.SaidaBipe(mock.MagicMock(side_effect=OSError("sem dispositivo")))
         self.assertFalse(saida.tocar(self.np.ones(5, self.np.float32), 5))
-        self.assertFalse(saida.aberta)
+        self.assertIsNone(saida._fluxo)
 
     def test_minutos_normalizados(self):
         for bruto, esperado in ((None, 5), (0, 0), (12.7, 12), (999, 60), (-3, 0), (True, 5), ("10", 5)):
