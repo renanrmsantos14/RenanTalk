@@ -752,7 +752,8 @@ fn iniciar_ditado(app: &std::path::Path) {
 
 fn main() {
     // Uma janela por vez: a porta fica presa enquanto esta instância vive.
-    let Ok(_trava) = TcpListener::bind("127.0.0.1:47819") else { return };
+    // Não usar 47819: é a do RenanDrop, e com ele aberto a janela saía calada.
+    let Ok(_trava) = TcpListener::bind("127.0.0.1:47843") else { return };
     let args: Vec<String> = std::env::args().collect();
     let app_dir = args.get(4).map(PathBuf::from).unwrap_or_else(|| {
         std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_default()
