@@ -156,7 +156,10 @@ class Bandeja:
         abrir_configuracoes(aba)  # processo à parte: só consome memória enquanto a janela está aberta
 
     def _proc_janela(self, h, msg, wp, lp):
-        if msg == WM_TRAY and lp in (0x202, 0x205):  # LBUTTONUP, RBUTTONUP
+        if msg == WM_TRAY and lp == 0x202:  # LBUTTONUP: abre o app direto
+            threading.Thread(target=self.abrir_configuracoes, daemon=True).start()
+            return 0
+        if msg == WM_TRAY and lp == 0x205:  # RBUTTONUP: menu
             self._menu()
             return 0
         if msg == self.msg_barra:  # Explorer reiniciou: recoloca o ícone
