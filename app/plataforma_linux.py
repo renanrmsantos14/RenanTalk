@@ -461,7 +461,7 @@ class Bandeja:
         item(f"{NOME}   ·   v{versao.split(' ')[0]}", icone="audio-input-microphone")
         item("Segure Ctrl + Super para ditar")
         menu.append(Gtk.SeparatorMenuItem())
-        item("Configurações…", lambda: threading.Thread(target=self.abrir_configuracoes, daemon=True).start(), negrito=True, icone="preferences-system")
+        item("Configurações…", self._abrir_em_fundo, negrito=True, icone="preferences-system")
         item("Colar último ditado", lambda: self.ao_colar and self.ao_colar(), icone="edit-paste")
         item("Procurar atualização",
              lambda: threading.Thread(target=self.ao_atualizar, args=(True,), daemon=True).start(), icone="view-refresh")
@@ -482,8 +482,8 @@ class Bandeja:
             self.icone = XApp.StatusIcon()
             self.icone.set_icon_name(ICONE_PNG)
             self.icone.set_tooltip_text(dica)
-            self.icone.set_primary_menu(menu)
-            self.icone.set_secondary_menu(menu)
+            self.icone.set_secondary_menu(menu)  # clique esquerdo abre o app; o direito, o menu
+            self.icone.connect("activate", lambda *_: self._abrir_em_fundo())
         except (ValueError, ImportError):
             try:
                 gi.require_version("AyatanaAppIndicator3", "0.1")
@@ -497,7 +497,10 @@ class Bandeja:
                 self.icone = Gtk.StatusIcon.new_from_file(ICONE_PNG)
                 self.icone.set_tooltip_text(dica)
                 self.icone.connect("popup-menu", lambda i, b, t: menu.popup(None, None, None, None, b, t))
-                self.icone.connect("activate", lambda i: menu.popup(None, None, None, None, 1, Gtk.get_current_event_time()))
+                self.icone.connect("activate", lambda i: self._abrir_em_fundo())
+
+    def _abrir_em_fundo(self) -> None:
+        threading.Thread(target=self.abrir_configuracoes, daemon=True).start()
 
     def _sair(self) -> None:
         self.remover()
