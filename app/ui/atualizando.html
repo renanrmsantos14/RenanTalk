@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RenanTalk</title>
+<!-- Popup animado enquanto o RenanTalk se atualiza ou se instala (renantalk-config --atualizando; ver config/src/atualizando.rs).
+     Aberto direto no navegador, roda uma demonstração das fases (para preview e print). -->
+<style>
+:root{--fundo1:#16295e;--fundo2:#0b1020;--linha:#24345e;--tx:#eef3ff;--mut:#93a3c4;--ac:#3b82f6;--ac2:#60a5fa;--luz:#dbeafe;--erro:#f87171;--ok:#4ade80}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;cursor:default}
+body{font:14px/1.35 "Segoe UI Variable Text","Segoe UI",Inter,"Noto Sans",system-ui,sans-serif;color:var(--tx);display:grid;place-items:center}
+.card{position:relative;width:100%;height:100%;border-radius:18px;overflow:hidden;border:1px solid var(--linha);
+  background:radial-gradient(120% 90% at 18% 0%,var(--fundo1) 0%,var(--fundo2) 62%);
+  display:grid;grid-template-columns:112px 1fr;grid-template-areas:"marca texto";align-items:center;padding:0 28px 6px 18px;
+  animation:entra .32s cubic-bezier(.2,.8,.2,1) both}
+.card.sai{animation:sai .38s cubic-bezier(.4,0,1,1) both}
+@keyframes entra{from{opacity:0;transform:scale(.965) translateY(6px)}}
+@keyframes sai{to{opacity:0;transform:scale(.98) translateY(4px)}}
+
+/* Marca: o microfone do ícone com ondas de voz saindo dele */
+.marca{grid-area:marca;position:relative;width:96px;height:96px;display:grid;place-items:center}
+.onda{position:absolute;inset:14px;border-radius:50%;border:1.5px solid var(--ac2);opacity:0;animation:onda 2.4s cubic-bezier(.2,.6,.3,1) infinite}
+.onda:nth-child(2){animation-delay:.8s}.onda:nth-child(3){animation-delay:1.6s}
+@keyframes onda{0%{transform:scale(.62);opacity:.55}100%{transform:scale(1.32);opacity:0}}
+.icone{position:relative;width:60px;height:60px;filter:drop-shadow(0 6px 18px rgba(59,130,246,.35));animation:respira 2.4s ease-in-out infinite}
+@keyframes respira{50%{transform:scale(1.04)}}
+.icone .faixa{animation:brilho 2.4s ease-in-out infinite;transform-origin:32px 54.75px}
+@keyframes brilho{0%,100%{opacity:.55;transform:scaleX(.7)}50%{opacity:1;transform:scaleX(1)}}
+
+.texto{grid-area:texto;min-width:0}
+.nome{font-size:21px;font-weight:650;letter-spacing:-.01em}
+.sub{color:var(--mut);margin-top:2px;font-size:13px}
+.fase{margin-top:16px;font-size:13.5px;display:flex;justify-content:space-between;gap:12px;min-height:19px}
+.fase b{font-weight:600}
+.pct{font-variant-numeric:tabular-nums;color:var(--mut)}
+
+/* Barra de progresso = a linha de luz azul do RenanTalk */
+.barra{position:relative;margin-top:9px;height:4px;border-radius:4px;background:rgba(148,163,196,.14);overflow:hidden}
+.luz{position:absolute;inset:0 auto 0 0;width:0;border-radius:4px;background:linear-gradient(90deg,var(--ac),var(--luz));
+  box-shadow:0 0 12px rgba(96,165,250,.9);transition:width .25s ease-out,background .3s}
+.barra.indef .luz{width:34%;background:linear-gradient(90deg,rgba(59,130,246,0),var(--luz),rgba(59,130,246,0));animation:corre 1.35s cubic-bezier(.45,0,.55,1) infinite}
+@keyframes corre{from{transform:translateX(-105%)}to{transform:translateX(300%)}}
+
+/* Pronto e erro */
+.card.pronto .onda{animation:none;opacity:0}
+.card.pronto .luz{width:100%!important;background:linear-gradient(90deg,var(--ac),var(--ok));box-shadow:0 0 14px rgba(74,222,128,.7)}
+.ok{position:absolute;right:-4px;bottom:-2px;width:26px;height:26px;border-radius:50%;background:var(--ok);display:grid;place-items:center;
+  transform:scale(0);box-shadow:0 0 0 3px var(--fundo2)}
+.card.pronto .ok{animation:pop .42s cubic-bezier(.3,1.6,.5,1) .08s forwards}
+.ok path{stroke-dasharray:20;stroke-dashoffset:20}
+.card.pronto .ok path{animation:risca .3s ease-out .3s forwards}
+@keyframes pop{to{transform:scale(1)}}
+@keyframes risca{to{stroke-dashoffset:0}}
+.card.erro .onda{border-color:var(--erro);animation-duration:3.2s}
+.card.erro .luz{width:100%!important;animation:none;transform:none;background:linear-gradient(90deg,rgba(248,113,113,0),var(--erro),rgba(248,113,113,0));box-shadow:0 0 12px rgba(248,113,113,.8)}
+.card.erro .fase b{color:var(--erro)}
+
+/* demonstração no navegador: tamanho real do popup sobre um "desktop" */
+.demo body{background:linear-gradient(135deg,#334155,#64748b)}.demo .card{width:440px;height:236px;box-shadow:0 24px 60px rgba(2,6,23,.55)}
+.versao{position:absolute;right:14px;bottom:9px;font-size:10.5px;color:rgba(147,163,196,.55);pointer-events:none;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition:none!important}.onda{display:none}}
+</style>
+</head>
+<body>
+<main class="card" id="card" title="Clique para esconder">
+  <div class="marca" aria-hidden="true">
+    <span class="onda"></span><span class="onda"></span><span class="onda"></span>
+    <svg class="icone" viewBox="0 0 64 64">
+      <defs>
+        <linearGradient id="fundo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#0b1530"/></linearGradient>
+        <linearGradient id="gluz" x1="0" x2="1"><stop offset="0" stop-color="#3b82f6" stop-opacity="0"/><stop offset=".5" stop-color="#dbeafe"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/></linearGradient>
+      </defs>
+      <rect width="64" height="64" rx="15" fill="url(#fundo)" stroke="#2b4a9a" stroke-width="1"/>
+      <rect x="24" y="9" width="16" height="28" rx="8" fill="#fff"/>
+      <path d="M16.5 29.5a15.5 15.5 0 0 0 31 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+      <rect x="29.5" y="44" width="5" height="6" fill="#fff"/>
+      <rect class="faixa" x="6" y="52" width="52" height="5.5" rx="2.75" fill="url(#gluz)"/>
+    </svg>
+    <span class="ok"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 7.4l2.6 2.6L11 4.4" fill="none" stroke="#06290f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+  </div>
+  <div class="texto" role="status" aria-live="polite">
+    <div class="nome">RenanTalk</div>
+    <div class="sub" id="sub">Atualizando</div>
+    <div class="fase"><b id="fase">Procurando a versão nova…</b><span class="pct" id="pct"></span></div>
+    <div class="barra indef" id="barra"><div class="luz" id="luz"></div></div>
+  </div>
+  <span class="versao" id="ver"></span>
+</main>
+<script>
+const TAURI = window.__TAURI__ && window.__TAURI__.core;
+const DADOS = window.POPUP || {versao: '0.0.31', modo: new URLSearchParams(location.search).get('modo') || 'atualizar'};
+const $ = id => document.getElementById(id);
+const instalar = DADOS.modo === 'instalar';
+const v = DADOS.versao ? 'v' + DADOS.versao.replace(/^v/, '') : '';
+$('sub').textContent = (instalar ? 'Instalando ' : 'Atualizando para ') + v;
+$('ver').textContent = v;
+const TEXTOS = {
+  procurando: 'Preparando…',
+  baixando: 'Baixando a versão nova',
+  instalando: instalar ? 'Copiando os arquivos…' : 'Instalando…',
+  dependencias: 'Instalando componentes…',
+  reiniciando: 'Reiniciando o RenanTalk…',
+  abrindo: 'Abrindo a versão nova…',
+  pronto: instalar ? 'Pronto. Segure Ctrl+Win para ditar.' : 'Pronto. Tudo atualizado.',
+  erro: instalar ? 'Não deu para instalar agora.' : 'Não deu agora. Tento de novo mais tarde.',
+};
+let ultima = '';
+function mostrar(e) {
+  const fase = e.fase, f = typeof e.fracao === 'number' ? e.fracao : null;
+  const chave = fase + (f === null ? '' : Math.round(f * 100));
+  if (chave === ultima) return;
+  ultima = chave;
+  $('fase').textContent = TEXTOS[fase] || TEXTOS.procurando;
+  $('pct').textContent = fase === 'baixando' && f !== null ? Math.round(f * 100) + '%' : '';
+  const determinado = fase === 'baixando' && f !== null;
+  $('barra').classList.toggle('indef', !determinado && fase !== 'pronto' && fase !== 'erro');
+  $('luz').style.width = determinado ? Math.max(3, f * 100) + '%' : '';
+  $('card').classList.toggle('pronto', fase === 'pronto');
+  $('card').classList.toggle('erro', fase === 'erro');
+  if (fase === 'pronto') setTimeout(() => $('card').classList.add('sai'), 1150);
+}
+$('card').addEventListener('click', () => {
+  $('card').classList.add('sai');
+  setTimeout(() => TAURI ? TAURI.invoke('fechar_popup') : null, 300);
+});
+if (TAURI) {
+  const perguntar = async () => { try { mostrar(await TAURI.invoke('estado_popup')); } catch (_) {} setTimeout(perguntar, 120); };
+  perguntar();
+} else {  // demonstração no navegador: ?fase=pronto|erro congela numa fase
+  document.documentElement.classList.add('demo');
+  const fixa = new URLSearchParams(location.search).get('fase');
+  if (fixa) mostrar({fase: fixa, fracao: Number(new URLSearchParams(location.search).get('fracao')) || null});
+  else {
+    const passos = [['procurando', null, 600]];
+    for (let i = 0; i <= 20; i++) passos.push(['baixando', i / 20, 110]);
+    passos.push(['instalando', null, 1100], ['reiniciando', null, 1100], ['abrindo', null, 1400], ['pronto', 1, 2200]);
+    let i = 0;
+    const passo = () => { const [fase, fracao, t] = passos[i++ % passos.length]; $('card').classList.remove('sai'); mostrar({fase, fracao}); setTimeout(passo, t); };
+    passo();
+  }
+}
+</script>
+</body>
+</html>

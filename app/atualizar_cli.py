@@ -17,7 +17,7 @@ import atualizador  # noqa: E402
 from comum import ARQ_LOG  # noqa: E402
 
 pid = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 0
-situacao, detalhe = atualizador.verificar_e_aplicar()
+situacao, detalhe = atualizador.verificar_e_aplicar(popup=True)
 with open(ARQ_LOG, "a", encoding="utf-8") as f:
     f.write(time.strftime("%d/%m/%Y %H:%M:%S ") + f"atualização: {situacao} {detalhe} (manual)\n")
 print(json.dumps({"situacao": situacao, "detalhe": detalhe}, ensure_ascii=False), flush=True)
@@ -34,5 +34,5 @@ if situacao == "atualizado":
         python = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")  # sem janela de console
     # sem herdar a saída de quem chamou: senão um "| tail" no terminal fica preso até o app fechar
     # --janela: quem chamou foi a janela, que se fecha; o ditado novo a reabre já na versão nova
-    subprocess.Popen([python, os.path.join(APP, "ditado.pyw"), "--janela"], cwd=APP, stdin=subprocess.DEVNULL,
+    subprocess.Popen([python, os.path.join(APP, "ditado.pyw"), "--atualizado", "--janela"], cwd=APP, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=sys.platform != "win32")

@@ -29,6 +29,16 @@ python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv
 chmod +x "$APP/renantalk-config" 2>/dev/null || true
 rm -f /tmp/RenanTalk.zip
 
+# Popup animado durante o resto da instalação (some quando o RenanTalk abrir; ver config/src/atualizando.rs)
+SINAL="${XDG_CONFIG_HOME:-$HOME/.config}/RenanTalk/atualizado.sinal"
+rm -f "$SINAL"
+TAG=$(basename "$(dirname "$URL")")
+POPUP=0
+if [ -n "${DISPLAY:-}" ] && [ -x "$APP/renantalk-config" ]; then
+  exec 3> >("$APP/renantalk-config" --atualizando "$TAG" "$SINAL" --instalar >/dev/null 2>&1) && POPUP=1
+  [ "$POPUP" = 1 ] && echo '{"fase": "dependencias", "fracao": null}' >&3 || true
+fi
+
 # Dependências (só no seu usuário)
 python3 -m pip install --user --break-system-packages -q -r "$APP/requirements.txt"
 
@@ -45,5 +55,6 @@ X-GNOME-Autostart-enabled=true
 NoDisplay=false
 EOF
 
-nohup python3 "$APP/ditado.pyw" >/dev/null 2>&1 &
+[ "$POPUP" = 1 ] && exec 3>&-  # o popup espera o ditado avisar que abriu
+nohup python3 "$APP/ditado.pyw" --atualizado >/dev/null 2>&1 &
 echo "RenanTalk instalado em $APP. Segure Ctrl+Super para ditar."

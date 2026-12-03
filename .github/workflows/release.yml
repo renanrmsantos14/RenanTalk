@@ -36,6 +36,13 @@ jobs:
           fetch-depth: 0
       - name: Checar sintaxe do Python
         run: python3 -m py_compile app/*.py app/*.pyw
+      - name: Checar sintaxe do JavaScript das telas
+        # um <script> quebrado deixa a tela parada sem erro visível (aconteceu no popup de atualização)
+        run: |
+          for f in app/ui/*.html; do
+            python3 -c "import re,sys; print('\n;\n'.join(re.findall(r'<script>(.*?)</script>', open(sys.argv[1], encoding='utf-8').read(), re.S)))" "$f" > /tmp/tela.js
+            node --check /tmp/tela.js || { echo "::error file=$f::JavaScript inválido"; exit 1; }
+          done
       - name: Próxima versão
         id: v
         run: |

@@ -1,6 +1,7 @@
 //! Janela de configurações do RenanTalk (Tauri).
 //!
 //! Uso: renantalk-config <pid_do_ditado> <aba> <python> <pasta_do_app>
+//!   ou renantalk-config --atualizando ... (popup de atualização: ver atualizando.rs)
 //! A tela é `app/ui/index.html` (embutida no binário); os comandos abaixo substituem o
 //! servidor HTTP que o Python usava. O processo termina quando a janela fecha.
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -14,6 +15,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::OnceLock;
 use tauri::Manager;
+
+mod atualizando;
 
 const LIMITE_VOCAB: usize = 850;
 const REPO_URL: &str = "https://github.com/renanrmsantos14/RenanTalk";
@@ -751,10 +754,16 @@ fn iniciar_ditado(app: &std::path::Path) {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let contexto = tauri::generate_context!(); // um só: os dois modos usam a mesma tela embutida
+    // O popup de atualização não disputa a trava: abre junto com a janela, se ela estiver aberta.
+    if args.get(1).map(String::as_str) == Some(atualizando::ARG) {
+        atualizando::rodar(&args[2..], contexto);
+        return;
+    }
     // Uma janela por vez: a porta fica presa enquanto esta instância vive.
     // Não usar 47819: é a do RenanDrop, e com ele aberto a janela saía calada.
     let Ok(_trava) = TcpListener::bind("127.0.0.1:47843") else { return };
-    let args: Vec<String> = std::env::args().collect();
     let app_dir = args.get(4).map(PathBuf::from).unwrap_or_else(|| {
         std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_default()
     });
@@ -770,6 +779,8 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![estado, ajustes, salvar_ajustes, historico_listar, historico_editar, historico_excluir, historico_apagar_tudo, salvar_vocab, inicio, sugestao_resolver, substituicoes_ler, substituicoes_salvar, salvar_chave, atualizar, abrir, mostrar, fechar])
         .setup(|app| {
+            // a janela vem do tauri.conf.json com "create": false (o popup usa o mesmo binário sem ela)
+            tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.build()?;
             // rede de segurança: se a página não pedir para aparecer, mostra assim mesmo
             let j = app.get_webview_window("main").expect("janela");
             std::thread::spawn(move || {
@@ -778,7 +789,7 @@ fn main() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(contexto)
         .expect("erro ao abrir a janela");
 }
 

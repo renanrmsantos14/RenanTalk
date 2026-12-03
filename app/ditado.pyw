@@ -396,20 +396,26 @@ def reiniciar() -> None:
     reabrir = ["--janela"] if fechar_janela() else []  # a janela aberta volta já na versão nova
     bandeja.remover()
     plat.liberar_instancia()
-    subprocess.Popen([sys.executable, os.path.abspath(__file__), *reabrir], cwd=os.path.dirname(os.path.abspath(__file__)),
+    # --atualizado: o ditado novo avisa o popup de atualização quando estiver pronto
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), "--atualizado", *reabrir], cwd=os.path.dirname(os.path.abspath(__file__)),
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=sys.platform != "win32")  # não herda o terminal de quem chamou
     sair()
 
 
+def esperar_ditado() -> None:
+    while gravando:  # não interrompe um ditado em andamento
+        time.sleep(1)
+
+
 def atualizar(manual: bool = False) -> None:
-    situacao, detalhe = atualizador.verificar_e_aplicar()
+    situacao, detalhe = atualizador.verificar_e_aplicar(popup=True, antes_do_popup=esperar_ditado)
     log(f"atualização: {situacao} {detalhe}")
     if situacao == "atualizado":
-        while gravando:  # não interrompe um ditado em andamento
-            time.sleep(1)
-        bandeja.notificar(f"Atualizado para {detalhe}.")
-        time.sleep(2)
+        esperar_ditado()
+        if not atualizador.ultimo_popup.aberto:  # sem o popup animado, avisa pela bandeja
+            bandeja.notificar(f"Atualizado para {detalhe}.")
+            time.sleep(2)
         reiniciar()
     elif manual:
         bandeja.notificar({"em_dia": "Você já está na versão mais recente.",
@@ -440,6 +446,8 @@ if __name__ == "__main__":
         garantir_fluxo()
         if ajustes.ler()["microfone_pronto"]:
             fluxo.start()  # sempre ligado: o atalho só começa a guardar o áudio
+    if "--atualizado" in sys.argv:  # pronto: o popup de atualização pode sumir
+        atualizador.sinalizar_pronto()
     threading.Thread(target=ciclo_atualizacao, daemon=True).start()
     threading.Thread(target=ajustes.escrever_dispositivos, daemon=True).start()
     threading.Thread(target=historico.ciclo_retencao, daemon=True).start()  # apaga > 30 dias ao iniciar e 1x por dia
