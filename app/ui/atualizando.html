@@ -128,8 +128,8 @@ $('card').addEventListener('click', () => {
 if (TAURI) {
   const perguntar = async () => { try { mostrar(await TAURI.invoke('estado_popup')); } catch (_) {} setTimeout(perguntar, 120); };
   perguntar();
-} else {  // demonstração no navegador
-  document.documentElement.classList.add('demo');: ?fase=pronto|erro congela numa fase
+} else {  // demonstração no navegador: ?fase=pronto|erro congela numa fase
+  document.documentElement.classList.add('demo');
   const fixa = new URLSearchParams(location.search).get('fase');
   if (fixa) mostrar({fase: fixa, fracao: Number(new URLSearchParams(location.search).get('fracao')) || null});
   else {
