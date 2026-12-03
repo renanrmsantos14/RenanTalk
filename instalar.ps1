@@ -24,6 +24,20 @@ New-Item -ItemType Directory -Force $app | Out-Null
 Expand-Archive $zip -DestinationPath $app -Force
 Remove-Item $zip
 
+# Popup animado durante o resto da instalação (some quando o RenanTalk abrir; ver config/src/atualizando.rs)
+$sinal = Join-Path $env:APPDATA 'RenanTalk\atualizado.sinal'
+Remove-Item $sinal -ErrorAction SilentlyContinue
+$popup = $null
+try {
+    $info = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $app 'renantalk-config.exe')
+    $info.Arguments = "--atualizando $($rel.tag_name) `"$sinal`" --instalar"
+    $info.UseShellExecute = $false
+    $info.RedirectStandardInput = $true
+    $popup = [System.Diagnostics.Process]::Start($info)
+    $popup.StandardInput.WriteLine('{"fase": "dependencias", "fracao": null}')
+    $popup.StandardInput.Flush()
+} catch { $popup = $null }
+
 # Dependências
 & $python -m pip install --user -q -r (Join-Path $app 'requirements.txt')
 
@@ -37,5 +51,6 @@ $lnk.IconLocation = Join-Path $env:APPDATA 'RenanTalk\renantalk.ico'
 $lnk.Description = 'RenanTalk - ditado por voz (Ctrl+Win)'
 $lnk.Save()
 
-Start-Process $pythonw -ArgumentList ('"' + (Join-Path $app 'ditado.pyw') + '"') -WorkingDirectory $app
+if ($popup) { try { $popup.StandardInput.Close() } catch {} }  # o popup espera o ditado avisar que abriu
+Start-Process $pythonw -ArgumentList ('"' + (Join-Path $app 'ditado.pyw') + '" --atualizado') -WorkingDirectory $app
 Write-Host "RenanTalk $($rel.tag_name) instalado em $app. Segure Ctrl+Win para ditar."
