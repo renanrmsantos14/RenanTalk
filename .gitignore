@@ -6,3 +6,8 @@ chave.txt
 *.log
 .env
 .verificacao/
+.venv/
+.claude/*
+!.claude/skills/
+!.claude/hooks/
+!.claude/settings.json
