@@ -348,6 +348,26 @@ async function recarregarAtalhos() {
   document.querySelectorAll('.atalho').forEach(c => iniciarAtalho(c, aj[c.dataset.chave]));
   mostrarAtalho(aj.atalho_ditar);
 }
+// Mesmos padrões de config/src/main.rs (ATALHOS). Atalho que se confunde com outro (um contido no outro) fica desligado ("").
+const ATALHO_PADRAO = {atalho_ditar: 'ctrl+win', atalho_colar: 'alt+win+v', atalho_traduzir: 'shift+win', atalho_corrigir: 'alt+win+c'};
+const ATALHO_PARA_QUE = {atalho_ditar: 'ditar', atalho_colar: 'colar o último ditado', atalho_traduzir: 'traduzir', atalho_corrigir: 'corrigir falando'};
+const conflitam = (a, b) => { const ca = a.split('+'), cb = b.split('+'); return ca.every(x => cb.includes(x)) || cb.every(x => ca.includes(x)); };
+function avisarDesligado(card, chave, msg) {
+  const outros = Object.keys(ATALHO_PADRAO).filter(c => c !== chave && aj[c]).map(c => [c, aj[c]]);
+  const padrao = ATALHO_PADRAO[chave], culpado = outros.find(([, v]) => conflitam(padrao, v));
+  const tecla = padrao.split('+').find(p => !NOMES_MOD[p]);
+  // troca Alt e Ctrl do padrão; com tecla extra, tenta também Ctrl + Alt + tecla
+  const troca = padrao.split('+').map(p => p === 'alt' ? 'ctrl' : p === 'ctrl' ? 'alt' : p);
+  const ordem = ['ctrl', 'alt', 'shift', 'win'], ordenar = t => t.filter(p => NOMES_MOD[p]).sort((x, y) => ordem.indexOf(x) - ordem.indexOf(y)).concat(t.filter(p => !NOMES_MOD[p]));
+  const sugestao = [ordenar(troca).join('+'), tecla ? 'ctrl+alt+' + tecla : ''].find(s => s && s !== padrao && !outros.some(([, v]) => conflitam(s, v)));
+  msg.className = 'msg amsg err';
+  msg.textContent = 'Desligado: se confundia com o atalho de ' + (culpado ? ATALHO_PARA_QUE[culpado[0]] + ' (' + rotuloAtalho(culpado[1]) + ')' : 'outro') + '. ';
+  if (!sugestao) { msg.append('Escolha outra combinação.'); return; }
+  const usar = document.createElement('button');
+  usar.className = 'btn sec'; usar.textContent = 'Usar ' + rotuloAtalho(sugestao);
+  usar.onclick = () => { iniciarAtalho(card, sugestao); aj[chave] = sugestao; salvarSom({[chave]: sugestao}, msg); };
+  msg.append(usar);
+}
 function iniciarAtalho(card, valor) {
   const chave = card.dataset.chave, tecla = card.querySelector('.tecla'), msg = card.querySelector('.amsg');
   tecla.innerHTML = '';
@@ -365,7 +385,8 @@ function iniciarAtalho(card, valor) {
     if (chave === 'atalho_ditar') mostrarAtalho(t.join('+'));
     salvarSom({[chave]: t.join('+')}, msg);
   };
-  card.querySelector('.atalhov').textContent = rotuloAtalho(valor);
+  card.querySelector('.atalhov').textContent = valor ? rotuloAtalho(valor) : 'Desligado';
+  if (!valor) avisarDesligado(card, chave, msg);
   card.querySelectorAll('.mod').forEach(b => {
     b.classList.toggle('on', mods.has(b.dataset.m));
     b.onclick = () => { b.classList.toggle('on'); b.classList.contains('on') ? mods.add(b.dataset.m) : mods.delete(b.dataset.m); trocar(); };
