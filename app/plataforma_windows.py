@@ -225,6 +225,8 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digit
     casador = ajustes.Casador()
 
     def evento(ev: keyboard.KeyboardEvent) -> None:
+        if ev.scan_code == -_VK_MASCARA:  # o nosso toque de máscara: não é tecla do usuário (cancelaria o ditado)
+            return
         bruto = (ev.name or "").lower()
         # Shift+1 chega como "!": a fileira de números (scan 2–11) vira o dígito; o teclado numérico não entra
         if 2 <= (ev.scan_code or 0) <= 11 and not ev.is_keypad:
@@ -239,17 +241,20 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digit
                     casador.apertadas.discard(m)
         gravando = esta_gravando()
         r = casador.evento(nome, descer, ditar, gravando, colar, traduzir, corrigir)
+        if r in ("iniciar", "traduzir", "corrigir", "colar", "parar"):
+            # Mascara já ao casar o atalho, com o Win ainda apertado: soltar o Alt um instante antes do Win
+            # não abre o Iniciar (antes a máscara só ia depois do parar(), que fecha o microfone, e chegava tarde)
+            _mascarar_win()
         if r == "colar" and ao_colar:
             ajustes.colar_ao_soltar(casador, ao_colar)
         elif r in ("iniciar", "traduzir", "corrigir"):
             ao_iniciar(r)
         elif r == "parar":
             ao_parar()
-            _mascarar_win()
         elif r == "outra":
             ao_outra(f"{ev.name!r} scan={ev.scan_code}")  # Ctrl+Win+outra tecla = atalho do Windows
-        elif r == "digitou" and ao_digitar and ev.scan_code not in (0, -_VK_MASCARA):
-            ao_digitar()  # o toque do _mascarar_win (sem scan code; o keyboard usa -vk) não é digitação
+        elif r == "digitou" and ao_digitar and ev.scan_code != 0:
+            ao_digitar()
 
     keyboard.hook(evento)
     keyboard.wait()
