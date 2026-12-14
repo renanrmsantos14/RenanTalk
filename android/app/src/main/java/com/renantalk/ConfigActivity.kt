@@ -3,6 +3,7 @@ package com.renantalk
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -42,9 +43,15 @@ class ConfigActivity : Activity() {
     private lateinit var contador: TextView
     private lateinit var atualizacaoStatus: TextView
     private lateinit var atualizacaoBotao: Button
+    private lateinit var acessStatus: TextView
+    private lateinit var acessBotao: Button
     private var novidade: Atualizador.Novidade? = null
     private val dp get() = resources.displayMetrics.density
     private fun px(v: Int) = (v * dp).toInt()
+
+    companion object {
+        const val EXTRA_EXPLICAR = "explicar_acessibilidade"
+    }
 
     override fun onCreate(estado: Bundle?) {
         super.onCreate(estado)
@@ -57,6 +64,7 @@ class ConfigActivity : Activity() {
         coluna.addView(cabecalho())
         passos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         coluna.addView(cartao("Primeiros passos", passos))
+        coluna.addView(cartao("Acessibilidade", secaoAcessibilidade()))
         coluna.addView(cartao("Chave Groq", secaoChave()))
         coluna.addView(cartao("Vocabulário", secaoVocabulario()))
         coluna.addView(cartao("Testar", secaoTeste()))
@@ -65,6 +73,7 @@ class ConfigActivity : Activity() {
             "A chave fica cifrada pelo Android Keystore e não sai do celular.", 12f, fraco = true))
         setContentView(ScrollView(this).apply { addView(coluna); isFillViewport = true })
         tratarResultadoInstalacao(intent)
+        if (intent.getBooleanExtra(EXTRA_EXPLICAR, false)) explicarAcessibilidade()
     }
 
     override fun onResume() {
@@ -80,6 +89,7 @@ class ConfigActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         tratarResultadoInstalacao(intent)
+        if (intent.getBooleanExtra(EXTRA_EXPLICAR, false)) explicarAcessibilidade()
     }
 
     override fun onDestroy() {
@@ -91,17 +101,55 @@ class ConfigActivity : Activity() {
 
     private fun atualizarPassos() {
         passos.removeAllViews()
-        val bolha = ComponentName(this, BolhaService::class.java)
-        val ligada = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-            .split(':').any { ComponentName.unflattenFromString(it) == bolha }
+        val ligada = acessibilidadeLigada()
+        atualizarAcessibilidade(ligada)
         val microfone = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         passo("Microfone permitido", microfone, "Permitir") {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         }
-        passo("Aba ligada", ligada, "Ligar", "Acessibilidade › Apps baixados › RenanTalk") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
+        passo("Aba ligada", ligada, "Ligar", "Acessibilidade › Apps baixados › RenanTalk") { explicarAcessibilidade() }
         passo("Chave Groq cadastrada", cofre.ler().isNotEmpty(), null, "Cole a chave logo abaixo") {}
+    }
+
+    private fun acessibilidadeLigada(): Boolean {
+        val bolha = ComponentName(this, BolhaService::class.java)
+        return Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            .split(':').any { ComponentName.unflattenFromString(it) == bolha }
+    }
+
+    private fun secaoAcessibilidade(): View {
+        val c = coluna()
+        acessStatus = texto("", 15f)
+        c.addView(acessStatus)
+        c.addView(texto("A aba só funciona com a acessibilidade ligada. Ela se desliga sozinha depois de 3 minutos " +
+            "sem ditar; ligue de novo quando for usar.", 12f, fraco = true))
+        acessBotao = botao("Ligar") { }
+        c.addView(acessBotao, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
+        return c
+    }
+
+    private fun atualizarAcessibilidade(ligada: Boolean) {
+        acessStatus.text = if (ligada) "Acessibilidade: ligada" else "Acessibilidade: desligada"
+        acessBotao.text = if (ligada) "Desligar agora" else "Ligar"
+        acessBotao.setOnClickListener {
+            if (ligada) {
+                BolhaService.desligarAgora()
+                // o Android leva um instante para tirar o serviço da lista
+                principal.postDelayed({ atualizarPassos() }, 600)
+            } else explicarAcessibilidade()
+        }
+    }
+
+    /** Explica por que a acessibilidade precisa estar ligada e leva às configurações do sistema. */
+    private fun explicarAcessibilidade() {
+        AlertDialog.Builder(this)
+            .setTitle("Ligar a acessibilidade")
+            .setMessage("O RenanTalk usa o serviço de acessibilidade para mostrar a aba em cima do teclado e escrever " +
+                "o texto ditado no campo. Ele se desliga sozinho depois de 3 minutos sem ditar.\n\n" +
+                "Nas configurações, abra Apps baixados › RenanTalk e ligue.")
+            .setPositiveButton("Abrir configurações") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .setNegativeButton("Agora não", null)
+            .show()
     }
 
     override fun onRequestPermissionsResult(codigo: Int, permissoes: Array<out String>, resultados: IntArray) {
