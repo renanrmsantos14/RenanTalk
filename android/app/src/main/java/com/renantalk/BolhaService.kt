@@ -1,6 +1,7 @@
 package com.renantalk
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.PixelFormat
@@ -23,6 +24,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.service.quicksettings.TileService
 import android.widget.TextView
 import android.widget.Toast
 import java.util.concurrent.Executors
@@ -79,10 +81,32 @@ class BolhaService : AccessibilityService() {
 
     private val iniciar = Runnable { comecar() }
     private val apagarAviso = Runnable { esconderLegenda() }
+    private val ocioso = Runnable { aoFicarOcioso() }
 
     override fun onServiceConnected() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         montar()
+        ligado = true
+        instancia = this
+        agendarDesligamento()
+        TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
+    }
+
+    /** A acessibilidade só fica ligada enquanto se usa: sem ditar por [OCIOSO_MS], o serviço se desliga. */
+    private fun agendarDesligamento() {
+        principal.removeCallbacks(ocioso)
+        principal.postDelayed(ocioso, OCIOSO_MS)
+    }
+
+    private fun aoFicarOcioso() {
+        if (fase != Fase.OCIOSA || arrastando) return agendarDesligamento() // em uso: espera mais um ciclo
+        desligar(aviso = true)
+    }
+
+    /** Desliga o serviço (API 24+): o Android tira o RenanTalk da lista de acessibilidade ativas. */
+    fun desligar(aviso: Boolean = false) {
+        if (aviso) Toast.makeText(this, "Acessibilidade do RenanTalk desligada. Ligue de novo quando for ditar.", Toast.LENGTH_LONG).show()
+        disableSelf()
     }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
@@ -106,6 +130,9 @@ class BolhaService : AccessibilityService() {
         esconderAba()
         esconderLegenda()
         esconderContorno()
+        ligado = false
+        if (instancia === this) instancia = null
+        TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
         super.onDestroy()
     }
 
@@ -335,6 +362,7 @@ class BolhaService : AccessibilityService() {
     }
 
     private fun comecar() {
+        agendarDesligamento()
         alvo = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         runCatching { gravador.comecar() }.onFailure {
             avisar(if (it is IllegalStateException) it.message ?: "Microfone indisponível."
@@ -398,6 +426,7 @@ class BolhaService : AccessibilityService() {
     private fun voltar(modo: IlhaView.Modo = IlhaView.Modo.DITAR) {
         fase = Fase.OCIOSA
         modoToque = false
+        agendarDesligamento()
         fecharIlha(modo)
         if (!recolhendo) onAccessibilityEvent(null) // o teclado pode ter fechado enquanto transcrevia
     }
@@ -454,14 +483,21 @@ class BolhaService : AccessibilityService() {
         else v.vibrate(VibrationEffect.createOneShot(if (forte) 30 else 15, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
-    private companion object {
-        const val SEGURAR_MS = 350L
-        const val ESPERA_MS = 120L // tempo para decidir entre arrastar a aba e segurar para falar
-        const val AVISO_MS = 2500L
-        const val CANCELAR_DP = 72
-        const val ABA_FOLGA = 6 // a pílula flutua acima do teclado
-        const val ABA_TOPO_MIN = 120 // acima do campo só se sobrar espaço abaixo da barra de status
-        const val ABA_LADO = 12 // distância mínima da pílula até a lateral da tela
-        const val POSICAO = "posicao" // fração 0..1 da pílula sobre o teclado (0,5 = centro)
+    companion object {
+        /** Estado para a tela principal e o tile; o serviço roda no mesmo processo. */
+        @Volatile var ligado = false
+            private set
+        @Volatile private var instancia: BolhaService? = null
+        fun desligarAgora() { instancia?.desligar() }
+
+        private const val OCIOSO_MS = 3 * 60_000L // sem ditar por 3 min: desliga sozinho
+        private const val SEGURAR_MS = 350L
+        private const val ESPERA_MS = 120L // tempo para decidir entre arrastar a aba e segurar para falar
+        private const val AVISO_MS = 2500L
+        private const val CANCELAR_DP = 72
+        private const val ABA_FOLGA = 6 // a pílula flutua acima do teclado
+        private const val ABA_TOPO_MIN = 120 // acima do campo só se sobrar espaço abaixo da barra de status
+        private const val ABA_LADO = 12 // distância mínima da pílula até a lateral da tela
+        private const val POSICAO = "posicao" // fração 0..1 da pílula sobre o teclado (0,5 = centro)
     }
 }
