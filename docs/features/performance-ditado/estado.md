@@ -5,12 +5,12 @@
 - Fora do escopo: IA no texto, turbo, mãos livres, "aperta enter", comando sobre seleção (outra sessão).
 - Nível: 2 (várias áreas, dependência nova, desktop e Android)
 - Etapa: 5 de 7 Construir
-- Próximo passo: tarefas 1–7 · sozinho
+- Próximo passo: tarefa 6 (botão offline na janela) e 7 (merge do Android) · sozinho
 - Branch e PR: claude/187fff02-bbjvos · ainda não
 - Protótipo: sem protótipo (sem dúvida de UI além de um botão)
 - Go: 15/12/2026 12:20 por Renan (repassado pela sessão T3)
 - PROD: ainda não
-- Atualizado: 15/12/2026 12:12
+- Atualizado: 15/12/2026 12:32
 
 ## Decisões
 | Data | Decisão | Por quê | Quem decidiu |
@@ -24,11 +24,11 @@
 ## Tarefas e provas
 | # | Tarefa | Depende de | Cenário (ação → resultado) | Prova | Nível | Resultado |
 |---|---|---|---|---|---|---|
-| 1 | Tempos por etapa no log (desktop) | — | ditar → linha `tempos:` no log | teste unitário com Groq simulada | Sonnet | |
-| 2 | `app/rede.py` conexão reaproveitada + pré-aquecimento | 1 | 2 ditados → 1 conexão TLS | teste com servidor HTTPS local | Sonnet | |
-| 3 | `app/audio.py` VAD Silero + fallback de pico | — | silêncio → descarta; fala → corta bordas | teste com áudio sintético e modelo baixado | Sonnet | |
-| 4 | FLAC via soundfile + fallback WAV | — | envio → `audio.flac` menor que WAV | teste de ida e volta | Sonnet | |
-| 5 | Pedaços >20 s em paralelo | 2, 3, 4 | 30 s com pausa → 2 chamadas, texto na ordem | teste com Groq simulada | Sonnet | |
+| 1 | Tempos por etapa no log (desktop) | — | ditar → linha `tempos:` no log | teste unitário com Groq simulada | Sonnet | ok: `test_linha_tempos` (+ prompt com contexto) |
+| 2 | `app/rede.py` conexão reaproveitada + pré-aquecimento | 1 | 2 ditados → 1 conexão TLS | teste com servidor HTTPS local | Sonnet | ok: 9 testes em `Rede` (conexão falsa; sem servidor HTTPS local) |
+| 3 | `app/audio.py` VAD Silero + fallback de pico | — | silêncio → descarta; fala → corta bordas | teste com áudio sintético e modelo baixado | Sonnet | ok: testes sem VAD + VAD real no scratchpad (65–96 ms p/ 23–33 s) |
+| 4 | FLAC via soundfile + fallback WAV | — | envio → `audio.flac` menor que WAV | teste de ida e volta | Sonnet | ok: FLAC sem perda, 28–43% menor que WAV |
+| 5 | Pedaços >20 s em paralelo | 2, 3, 4 | 30 s com pausa → 2 chamadas, texto na ordem | teste com Groq simulada | Sonnet | ok: 5 testes em `Fatiador` |
 | 6 | Offline Parakeet + botão na janela | 3 | sem rede → texto do Parakeet; botão baixa | teste com rede falhando; print da janela | Sonnet | |
 | 7 | Android: tempos, pré-aquecimento, FLAC | — | Logcat `tempos:`; envio FLAC | `testDebugUnitTest` no CI | Sonnet | |
 | 8 | Revisão, qualidade, verificação, PR | 1–7 | — | CI verde | Opus | |
@@ -38,6 +38,8 @@
 ## Pendências e fora de escopo
 - Android: VAD, pedaços e offline (AAR sherpa-onnx).
 - Second brain indisponível na VM: registrar depois.
+- `test_microfone_inexistente_abre_padrao_e_loga` falha em VM sem placa de som (já falhava na main).
+- `scripts/cloud-setup.sh` cria a `.venv` com o python3 padrão (3.13), mas o GTK do apt é do 3.12: corrigir.
 
 ## Retro
 -

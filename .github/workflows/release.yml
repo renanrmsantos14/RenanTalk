@@ -36,6 +36,11 @@ jobs:
           fetch-depth: 0
       - name: Checar sintaxe do Python
         run: python3 -m py_compile app/*.py app/*.pyw
+      - name: Testes de rede, áudio e pedaços
+        # os que não precisam de GTK nem de microfone; a suíte inteira roda na VM cloud e na máquina
+        run: |
+          python3 -m pip install -q --user --break-system-packages numpy soundfile
+          python3 -m unittest tests.test_performance -v
       - name: Checar sintaxe do JavaScript das telas
         # um <script> quebrado deixa a tela parada sem erro visível (aconteceu no popup de atualização)
         run: |
