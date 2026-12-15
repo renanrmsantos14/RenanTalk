@@ -83,33 +83,17 @@ class BolhaService : AccessibilityService() {
 
     private val iniciar = Runnable { comecar() }
     private val apagarAviso = Runnable { esconderLegenda() }
-    private val ocioso = Runnable { aoFicarOcioso() }
 
     override fun onServiceConnected() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         montar()
         ligado = true
         instancia = this
-        agendarDesligamento()
         TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
     }
 
-    /** A acessibilidade só fica ligada enquanto se usa: sem ditar por [OCIOSO_MS], o serviço se desliga. */
-    private fun agendarDesligamento() {
-        principal.removeCallbacks(ocioso)
-        principal.postDelayed(ocioso, OCIOSO_MS)
-    }
-
-    private fun aoFicarOcioso() {
-        if (fase != Fase.OCIOSA || arrastando) return agendarDesligamento() // em uso: espera mais um ciclo
-        desligar(aviso = true)
-    }
-
-    /** Desliga o serviço (API 24+): o Android tira o RenanTalk da lista de acessibilidade ativas. */
-    fun desligar(aviso: Boolean = false) {
-        if (aviso) Toast.makeText(this, "Acessibilidade do RenanTalk desligada. Ligue de novo quando for ditar.", Toast.LENGTH_LONG).show()
-        disableSelf()
-    }
+    /** Desliga o serviço só a pedido (tile ou botão; API 24+): o Android tira o RenanTalk da lista de acessibilidade ativas. */
+    fun desligar() = disableSelf()
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (fase != Fase.OCIOSA || arrastando) return
@@ -364,7 +348,6 @@ class BolhaService : AccessibilityService() {
     }
 
     private fun comecar() {
-        agendarDesligamento()
         alvo = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         runCatching { gravador.comecar() }.onFailure {
             avisar(if (it is IllegalStateException) it.message ?: "Microfone indisponível."
@@ -455,7 +438,6 @@ class BolhaService : AccessibilityService() {
     private fun voltar(modo: IlhaView.Modo = IlhaView.Modo.DITAR) {
         fase = Fase.OCIOSA
         modoToque = false
-        agendarDesligamento()
         fecharIlha(modo)
         if (!recolhendo) onAccessibilityEvent(null) // o teclado pode ter fechado enquanto transcrevia
     }
@@ -519,7 +501,6 @@ class BolhaService : AccessibilityService() {
         @Volatile private var instancia: BolhaService? = null
         fun desligarAgora() { instancia?.desligar() }
 
-        private const val OCIOSO_MS = 3 * 60_000L // sem ditar por 3 min: desliga sozinho
         private const val SEGURAR_MS = 350L
         private const val ESPERA_MS = 120L // tempo para decidir entre arrastar a aba e segurar para falar
         private const val AVISO_MS = 2500L
