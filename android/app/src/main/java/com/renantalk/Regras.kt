@@ -3,6 +3,7 @@ package com.renantalk
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
@@ -78,6 +79,27 @@ object Regras {
         cab.put("data".toByteArray()).putInt(pcm.size)
         return ByteArrayOutputStream(44 + pcm.size).apply { write(cab.array()); write(pcm) }.toByteArray()
     }
+
+    /** Milissegundos em segundos com 2 casas e ponto decimal ("1.23"), independente do idioma do aparelho. */
+    fun segundos(ms: Long): String = String.format(Locale.US, "%.2f", ms / 1000.0)
+
+    /** Linha do Logcat com os tempos de cada etapa do ditado; total = soma das etapas. */
+    fun linhaTempos(gravarMs: Long, codificarMs: Long, envioMs: Long, colarMs: Long, bytes: Int, formato: String, erro: String? = null): String =
+        "tempos: gravar=${segundos(gravarMs)}s codificar=${segundos(codificarMs)}s " +
+            "envio+whisper=${segundos(envioMs)}s colar=${segundos(colarMs)}s " +
+            "total=${segundos(gravarMs + codificarMs + envioMs + colarMs)}s bytes=$bytes formato=$formato" + (if (erro != null) " erro=$erro" else "")
+
+    /** A Groq recusou o FLAC (400/415): vale reenviar uma vez em WAV. */
+    fun reenviarEmWav(eraFlac: Boolean, codigoHttp: Int): Boolean = eraFlac && (codigoHttp == 400 || codigoHttp == 415)
+
+    /** Nome e MIME do arquivo no multipart: FLAC quando o codificador funcionou, senão WAV. */
+    fun nomeEMime(flac: Boolean): Pair<String, String> =
+        if (flac) "audio.flac" to "audio/flac" else "audio.wav" to "audio/wav"
+
+    /** Cabeçalho da parte "file" do multipart (termina na linha em branco; o áudio vem logo depois). */
+    fun cabecaArquivo(limite: String, nome: String, mime: String): String =
+        "--$limite\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$nome\"\r\n" +
+            "Content-Type: $mime\r\n\r\n"
 
     /** "0.0.12" > "0.0.9"; aceita prefixo "v". */
     fun versaoMaior(nova: String, atual: String): Boolean {
