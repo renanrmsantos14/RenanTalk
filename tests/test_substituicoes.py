@@ -68,6 +68,15 @@ class Regras(unittest.TestCase):
         self.assertEqual(ap("ponto final", regras=[("ponto final", "FIM")]), "FIM")
 
 
+class Enter(unittest.TestCase):
+    def test_separar_enter(self):
+        self.assertEqual(substituicoes.separar_enter("Chego já, aperta enter."), ("Chego já", True))
+        self.assertEqual(substituicoes.separar_enter("ok. Pressione Enter!"), ("ok", True))
+        self.assertEqual(substituicoes.separar_enter("aperta enter"), ("", True))
+        self.assertEqual(substituicoes.separar_enter("aperta enter e espera"), ("aperta enter e espera", False))
+        self.assertEqual(substituicoes.separar_enter("o enter quebrou"), ("o enter quebrou", False))
+
+
 class AjusteComandos(unittest.TestCase):
     def test_padrao_todos_ligados(self):
         self.assertEqual(ajustes.normalizar({})["comandos"], LIGADOS)

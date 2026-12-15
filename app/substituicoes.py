@@ -27,6 +27,17 @@ _COMANDOS = {
 }
 
 
+# "…, aperta enter." no fim do ditado: cola o resto e manda Enter (envia a mensagem no WhatsApp, no Teams, no terminal)
+_ENTER = re.compile(r"[\s,.;:]*\b(?:aperta|aperte|apertar|pressiona|pressione|d[aá]|press|hit)\s+(?:o\s+)?enter\b[\s.!]*$",
+                    re.IGNORECASE)
+
+
+def separar_enter(texto: str) -> tuple[str, bool]:
+    """(texto sem o comando, se pediu Enter). Só vale no fim do ditado."""
+    m = _ENTER.search(texto)
+    return (texto[:m.start()], True) if m else (texto, False)
+
+
 def ler_regras(arquivo: str | None = None) -> list[tuple[str, str]]:
     """Pares (quando, escreva) do arquivo; ausente ou linha sem `=>` é ignorado."""
     try:

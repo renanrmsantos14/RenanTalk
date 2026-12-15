@@ -44,6 +44,10 @@ MODELO = "whisper-large-v3"
 TAXA = 16000
 MINIMO_S = 0.4  # gravações mais curtas são ignoradas (toque acidental)
 SILENCIO = 800  # pico abaixo disso (de 32767) é tratado como silêncio
+# Mãos livres: dois toques rápidos no atalho de ditar (ou traduzir) travam a gravação; o próximo toque encerra
+TOQUE_S = 0.3  # apertou e soltou em menos que isso: é um toque, não um ditado
+DOIS_TOQUES_S = 0.7  # o segundo toque começou até esse tempo depois do primeiro
+LIMITE_TRAVADO_S = 600  # esqueceu travado: encerra sozinho em 10 min
 
 bandeja = None
 gravando = False
@@ -53,6 +57,8 @@ outra_tecla = False
 tipo = "iniciar"  # atalho que começou o ditado em andamento: "iniciar" (ditar), "traduzir" ou "corrigir"
 ultimo: corrigir.Trecho | None = None  # último trecho colado, para corrigir falando; None = esquecido
 teclando = False  # o próprio app está mandando teclas (Ctrl+V, Shift+←): não contam como digitação
+travado = False  # mãos livres: grava sem segurar o atalho
+ultimo_toque = 0.0  # início do último toque curto, para reconhecer o segundo
 trava = threading.Lock()
 # Uma thread só para abaixar e restaurar o volume dos outros apps: mantém a ordem, não segura o hook do teclado
 # e, no Windows, as sessões de áudio (COM) são usadas na mesma thread em que foram lidas.
@@ -219,21 +225,66 @@ def colar(texto: str, app: str) -> corrigir.Trecho:
         colou = plat.colar(texto)
     finally:
         teclando = False
-    trecho = corrigir.Trecho(texto, app, time.time())
+    trecho = corrigir.Trecho(texto, app, time.time(), colou=bool(colou))
     ultimo = trecho if colou else None  # não colou: Shift+← apagaria texto do usuário
     return trecho
 
 
+def teclar(acao):
+    """Roda uma ação que manda teclas (Ctrl+C, Enter) sem que o esquecer() as tome por digitação do usuário."""
+    global teclando
+    teclando = True
+    try:
+        return acao()
+    finally:
+        teclando = False
+
+
+def executar_comando(instrucao: str) -> str | None:
+    """"Ei Renan, <instrução>": copia a seleção do app em foco e devolve o texto da IA (None se a IA falhou)."""
+    esperar(lambda: not plat.modificador_apertado(), 2)  # Ctrl+Win ainda apertados viram outro atalho com o Ctrl+C
+    selecao = teclar(plat.copiar_selecao)
+    log(f"comando: {len(selecao)} caracteres selecionados")
+    return escrita.comandar(instrucao, selecao)
+
+
+def parar_travado(sessao: float) -> None:
+    """Limite do mãos livres: encerra o ditado travado que começou em `sessao`, se ainda for ele."""
+    if travado and inicio == sessao:
+        log("mãos livres: limite de tempo")
+        parar()
+
+
 def parar() -> None:
-    global gravando
+    global gravando, travado, ultimo_toque
     with trava:
         if not gravando:
             return
-        gravando = False
-        tipo_atual, comecou = tipo, inicio  # lidos na trava: um comecar() logo depois não troca este ditado
-        if not ajustes.ler()["microfone_pronto"]:
-            fluxo.stop()  # sempre ligado: o fluxo segue rodando, só para de guardar (gravando = False)
-        fila_volume.submit(restaurar_volume)
+        travou = False
+        if travado:
+            travado = False  # o toque que encerra o mãos livres: segue o ditado normal
+        elif tipo in ("iniciar", "traduzir") and not outra_tecla and time.time() - inicio < TOQUE_S:
+            # com outra tecla (Ctrl+Win+→ duas vezes troca de área de trabalho) não é toque: não trava
+            if inicio - ultimo_toque < DOIS_TOQUES_S:
+                travado = travou = True
+                ultimo_toque = 0.0
+            else:
+                ultimo_toque = inicio
+        if travou:
+            sessao = inicio
+        else:
+            gravando = False
+            tipo_atual, comecou = tipo, inicio  # lidos na trava: um comecar() logo depois não troca este ditado
+            if not ajustes.ler()["microfone_pronto"]:
+                fluxo.stop()  # sempre ligado: o fluxo segue rodando, só para de guardar (gravando = False)
+            fila_volume.submit(restaurar_volume)
+    if travou:  # segue gravando; o próximo toque no atalho encerra
+        log("mãos livres: travado")
+        plat.bipe(1100, 60)
+        temporizador = threading.Timer(LIMITE_TRAVADO_S, parar_travado, (sessao,))
+        temporizador.daemon = True
+        temporizador.start()
+        return
     duracao = time.time() - comecou
     log(f"gravou {duracao:.1f}s, outra_tecla={outra_tecla}")
     if outra_tecla or duracao < MINIMO_S:
@@ -293,21 +344,33 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
     try:
         texto = transcrever(audio)
         log(f"transcrito {len(texto)} caracteres")
+        colado = None
         if texto:
             a = ajustes.ler()
             app = plat.app_ativo()  # com o foco na janela de destino: escolhe o modo; nunca levanta
-            try:
-                final = substituicoes.aplicar(texto, a["comandos"])
-            except Exception as e:  # noqa: BLE001 - regra ou comando com defeito não pode perder o ditado: cola como veio
-                log(f"substituições falharam ({type(e).__name__})")
-                final = texto
-            pedido = "ingles" if em_ingles else escrita.modo_para(app, a)
-            final, modo = escrita.aplicar(final, pedido)  # nunca levanta
-            colado = colar(final + " ", app)
-            if modo != pedido and pedido in escrita.INSTRUCOES:  # a IA falhou: colou o literal, avisa com bipe grave
+            resto, enter = substituicoes.separar_enter(texto)  # "…, aperta enter": cola e manda Enter
+            if instrucao := escrita.separar_comando(resto):  # "Ei Renan, deixa formal": sobre a seleção ou no cursor
+                pedido = "comando"
+                final = executar_comando(instrucao)
+                modo = pedido if final is not None else "literal"
+                final = final or ""  # a IA falhou: não cola a instrução falada
+            else:
+                try:
+                    final = substituicoes.aplicar(resto, a["comandos"])
+                except Exception as e:  # noqa: BLE001 - regra ou comando com defeito não pode perder o ditado: cola como veio
+                    log(f"substituições falharam ({type(e).__name__})")
+                    final = resto
+                pedido = "ingles" if em_ingles else escrita.modo_para(app, a)
+                final, modo = escrita.aplicar(final, pedido) if final.strip() else (final, pedido)  # nunca levanta
+            if final.strip():
+                colado = colar(final if enter else final + " ", app)  # com Enter, sem o espaço no fim da mensagem
+            # só "aperta enter": manda o Enter sozinho; colagem falha não manda (enviaria o que já estava no campo)
+            if enter and ((colado and colado.colou) or not resto.strip()):
+                teclar(plat.enter)
+            if modo != pedido and (pedido in escrita.INSTRUCOES or pedido == "comando"):  # a IA falhou: bipe grave
                 plat.bipe(300, 150)
         LUZ.definir("done")  # antes de gravar: banco travado ou recálculo das sugestões não atrasam o texto nem a luz
-        if texto:
+        if colado:
             colado.id = historico.gravar(final, app=app, modo=modo, idioma=a["idioma"], duracao_s=duracao,
                                          original=texto)  # nunca levanta
     except Exception as e:  # noqa: BLE001 - qualquer falha vira log, luz vermelha e bipe grave
@@ -453,6 +516,8 @@ if __name__ == "__main__":
     threading.Thread(target=ciclo_atualizacao, daemon=True).start()
     threading.Thread(target=ajustes.escrever_dispositivos, daemon=True).start()
     threading.Thread(target=historico.ciclo_retencao, daemon=True).start()  # apaga > 30 dias ao iniciar e 1x por dia
-    threading.Thread(target=conferir_modelos, args=(MODELO, escrita.MODELO), daemon=True).start()
+    threading.Thread(target=conferir_modelos, args=(MODELO, escrita.MODELO, escrita.MODELO_RAPIDO),
+                     daemon=True).start()
     threading.Thread(target=garantir_atalho_menu, daemon=True).start()  # Windows: app achável na busca do Iniciar
-    plat.rodar(comecar, parar, marcar_outra_tecla, lambda: gravando, lambda: colar_ultimo(0.1), esquecer)
+    plat.rodar(comecar, parar, marcar_outra_tecla, lambda: gravando, lambda: colar_ultimo(0.1), esquecer,
+               lambda: travado)
