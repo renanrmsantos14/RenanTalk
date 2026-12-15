@@ -413,11 +413,26 @@ class BolhaService : AccessibilityService() {
         fundo.execute {
             val t0 = SystemClock.elapsedRealtime()
             val flac = Flac.codificar(pcm) // null em qualquer falha: segue com WAV como antes
-            val bytes = flac ?: Regras.wav(pcm)
-            val (nome, mime) = Regras.nomeEMime(flac != null)
+            var bytes = flac ?: Regras.wav(pcm)
+            var ehFlac = flac != null
             val t1 = SystemClock.elapsedRealtime()
-            val resultado = runCatching { Groq.transcrever(chave, bytes, nome, mime, prompt) }
+            var resultado = runCatching {
+                val (nome, mime) = Regras.nomeEMime(ehFlac)
+                Groq.transcrever(chave, bytes, nome, mime, prompt)
+            }
+            val falha = resultado.exceptionOrNull()
+            if (falha is Groq.Erro && Regras.reenviarEmWav(ehFlac, falha.codigo)) {
+                Log.w("RenanTalk", "flac recusado (${falha.codigo}), reenviado em wav")
+                bytes = Regras.wav(pcm)
+                ehFlac = false
+                resultado = runCatching {
+                    val (nome, mime) = Regras.nomeEMime(false)
+                    Groq.transcrever(chave, bytes, nome, mime, prompt)
+                }
+            }
             val t2 = SystemClock.elapsedRealtime()
+            val formato = if (ehFlac) "flac" else "wav"
+            val tamanho = bytes.size
             principal.post {
                 val c0 = SystemClock.elapsedRealtime()
                 resultado.onSuccess { texto ->
@@ -426,11 +441,12 @@ class BolhaService : AccessibilityService() {
                         !inserir(texto) -> { voltar(); contorno.definir(ContornoView.Estado.FIM); avisar("Texto copiado: cole no campo.") }
                         else -> { voltar(IlhaView.Modo.OK); contorno.definir(ContornoView.Estado.FIM) }
                     }
-                    Log.i("RenanTalk", Regras.linhaTempos(gravarMs, t1 - t0, t2 - t1, SystemClock.elapsedRealtime() - c0,
-                        bytes.size, if (flac != null) "flac" else "wav"))
+                    Log.i("RenanTalk", Regras.linhaTempos(gravarMs, t1 - t0, t2 - t1, SystemClock.elapsedRealtime() - c0, tamanho, formato))
                 }.onFailure { erro ->
                     voltar()
                     avisar(if (erro is Groq.Erro) erro.message!! else "Sem conexão com a Groq.", erro = true)
+                    Log.i("RenanTalk", Regras.linhaTempos(gravarMs, t1 - t0, t2 - t1, SystemClock.elapsedRealtime() - c0, tamanho, formato,
+                        erro = erro.javaClass.simpleName))
                 }
             }
         }

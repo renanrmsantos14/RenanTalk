@@ -84,10 +84,13 @@ object Regras {
     fun segundos(ms: Long): String = String.format(Locale.US, "%.2f", ms / 1000.0)
 
     /** Linha do Logcat com os tempos de cada etapa do ditado; total = soma das etapas. */
-    fun linhaTempos(gravarMs: Long, codificarMs: Long, envioMs: Long, colarMs: Long, bytes: Int, formato: String): String =
+    fun linhaTempos(gravarMs: Long, codificarMs: Long, envioMs: Long, colarMs: Long, bytes: Int, formato: String, erro: String? = null): String =
         "tempos: gravar=${segundos(gravarMs)}s codificar=${segundos(codificarMs)}s " +
             "envio+whisper=${segundos(envioMs)}s colar=${segundos(colarMs)}s " +
-            "total=${segundos(gravarMs + codificarMs + envioMs + colarMs)}s bytes=$bytes formato=$formato"
+            "total=${segundos(gravarMs + codificarMs + envioMs + colarMs)}s bytes=$bytes formato=$formato" + (if (erro != null) " erro=$erro" else "")
+
+    /** A Groq recusou o FLAC (400/415): vale reenviar uma vez em WAV. */
+    fun reenviarEmWav(eraFlac: Boolean, codigoHttp: Int): Boolean = eraFlac && (codigoHttp == 400 || codigoHttp == 415)
 
     /** Nome e MIME do arquivo no multipart: FLAC quando o codificador funcionou, senão WAV. */
     fun nomeEMime(flac: Boolean): Pair<String, String> =

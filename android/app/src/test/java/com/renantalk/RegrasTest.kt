@@ -124,4 +124,16 @@ class TemposEMultipartTest {
         assertEquals(34, cru[7].toInt())
         assertEquals(null, Flac.cabecalho(ByteArray(10)))
     }
+
+    @Test fun reenviaEmWavSoSeFlacRecusado() {
+        assertTrue(Regras.reenviarEmWav(true, 400))
+        assertTrue(Regras.reenviarEmWav(true, 415))
+        assertFalse(Regras.reenviarEmWav(true, 401))
+        assertFalse(Regras.reenviarEmWav(true, 429))
+        assertFalse(Regras.reenviarEmWav(false, 400))
+    }
+
+    @Test fun linhaDeTemposComErro() {
+        assertTrue(Regras.linhaTempos(1, 1, 1, 1, 5, "wav", erro = "Erro").endsWith("formato=wav erro=Erro"))
+    }
 }
