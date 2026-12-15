@@ -15,6 +15,10 @@ A transcrição usa o **Whisper large-v3 na Groq**, com ótima precisão em port
 
 - Segurando **Shift + Win** em vez de Ctrl + Win, você fala em português e o texto é colado em inglês (tradução pela IA de texto da Groq).
 - **Corrigir falando:** até 10 s depois de colar, segure **Alt + Win + C**, diga a mudança ("troca terça por quarta", "mais curto") e solte. O trecho colado é selecionado de volta e trocado no lugar pela IA de texto da Groq. Vale só para o último trecho, no mesmo programa e sem nada digitado no meio; fora disso, ou se a IA falhar, o campo fica como estava, a luz acende em vermelho e o motivo vai ao log. Em terminais não funciona.
+- **Mãos livres:** dois toques rápidos em Ctrl + Win (ou Shift + Win) travam a gravação (bipe curto); fale à vontade, digitar não cancela, e o próximo toque encerra. Esquecido travado, encerra sozinho em 10 min.
+- Termine o ditado com **"aperta enter"** para colar e mandar Enter (chat, terminal). Só "aperta enter" manda o Enter sozinho.
+- **"Ei Renan, <instrução>":** com texto selecionado, a IA aplica a instrução à seleção e cola por cima ("Ei Renan, deixa mais formal"); sem seleção, escreve o que foi pedido no cursor ("Ei Renan, escreve um convite para sexta"). Se a IA falhar, nada é colado e soa o bipe grave. Atenção: em editores como o VS Code, Ctrl + C sem seleção copia a linha inteira, que então é reescrita.
+- No modo Revisado, frases curtas (até 6 palavras) sem autocorreção falada ("na verdade", "quer dizer") não passam pela IA: só ganham maiúscula, ponto e perdem "hã"/"hum".
 - Apertar outra tecla junto (ex.: Ctrl + Win + →) cancela o ditado e deixa o atalho do Windows funcionar.
 - Gravações muito curtas ou em silêncio são ignoradas (o Whisper costuma inventar texto quando recebe silêncio).
 
@@ -79,7 +83,7 @@ Para rodar do código-fonte: `py -3 -m pip install --user -r requirements.txt` e
 
 ## Privacidade
 
-O áudio de cada ditado é enviado à API da Groq para transcrição. O áudio nunca é gravado em disco. O texto de cada ditado fica guardado só neste computador, em `historico.db`, por 30 dias (depois é apagado sozinho); você pode ver, corrigir, excluir um item ou apagar tudo na aba Histórico. Nos modos com IA (Revisado, Formal, WhatsApp) e nos atalhos de traduzir e de corrigir falando, o texto transcrito também é enviado à Groq para ser reescrito; no modo Literal (padrão) o texto não sai do computador. O log registra só duração e tamanho do texto, nunca o conteúdo.
+O áudio de cada ditado é enviado à API da Groq para transcrição. O áudio nunca é gravado em disco. O texto de cada ditado fica guardado só neste computador, em `historico.db`, por 30 dias (depois é apagado sozinho); você pode ver, corrigir, excluir um item ou apagar tudo na aba Histórico. Nos modos com IA (Revisado, Formal, WhatsApp), no "Ei Renan" (que também envia o texto selecionado) e nos atalhos de traduzir e de corrigir falando, o texto transcrito também é enviado à Groq para ser reescrito; no modo Literal (padrão) o texto não sai do computador. O log registra só duração e tamanho do texto, nunca o conteúdo.
 
 ## Problemas comuns
 

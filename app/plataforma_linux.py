@@ -193,6 +193,50 @@ def colar(texto: str) -> bool:
     return copiou
 
 
+def enter() -> None:
+    _teclar(XK.XK_Return)
+
+
+def copiar_selecao() -> str:
+    """Texto selecionado no app em foco (Ctrl+C; Ctrl+Shift+C no terminal), ou vazio. A área de transferência volta
+    como estava. Quem chama espera os modificadores soltarem antes (`modificador_apertado`)."""
+    marca = f"renantalk-{time.time_ns()}"  # continua lá se o Ctrl+C não copiar nada (sem seleção)
+    estado = {}
+
+    def no_gtk(funcao):
+        pronto = threading.Event()
+
+        def rodar_uma():
+            try:
+                funcao(Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD))
+            finally:
+                pronto.set()
+            return False
+
+        GLib.idle_add(rodar_uma)
+        return pronto.wait(3)
+
+    def marcar(clip):
+        estado["anterior"] = clip.wait_for_text()
+        clip.set_text(marca, -1)
+        clip.store()
+
+    if not no_gtk(marcar):
+        return ""
+    time.sleep(0.05)
+    terminal = any(t in _classe_janela_ativa() for t in TERMINAIS)
+    _teclar(XK.XK_Control_L, *((XK.XK_Shift_L,) if terminal else ()), XK.XK_c)
+    time.sleep(0.2)
+
+    def ler_e_devolver(clip):
+        estado["texto"] = clip.wait_for_text() or ""
+        clip.set_text(estado["anterior"], -1) if estado.get("anterior") is not None else clip.clear()
+
+    no_gtk(ler_e_devolver)
+    texto = estado.get("texto", "")
+    return "" if texto == marca else texto
+
+
 _SHIFT_KC, _ESQUERDA_KC = _xd.keysym_to_keycode(XK.XK_Shift_L), _xd.keysym_to_keycode(XK.XK_Left)
 _MODIFICADORES_KC = [kc for ks in (XK.XK_Control_L, XK.XK_Control_R, XK.XK_Alt_L, XK.XK_Alt_R, XK.XK_Shift_L,
                                     XK.XK_Shift_R, XK.XK_Super_L, XK.XK_Super_R) if (kc := _xd.keysym_to_keycode(ks))]
@@ -236,9 +280,11 @@ def _codigos(local, alvo) -> dict[int, str]:
     return mapa
 
 
-def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digitar=None) -> None:
+def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digitar=None, esta_travado=None) -> None:
     """Escuta os atalhos de ditar, traduzir, corrigir e colar o último (RECORD do X11) numa thread e roda o laço do GTK
-    na principal. `ao_iniciar(tipo)` recebe 'iniciar', 'traduzir' ou 'corrigir'; `ao_digitar()` avisa tecla comum."""
+    na principal. `ao_iniciar(tipo)` recebe 'iniciar', 'traduzir' ou 'corrigir'; `ao_digitar()` avisa tecla comum;
+    `esta_travado()` diz se o ditado está em mãos livres."""
+    esta_travado = esta_travado or (lambda: False)
     def escutar() -> None:
         local, rec = display.Display(), display.Display()
         casador = ajustes.Casador()
@@ -264,7 +310,7 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digit
                 nome = estado["codigos"].get(ev.detail, "outra")
                 ditar, colar, traduzir, corrigir = alvos
                 descer, gravando = ev.type == X.KeyPress, esta_gravando()
-                r = casador.evento(nome, descer, ditar, gravando, colar, traduzir, corrigir)
+                r = casador.evento(nome, descer, ditar, gravando, colar, traduzir, corrigir, esta_travado())
                 if r == "colar" and ao_colar:
                     ajustes.colar_ao_soltar(casador, ao_colar)
                 elif r in ("iniciar", "traduzir", "corrigir"):

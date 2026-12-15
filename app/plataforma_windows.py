@@ -10,7 +10,7 @@ import winsound
 import keyboard
 
 import ajustes
-from comum import log
+from comum import TERMINAIS, log
 from bandeja import Bandeja  # noqa: F401  (reexportado para o ditado)
 from luz import Luz  # noqa: F401
 
@@ -154,6 +154,36 @@ def colar(texto: str) -> bool:
     return True
 
 
+def enter() -> None:
+    keyboard.send("enter")
+
+
+def copiar_selecao() -> str:
+    """Texto selecionado no app em foco (Ctrl+C), ou vazio. A área de transferência volta como estava.
+
+    Quem chama espera os modificadores soltarem antes: Ctrl+C com o Win ou o Alt apertados vira outro atalho."""
+    if not _abrir_area():
+        return ""
+    try:
+        anterior = _ler_area()
+        _u32.EmptyClipboard()  # vazia: se o Ctrl+C não copiar nada (sem seleção), continua vazia
+    finally:
+        _u32.CloseClipboard()
+    # No terminal, Ctrl+C sem seleção interrompe o processo: Ctrl+Shift+C copia (como no Linux)
+    terminal = any(t in app_ativo().casefold() for t in TERMINAIS)
+    keyboard.send("ctrl+shift+c" if terminal else "ctrl+c")
+    time.sleep(0.2)
+    texto = ""
+    if _abrir_area():
+        try:
+            dados = dict(_ler_area()).get(CF_UNICODETEXT, b"")
+            texto = dados.decode("utf-16-le", "ignore").split("\0", 1)[0]
+            _gravar_area([*anterior, *_SEM_HISTORICO] if anterior else [])
+        finally:
+            _u32.CloseClipboard()
+    return texto
+
+
 _VK_SHIFT, _VK_LEFT = 0x10, 0x25
 _MODIFICADORES_VK = (_VK_SHIFT, 0x11, 0x12, 0x5B, 0x5C)  # Shift, Ctrl, Alt, Win esquerdo e direito
 
@@ -218,10 +248,12 @@ _NOMES = {"ctrl": "ctrl", "left ctrl": "ctrl", "right ctrl": "ctrl", "alt": "alt
           "windows": "win", "left windows": "win", "right windows": "win"}
 
 
-def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digitar=None) -> None:
+def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digitar=None, esta_travado=None) -> None:
     """Escuta os atalhos de ditar, traduzir, corrigir e colar o último (bloqueia a thread principal). Relidos a cada tecla.
 
-    `ao_iniciar(tipo)` recebe 'iniciar', 'traduzir' ou 'corrigir'; `ao_digitar()` avisa tecla comum fora de atalho."""
+    `ao_iniciar(tipo)` recebe 'iniciar', 'traduzir' ou 'corrigir'; `ao_digitar()` avisa tecla comum fora de atalho;
+    `esta_travado()` diz se o ditado está em mãos livres."""
+    esta_travado = esta_travado or (lambda: False)
     casador = ajustes.Casador()
 
     def evento(ev: keyboard.KeyboardEvent) -> None:
@@ -235,13 +267,17 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digit
         descer = ev.event_type == "down"
         a = ajustes.ler()
         ditar, colar, traduzir, corrigir = (ajustes.validar_atalho(a[c]) for c in ajustes.ATALHOS)
-        if descer and not esta_gravando():  # solta teclas "presas" (Win+L, etc. não entregam o key-up)
+        travado = esta_travado()
+        if descer and (travado or not esta_gravando()):  # solta teclas "presas" (Win+L, etc. não entregam o key-up)
             for m in list(casador.apertadas):
                 if m in ajustes.MODIFICADORES and not keyboard.is_pressed("windows" if m == "win" else m):
                     casador.apertadas.discard(m)
         gravando = esta_gravando()
-        r = casador.evento(nome, descer, ditar, gravando, colar, traduzir, corrigir)
-        if r in ("iniciar", "traduzir", "corrigir", "colar", "parar"):
+        segurado = casador._segurado
+        r = casador.evento(nome, descer, ditar, gravando, colar, traduzir, corrigir, travado)
+        # Mãos livres: o atalho de encerrar arma sem retorno ('parar' só vem ao soltar, tarde para a máscara)
+        armou = travado and descer and casador._segurado and casador._segurado != segurado
+        if armou or r in ("iniciar", "traduzir", "corrigir", "colar", "parar"):
             # Mascara já ao casar o atalho, com o Win ainda apertado: soltar o Alt um instante antes do Win
             # não abre o Iniciar (antes a máscara só ia depois do parar(), que fecha o microfone, e chegava tarde)
             _mascarar_win()
