@@ -266,6 +266,15 @@ class Atalho(unittest.TestCase):
         s = self.rodar(("ctrl", "alt", "d"), [("ctrl", True), ("alt", True), ("d", True), ("d", False)])
         self.assertEqual(s, [None, None, "iniciar", "parar"])
 
+    def test_maos_livres_travado_so_o_atalho_encerra(self):
+        c = ajustes.Casador()
+        ev = lambda n, d: c.evento(n, d, ("ctrl", "win"), True, travado=True)
+        self.assertEqual(ev("x", True), "digitou")  # digitar com o ditado travado não cancela
+        self.assertEqual(ev("x", False), None)
+        self.assertIsNone(ev("ctrl", True))
+        self.assertIsNone(ev("win", True))
+        self.assertEqual(ev("win", False), "parar")
+
 
 class AtalhoColar(unittest.TestCase):
     DITAR, COLAR = ("ctrl", "win"), ("alt", "win", "v")
@@ -529,6 +538,29 @@ class Ditado(unittest.TestCase):
                 d.garantir_fluxo()
             self.assertEqual(d.fluxo, esperado)
         d.fluxo = None
+
+    def test_dois_toques_travam_e_o_terceiro_encerra(self):
+        d, agora = self.d, [100.0]
+        with mock.patch.object(d.time, "time", lambda: agora[0]), \
+                mock.patch.object(d.ajustes, "ler", return_value={"microfone_pronto": True}), \
+                mock.patch.object(d, "fila_volume"), mock.patch.object(d, "LUZ"), \
+                mock.patch.object(d.threading, "Timer") as timer, \
+                mock.patch.object(d.plat, "bipe") as bipe:
+            d.quadros, d.ultimo_toque, d.travado = [], 0.0, False
+            for comeco, fim in ((100.0, 100.1), (100.4, 100.5)):  # dois toques curtos
+                d.gravando, d.tipo, d.inicio, agora[0] = True, "iniciar", comeco, fim
+                d.parar()
+            self.assertTrue(d.gravando and d.travado)
+            bipe.assert_called_once_with(1100, 60)
+            timer.assert_called_once_with(d.LIMITE_TRAVADO_S, d.parar_travado, (100.4,))
+            agora[0] = 103.0
+            d.parar()  # terceiro toque
+            self.assertFalse(d.gravando or d.travado)
+            d.inicio, agora[0] = 104.0, 104.1  # toque isolado depois: não trava
+            d.gravando = True
+            d.parar()
+            self.assertFalse(d.travado)
+        d.gravando = False
 
     def test_microfone_pronto_comeca_sem_ligar_e_nao_desliga_ao_parar(self):
         fluxo, ordem = self._comecar_e_parar(pronto=True, ativo=True, quadro_ha=0.01)

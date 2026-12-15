@@ -21,6 +21,7 @@ class Trecho:
     app: str
     quando: float
     id: int | None = None
+    colou: bool = True  # False: o texto não chegou à área de transferência (o Ctrl+V pode ter colado outra coisa)
 
 
 def bloqueio(trecho: Trecho | None, app: str, agora: float) -> str | None:

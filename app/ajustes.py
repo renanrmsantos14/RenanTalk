@@ -85,6 +85,8 @@ class Casador:
     fale e solte): traduzir cola em inglês, corrigir aplica o que foi dito ao último trecho colado.
     Regra herdada do Ctrl+Win: com o ditado em andamento, qualquer tecla fora do atalho segurado cancela.
     O atalho de colar só vale com o ditado parado. Todo atalho dispara uma vez por vez apertada (sem repetição da tecla).
+    Mãos livres (`travado`, dois toques rápidos no atalho): o atalho de ditar ou de traduzir apertado de novo encerra
+    ao soltar ('parar'), e as outras teclas não cancelam: viram 'digitou' (o cursor pode ter mudado).
     """
 
     def __init__(self) -> None:
@@ -94,7 +96,7 @@ class Casador:
 
     def evento(self, nome: str, descer: bool, alvo: tuple[str, ...], gravando: bool,
                alvo_colar: tuple[str, ...] | None = None, alvo_traduzir: tuple[str, ...] | None = None,
-               alvo_corrigir: tuple[str, ...] | None = None) -> str | None:
+               alvo_corrigir: tuple[str, ...] | None = None, travado: bool = False) -> str | None:
         if alvo_colar == alvo:  # iguais: o de ditar manda
             alvo_colar = None
         if alvo_traduzir in (alvo, alvo_colar):
@@ -107,10 +109,19 @@ class Casador:
         colar, traduzir, corrigir = alvo_colar or (), alvo_traduzir or (), alvo_corrigir or ()
         if descer:
             if nome not in alvo + colar + traduzir + corrigir and nome not in MODIFICADORES:
-                return "outra" if gravando else "digitou"
+                return "outra" if gravando and not travado else "digitou"
             self.apertadas.add(nome)
             if gravando:
-                return None if nome in self._segurado else "outra"
+                if nome in self._segurado:
+                    return None
+                if not travado:
+                    return "outra"
+                for combo in (alvo, traduzir):
+                    if nome in combo:
+                        if self.apertadas == set(combo):
+                            self._segurado = combo  # ao soltar: 'parar'
+                        return None
+                return None if nome in MODIFICADORES else "digitou"
             if self._segurado:
                 if set(self._segurado) <= self.apertadas:  # repetição da tecla (atalho recusado não avisa de novo)
                     return None

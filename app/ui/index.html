@@ -167,6 +167,8 @@ textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(59,130,246,.2)}
       <div class="msg" id="amsg"></div></div>
     <div class="card"><div>Traduzir para inglês</div><div class="k">Segure o atalho de traduzir (em Ditado e som), fale em português e solte: cola em inglês.</div></div>
     <div class="card"><div>Corrigir falando</div><div class="k">Logo depois de colar, segure o atalho de corrigir (em Ditado e som) e diga a mudança: o trecho colado é trocado no lugar. Se a IA falhar, o campo fica como estava e a luz acende vermelha.</div></div>
+    <div class="card"><div>Ei Renan</div><div class="k">Comece com “Ei Renan” e diga o que quer: com texto selecionado, a IA aplica à seleção e cola por cima (“Ei Renan, deixa mais formal”); sem seleção, escreve no cursor (“Ei Renan, escreve um convite para sexta”).</div></div>
+    <div class="card"><div>Mãos livres e “aperta enter”</div><div class="k">Dois toques rápidos no atalho de ditar travam a gravação; o próximo toque encerra. Termine com “aperta enter” para colar e mandar Enter.</div></div>
   </section>
   <section class="pane" id="hist">
     <div class="hhead"><div><h1>Histórico</h1><p class="sub">Seus ditados ficam só neste computador, por 30 dias. O áudio não é guardado.</p></div>
@@ -460,7 +462,7 @@ function nomeDia(iso) {
   return chaveDia(d) === chaveDia(hoje) ? 'Hoje' : chaveDia(d) === chaveDia(ontem) ? 'Ontem' : `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 const hora = iso => { const d = dataDe(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const NOME_IDIOMA = {pt: 'Português', en: 'Inglês', auto: 'Automático'}, NOME_MODO = {literal: 'Literal', revisado: 'Revisado', formal: 'Formal (e-mail)', whatsapp: 'WhatsApp', ingles: 'Inglês (traduzido)'};
+const NOME_IDIOMA = {pt: 'Português', en: 'Inglês', auto: 'Automático'}, NOME_MODO = {literal: 'Literal', revisado: 'Revisado', formal: 'Formal (e-mail)', whatsapp: 'WhatsApp', ingles: 'Inglês (traduzido)', comando: 'Ei Renan'};
 function avisoHist(msg, erro) { const m = $('hmsg'); if (m) { m.className = 'msg ' + (erro ? 'err' : 'ok'); m.textContent = msg; if (!erro) setTimeout(() => { if (m.textContent === msg) m.textContent = ''; }, 2500); } }
 function desenharLista() {
   const l = $('hlista'); l.innerHTML = '';
@@ -638,7 +640,7 @@ async function iniciarSub() {
 if (TAURI) iniciarSub().catch(() => { $('nsub').hidden = true; });
 
 // ---------- Escrita com IA ----------
-const MODOS = Object.keys(NOME_MODO).filter(m => m !== 'ingles');  // 'ingles' só vem do atalho de traduzir
+const MODOS = Object.keys(NOME_MODO).filter(m => m !== 'ingles' && m !== 'comando');  // só vêm do atalho de traduzir e do “Ei Renan”
 let modosApps = {};
 const opcoesModo = sel => { sel.innerHTML = ''; MODOS.forEach(m => sel.append(new Option(NOME_MODO[m], m))); };
 async function salvarEscrita(valores, aoFalhar) {
