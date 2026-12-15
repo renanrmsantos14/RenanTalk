@@ -4,13 +4,13 @@
 - Pronto quando: o log mostra o tempo de cada etapa antes e depois, testes verdes no CI e PR aberto.
 - Fora do escopo: IA no texto, turbo, mãos livres, "aperta enter", comando sobre seleção (outra sessão).
 - Nível: 2 (várias áreas, dependência nova, desktop e Android)
-- Etapa: 5 de 7 Construir
-- Próximo passo: tarefa 7 (merge do Android), revisão, PR · sozinho
+- Etapa: 6 de 7 Verificar
+- Próximo passo: CI verde no PR; depois medição na máquina do Renan · sozinho
 - Branch e PR: claude/187fff02-bbjvos · ainda não
 - Protótipo: sem protótipo (sem dúvida de UI além de um botão)
 - Go: 15/12/2026 12:20 por Renan (repassado pela sessão T3)
 - PROD: ainda não
-- Atualizado: 15/12/2026 12:32
+- Atualizado: 15/12/2026 12:43
 
 ## Decisões
 | Data | Decisão | Por quê | Quem decidiu |
@@ -30,13 +30,14 @@
 | 4 | FLAC via soundfile + fallback WAV | — | envio → `audio.flac` menor que WAV | teste de ida e volta | Sonnet | ok: FLAC sem perda, 28–43% menor que WAV |
 | 5 | Pedaços >20 s em paralelo | 2, 3, 4 | 30 s com pausa → 2 chamadas, texto na ordem | teste com Groq simulada | Sonnet | ok: 5 testes em `Fatiador` |
 | 6 | Offline Parakeet + botão na janela | 3 | sem rede → texto do Parakeet; botão baixa | teste com rede falhando; print da janela | Sonnet | ok: `offline_cli.py` + comandos Tauri; 6 testes; print dos 4 estados (Chromium, Tauri simulado); cargo só no CI |
-| 7 | Android: tempos, pré-aquecimento, FLAC | — | Logcat `tempos:`; envio FLAC | `testDebugUnitTest` no CI | Sonnet | |
-| 8 | Revisão, qualidade, verificação, PR | 1–7 | — | CI verde | Opus | |
+| 7 | Android: tempos, pré-aquecimento, FLAC | — | Logcat `tempos:`; envio FLAC | `testDebugUnitTest` no CI | Sonnet | ok: Flac.kt, aquecer, tempos no BolhaService, WAV de volta em 400/415; Gradle só no CI |
+| 8 | Revisão, qualidade, verificação, PR | 1–7 | — | CI verde | Opus | revisão: 6 importantes + 4 nits corrigidos (exceto sherpa-onnx opcional); 172 testes, só o do microfone falha |
 | 9 | Medição antes/depois na máquina do Renan | 8 | 5 ditados main vs branch | linhas `tempos:` | sessão local | |
 | — | Pronto: log com tempos antes/depois, CI verde | | | | | |
 
 ## Pendências e fora de escopo
 - Android: VAD, pedaços e offline (AAR sherpa-onnx).
+- `sherpa-onnx` obrigatório no `requirements.txt`: Python sem wheel quebraria a instalação; avaliar tornar opcional.
 - Second brain indisponível na VM: registrar depois.
 - `test_microfone_inexistente_abre_padrao_e_loga` falha em VM sem placa de som (já falhava na main).
 - `scripts/cloud-setup.sh` cria a `.venv` com o python3 padrão (3.13), mas o GTK do apt é do 3.12: corrigir.
