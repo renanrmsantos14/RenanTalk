@@ -8,6 +8,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.animation.PathInterpolator
 import android.os.Build
 import android.os.Bundle
@@ -74,6 +75,7 @@ class BolhaService : AccessibilityService() {
     private var comecouNesteToque = false
     private var tocando = false // o DOWN foi aceito: só então MOVE/UP valem
     private var gravouEm = 0L
+    private var gravouRealEm = 0L // elapsedRealtime do início da gravação (medição dos tempos)
     private var alvo: AccessibilityNodeInfo? = null
     private val gravador = Gravador { n -> contorno.audio(n); aba.audio(n) }
     private val suave = PathInterpolator(0.23f, 1f, 0.32f, 1f)
@@ -373,6 +375,8 @@ class BolhaService : AccessibilityService() {
         modoToque = false
         comecouNesteToque = true
         gravouEm = SystemClock.uptimeMillis()
+        gravouRealEm = SystemClock.elapsedRealtime()
+        Groq.aquecer(Cofre(this).ler())
         esconderLegenda()
         aba.inicio = gravouEm
         abrirIlha()
@@ -395,11 +399,11 @@ class BolhaService : AccessibilityService() {
         when (Regras.decidir(g.pcm, g.duracaoS)) {
             Regras.Decisao.CURTO -> { voltar(); contorno.definir(ContornoView.Estado.PARADA); avisar("Segure a aba enquanto fala, ou toque para começar.") }
             Regras.Decisao.SILENCIO -> { voltar(); avisar("Não ouvi voz. Fale mais perto.", erro = true) }
-            Regras.Decisao.ENVIAR -> enviar(g.pcm)
+            Regras.Decisao.ENVIAR -> enviar(g.pcm, SystemClock.elapsedRealtime() - gravouRealEm)
         }
     }
 
-    private fun enviar(pcm: ByteArray) {
+    private fun enviar(pcm: ByteArray, gravarMs: Long) {
         fase = Fase.TRANSCREVENDO
         contorno.definir(ContornoView.Estado.PROC)
         aba.definir(IlhaView.Modo.ESCREVENDO)
@@ -407,14 +411,23 @@ class BolhaService : AccessibilityService() {
         val chave = Cofre(this).ler()
         val prompt = Vocabulario(this).prompt()
         fundo.execute {
-            val resultado = runCatching { Groq.transcrever(chave, Regras.wav(pcm), prompt) }
+            val t0 = SystemClock.elapsedRealtime()
+            val flac = Flac.codificar(pcm) // null em qualquer falha: segue com WAV como antes
+            val bytes = flac ?: Regras.wav(pcm)
+            val (nome, mime) = Regras.nomeEMime(flac != null)
+            val t1 = SystemClock.elapsedRealtime()
+            val resultado = runCatching { Groq.transcrever(chave, bytes, nome, mime, prompt) }
+            val t2 = SystemClock.elapsedRealtime()
             principal.post {
+                val c0 = SystemClock.elapsedRealtime()
                 resultado.onSuccess { texto ->
                     when {
                         Regras.semFala(texto) -> { voltar(); avisar("Não entendi. Tente de novo.", erro = true) }
                         !inserir(texto) -> { voltar(); contorno.definir(ContornoView.Estado.FIM); avisar("Texto copiado: cole no campo.") }
                         else -> { voltar(IlhaView.Modo.OK); contorno.definir(ContornoView.Estado.FIM) }
                     }
+                    Log.i("RenanTalk", Regras.linhaTempos(gravarMs, t1 - t0, t2 - t1, SystemClock.elapsedRealtime() - c0,
+                        bytes.size, if (flac != null) "flac" else "wav"))
                 }.onFailure { erro ->
                     voltar()
                     avisar(if (erro is Groq.Erro) erro.message!! else "Sem conexão com a Groq.", erro = true)
