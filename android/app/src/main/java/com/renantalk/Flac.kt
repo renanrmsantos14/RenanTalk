@@ -67,7 +67,11 @@ object Flac {
                             buf.position(info.offset)
                             buf.limit(info.offset + info.size)
                             buf.get(b)
-                            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) config.write(b) else quadros.write(b)
+                            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                                // o buffer de config vale mais que o csd-0: troca, para não juntar dois cabeçalhos
+                                config.reset()
+                                config.write(b)
+                            } else quadros.write(b)
                         }
                         codec.releaseOutputBuffer(o, false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) fim = true

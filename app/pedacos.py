@@ -67,6 +67,12 @@ class Fatiador:
         with self._trava:
             self._fechado = True
 
+    def cancelar(self) -> None:
+        """Ditado cancelado: fecha e desiste dos pedaços que ainda não começaram (os em envio terminam e são ignorados)."""
+        self.fechar()
+        for p in self._pedidos:
+            p.cancel()
+
     def concluir(self, pcm: bytes, trechos=None, info: dict | None = None) -> str:
         """Depois de fechar(): transcreve o resto (com os trechos do VAD, se já calculados) e junta tudo em ordem.
         Levanta se um pedaço falhou (o ditado inteiro vira erro, como seria sem pedaços). `info` recebe a soma."""

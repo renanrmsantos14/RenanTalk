@@ -15,7 +15,9 @@ import urllib.request
 HOST = "api.groq.com"
 OCIOSA_S = 50  # a Groq fecha conexão parada há ~60 s; reabrir antes evita o erro na primeira tentativa
 
-_livres: list[tuple[http.client.HTTPSConnection, float]] = []  # (conexão, monotonic do último uso)
+# (conexão, time.time() do último uso). Relógio de parede, não monotonic: o monotonic não conta o tempo com o
+# computador suspenso, e a conexão fechada pela Groq durante a suspensão pareceria nova ao acordar.
+_livres: list[tuple[http.client.HTTPSConnection, float]] = []
 _trava = threading.Lock()
 
 
@@ -45,11 +47,19 @@ def _devolver(c: http.client.HTTPSConnection, agora: float) -> None:
         _livres.append((c, agora))
 
 
+def _esvaziar() -> None:
+    with _trava:
+        velhas = [c for c, _ in _livres]
+        _livres.clear()
+    for c in velhas:
+        c.close()
+
+
 def aquecer() -> None:
     """Deixa uma conexão aberta e pronta. Chamado em thread no começo da gravação; falha fica quieta."""
     if _usa_proxy():
         return
-    agora = time.monotonic()
+    agora = time.time()
     with _trava:
         if any(agora - usada < OCIOSA_S for _, usada in _livres):
             return
@@ -59,7 +69,7 @@ def aquecer() -> None:
     except OSError:
         c.close()
         return
-    _devolver(c, time.monotonic())
+    _devolver(c, time.time())
 
 
 def post(caminho: str, corpo: bytes, cabecalhos: dict, timeout: float = 30) -> bytes:
@@ -70,24 +80,26 @@ def post(caminho: str, corpo: bytes, cabecalhos: dict, timeout: float = 30) -> b
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read()
     for tentativa in range(2):
-        c = _pegar(timeout, time.monotonic())
+        # 2ª tentativa sempre em conexão nova: as outras do pool podem ter caído junto
+        c = _pegar(timeout, time.time()) if tentativa == 0 else _nova(timeout)
         reaproveitada = c.sock is not None
         try:
             c.request("POST", caminho, body=corpo, headers=cabecalhos)
             r = c.getresponse()
             dados = r.read()
-        except (http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError, http.client.BadStatusLine):
+        except TimeoutError:
             c.close()
-            if reaproveitada and tentativa == 0:
-                continue  # a Groq fechou a conexão parada: tenta uma vez numa nova
-            raise
+            raise  # repetir só dobraria a espera
         except (OSError, http.client.HTTPException):
             c.close()
+            if reaproveitada and tentativa == 0:
+                _esvaziar()
+                continue  # conexão parada que a Groq fechou (reset, EOF do TLS, aborto no Windows): tenta numa nova
             raise
         if r.will_close:
             c.close()
         else:
-            _devolver(c, time.monotonic())
+            _devolver(c, time.time())
         if r.status >= 400:
             h = email.message.Message()
             for k, v in r.getheaders():

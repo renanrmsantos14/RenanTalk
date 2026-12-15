@@ -402,9 +402,16 @@ async function iniciarSom() {
 let tOffline;
 async function offline() {
   clearTimeout(tOffline);
-  const r = await api('offline'), b = $('offb'), m = $('offmsg'), barra = $('offbar');
-  if (r.sem_motor || r.pronto === undefined) { b.hidden = true; barra.hidden = true; m.className = 'msg mut'; m.textContent = r.sem_motor ? 'Indisponível nesta instalação.' : ''; return; }
-  b.hidden = r.pronto || r.baixando; barra.hidden = !r.baixando;
+  const b = $('offb'), m = $('offmsg'), barra = $('offbar');
+  let r;
+  try { r = await api('offline'); } catch (e) { r = {erro: String(e)}; }
+  if (r.sem_motor || r.pronto === undefined) {
+    b.hidden = true; barra.hidden = true;
+    m.className = r.sem_motor ? 'msg mut' : 'msg err';
+    m.textContent = r.sem_motor ? 'Indisponível nesta instalação.' : 'Não consegui ler o estado do modelo offline.';
+    return;
+  }
+  b.disabled = false; b.hidden = r.pronto || r.baixando; barra.hidden = !r.baixando;
   b.textContent = `Baixar modelo (${r.tamanho_mb} MB)`;
   if (r.baixando) {
     barra.firstChild.style.width = Math.round(r.progresso * 100) + '%';
@@ -414,10 +421,10 @@ async function offline() {
   else { m.className = r.erro ? 'msg err' : 'msg'; m.textContent = r.erro || ''; }
 }
 $('offb').onclick = async () => {
-  $('offb').disabled = true;
-  const r = await api('offlineBaixar', {});
-  $('offb').disabled = false;
-  if (!r.ok) { $('offmsg').className = 'msg err'; $('offmsg').textContent = 'Não consegui começar o download.'; return; }
+  $('offb').disabled = true;  // volta só quando o estado for lido de novo: evita dois downloads no clique duplo
+  let r;
+  try { r = await api('offlineBaixar', {}); } catch (e) { r = {}; }
+  if (!r.ok) { $('offb').disabled = false; $('offmsg').className = 'msg err'; $('offmsg').textContent = 'Não consegui começar o download.'; return; }
   setTimeout(offline, 600);
 };
 if (TAURI) iniciarSom().catch(() => { $('nsom').hidden = true; });

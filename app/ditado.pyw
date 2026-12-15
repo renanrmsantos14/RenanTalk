@@ -256,12 +256,19 @@ def parar() -> None:
     soltou = time.time()
     duracao = soltou - comecou
     log(f"gravou {duracao:.1f}s, outra_tecla={outra_tecla}")
-    if f:
-        f.fechar()  # antes de qualquer return: o fatiador não corta mais
     if outra_tecla or duracao < MINIMO_S:
+        if f:
+            f.cancelar()
         LUZ.definir("done")
         return
     gravado = b"".join(quadros)
+    # VAD e espera do fatiador fora da thread do teclado: no Windows, o gancho de teclado travado atrasa todas as teclas
+    threading.Thread(target=processar, args=(gravado, f, tipo_atual, comecou, soltou, duracao), daemon=True).start()
+
+
+def processar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float, duracao: float) -> None:
+    if f:
+        f.fechar()  # espera um corte em andamento; depois disso o fatiador não corta mais
     resto = f.resto(gravado) if f else gravado
     trechos = som.trechos_de_fala(resto)
     if not (f and f.pedacos) and not som.tem_voz(resto, trechos):
@@ -274,7 +281,7 @@ def parar() -> None:
         alvo, args = corrigir_falando, (som.aparar(gravado, trechos), comecou)
     else:
         alvo, args = transcrever_e_colar, (gravado, duracao, tipo_atual == "traduzir", f, trechos, soltou)
-    threading.Thread(target=alvo, args=args, daemon=True).start()
+    alvo(*args)
 
 
 def multipart(campos: dict, arquivo: bytes, nome: str, mime: str) -> tuple[bytes, str]:
@@ -514,6 +521,6 @@ if __name__ == "__main__":
     threading.Thread(target=ajustes.escrever_dispositivos, daemon=True).start()
     threading.Thread(target=historico.ciclo_retencao, daemon=True).start()  # apaga > 30 dias ao iniciar e 1x por dia
     threading.Thread(target=conferir_modelos, args=(MODELO, escrita.MODELO), daemon=True).start()
-    threading.Thread(target=garantir_atalho_menu, daemon=True).start()
-    threading.Thread(target=som.garantir_vad, daemon=True).start()  # 644 KB na 1ª vez; até lá, detecta voz pelo pico  # Windows: app achável na busca do Iniciar
+    threading.Thread(target=garantir_atalho_menu, daemon=True).start()  # Windows: app achável na busca do Iniciar
+    threading.Thread(target=som.garantir_vad, daemon=True).start()  # 644 KB na 1ª vez; até lá, detecta voz pelo pico
     plat.rodar(comecar, parar, marcar_outra_tecla, lambda: gravando, lambda: colar_ultimo(0.1), esquecer)

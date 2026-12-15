@@ -107,6 +107,26 @@ class Rede(unittest.TestCase):
         self.assertTrue(Conexao.criadas[0].fechada)
         self.assertEqual(len(Conexao.criadas), 2)
 
+    def test_eof_do_tls_em_conexao_parada_tambem_repete_e_sempre_numa_nova(self):
+        import ssl
+        parada = Conexao([ssl.SSLEOFError()])
+        parada.connect()
+        outra = Conexao([ssl.SSLEOFError()])
+        outra.connect()
+        rede._livres.extend([(outra, rede.time.time()), (parada, rede.time.time())])
+        with self.nova([Resposta(corpo=b"ok")]):
+            self.assertEqual(rede.post("/x", b"a", {}), b"ok")
+        self.assertTrue(outra.fechada)  # a outra parada do pool foi descartada, não reaproveitada
+        self.assertEqual(outra.pedidos, 0)
+
+    def test_timeout_nao_repete(self):
+        velha = Conexao([TimeoutError()])
+        velha.connect()
+        rede._livres.append((velha, rede.time.time()))
+        with self.nova([Resposta()]), self.assertRaises(TimeoutError):
+            rede.post("/x", b"a", {})
+        self.assertEqual(Conexao.criadas, [velha])
+
     def test_conexao_nova_que_cai_nao_repete(self):
         with self.nova([ConnectionResetError()]), self.assertRaises(ConnectionResetError):
             rede.post("/x", b"a", {})
@@ -115,7 +135,7 @@ class Rede(unittest.TestCase):
     def test_conexao_ociosa_demais_e_descartada(self):
         velha = Conexao([])
         velha.connect()
-        rede._livres.append((velha, rede.time.monotonic() - rede.OCIOSA_S - 1))
+        rede._livres.append((velha, rede.time.time() - rede.OCIOSA_S - 1))
         with self.nova([Resposta()]):
             rede.post("/x", b"a", {})
         self.assertTrue(velha.fechada)
@@ -277,6 +297,20 @@ class Fatiador(unittest.TestCase):
         total = sum(s for s, _ in self.chamadas)
         self.assertLessEqual(total, len(dados) / 2 / TAXA)
 
+    def test_cancelar_desiste_dos_pedacos_na_fila_e_para_de_cortar(self):
+        trava = concurrent.futures.Future()
+        self.executor.submit(trava.result)  # ocupa o único worker: o pedaço fica na fila
+        f = pedacos.Fatiador(self.transcrever, self.executor)
+        dados = self.fala_longa()
+        f.verificar(dados[:2 * 24 * TAXA])
+        self.assertEqual(f.pedacos, 1)
+        f.cancelar()
+        f.verificar(dados)  # fechado: não corta mais
+        trava.set_result(None)
+        self.executor.submit(lambda: None).result()
+        self.assertEqual(f.pedacos, 1)
+        self.assertEqual(self.chamadas, [])  # o pedaço da fila não foi para a Groq
+
     def test_pedaco_so_de_silencio_nao_vai(self):
         f = pedacos.Fatiador(self.transcrever, self.executor)
         dados = pcm(tom(12), mudo(0.8), tom(12), mudo(6))
@@ -356,6 +390,22 @@ class OfflineCli(unittest.TestCase):
         with mock.patch.object(audio, "baixar_offline") as b:
             offline_cli.baixar()
         b.assert_not_called()
+
+    def test_clique_duplo_com_outro_processo_ja_travado_nao_baixa(self):
+        self.assertTrue(offline_cli._travar())  # outro processo pegou a trava e ainda não gravou o estado
+        self.addCleanup(os.remove, offline_cli.ARQ_TRAVA)
+        with mock.patch.object(audio, "baixar_offline") as b:
+            offline_cli.baixar()
+        b.assert_not_called()
+
+    def test_trava_de_processo_morto_e_ignorada_e_solta_no_fim(self):
+        self.assertTrue(offline_cli._travar())
+        velho = os.path.getmtime(offline_cli.ARQ_TRAVA) - offline_cli.VIVO_S - 1
+        os.utime(offline_cli.ARQ_TRAVA, (velho, velho))
+        with mock.patch.object(audio, "baixar_offline") as b:
+            offline_cli.baixar()
+        b.assert_called_once()
+        self.assertFalse(os.path.exists(offline_cli.ARQ_TRAVA))
 
     def test_sem_sherpa_avisa_sem_motor(self):
         with mock.patch.object(audio, "sherpa", return_value=None):
