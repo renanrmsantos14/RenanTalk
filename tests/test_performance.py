@@ -16,6 +16,7 @@ TMP = tempfile.mkdtemp()
 os.environ["XDG_CONFIG_HOME"] = os.environ["APPDATA"] = TMP
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
 import audio  # noqa: E402
+import offline_cli  # noqa: E402
 import pedacos  # noqa: E402
 import rede  # noqa: E402
 
@@ -299,6 +300,66 @@ class Fatiador(unittest.TestCase):
         f.fechar()
         with self.assertRaises(urllib.error.HTTPError):
             f.concluir(dados)
+
+
+
+class OfflineCli(unittest.TestCase):
+    """O botão "Baixar modelo" da janela: estado, andamento e falha, sem baixar nada de verdade."""
+
+    def setUp(self):
+        if os.path.exists(offline_cli.ARQ_ESTADO):
+            os.remove(offline_cli.ARQ_ESTADO)
+        self.pronto = mock.patch.object(audio, "offline_pronto", return_value=False)
+        self.pronto.start()
+        self.addCleanup(self.pronto.stop)
+        self.motor = mock.patch.object(audio, "sherpa", return_value=object())
+        self.motor.start()
+        self.addCleanup(self.motor.stop)
+
+    def test_sem_download_nao_esta_baixando(self):
+        e = offline_cli.estado()
+        self.assertEqual((e["pronto"], e["baixando"], e["erro"]), (False, False, ""))
+        self.assertEqual(e["tamanho_mb"], audio.TAMANHO_PARAKEET_MB)
+
+    def test_baixar_grava_andamento_e_termina_pronto(self):
+        vistos = []
+
+        def falso(progresso):
+            progresso(0.45)
+            vistos.append(offline_cli.estado())
+            progresso(1.0)
+
+        with mock.patch.object(audio, "baixar_offline", falso):
+            offline_cli.baixar()
+        self.assertTrue(vistos[0]["baixando"])
+        self.assertEqual(vistos[0]["progresso"], 0.45)
+        with mock.patch.object(audio, "offline_pronto", return_value=True):
+            e = offline_cli.estado()
+        self.assertEqual((e["pronto"], e["baixando"], e["erro"]), (True, False, ""))
+
+    def test_falha_mostra_erro_sem_detalhe_tecnico(self):
+        with mock.patch.object(audio, "baixar_offline", side_effect=OSError("disco cheio")):
+            offline_cli.baixar()
+        e = offline_cli.estado()
+        self.assertFalse(e["baixando"])
+        self.assertIn("Não consegui baixar", e["erro"])
+
+    def test_download_parado_ha_muito_tempo_nao_conta_como_baixando(self):
+        offline_cli._gravar({"baixando": True, "progresso": 0.3, "erro": ""})
+        self.assertTrue(offline_cli.estado()["baixando"])
+        velho = os.path.getmtime(offline_cli.ARQ_ESTADO) - offline_cli.VIVO_S - 1
+        os.utime(offline_cli.ARQ_ESTADO, (velho, velho))
+        self.assertFalse(offline_cli.estado()["baixando"])
+
+    def test_segundo_baixar_com_um_em_andamento_nao_faz_nada(self):
+        offline_cli._gravar({"baixando": True, "progresso": 0.3, "erro": ""})
+        with mock.patch.object(audio, "baixar_offline") as b:
+            offline_cli.baixar()
+        b.assert_not_called()
+
+    def test_sem_sherpa_avisa_sem_motor(self):
+        with mock.patch.object(audio, "sherpa", return_value=None):
+            self.assertTrue(offline_cli.estado()["sem_motor"])
 
 
 if __name__ == "__main__":

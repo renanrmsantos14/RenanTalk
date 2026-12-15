@@ -5,7 +5,7 @@
 - Fora do escopo: IA no texto, turbo, mãos livres, "aperta enter", comando sobre seleção (outra sessão).
 - Nível: 2 (várias áreas, dependência nova, desktop e Android)
 - Etapa: 5 de 7 Construir
-- Próximo passo: tarefa 6 (botão offline na janela) e 7 (merge do Android) · sozinho
+- Próximo passo: tarefa 7 (merge do Android), revisão, PR · sozinho
 - Branch e PR: claude/187fff02-bbjvos · ainda não
 - Protótipo: sem protótipo (sem dúvida de UI além de um botão)
 - Go: 15/12/2026 12:20 por Renan (repassado pela sessão T3)
@@ -29,7 +29,7 @@
 | 3 | `app/audio.py` VAD Silero + fallback de pico | — | silêncio → descarta; fala → corta bordas | teste com áudio sintético e modelo baixado | Sonnet | ok: testes sem VAD + VAD real no scratchpad (65–96 ms p/ 23–33 s) |
 | 4 | FLAC via soundfile + fallback WAV | — | envio → `audio.flac` menor que WAV | teste de ida e volta | Sonnet | ok: FLAC sem perda, 28–43% menor que WAV |
 | 5 | Pedaços >20 s em paralelo | 2, 3, 4 | 30 s com pausa → 2 chamadas, texto na ordem | teste com Groq simulada | Sonnet | ok: 5 testes em `Fatiador` |
-| 6 | Offline Parakeet + botão na janela | 3 | sem rede → texto do Parakeet; botão baixa | teste com rede falhando; print da janela | Sonnet | |
+| 6 | Offline Parakeet + botão na janela | 3 | sem rede → texto do Parakeet; botão baixa | teste com rede falhando; print da janela | Sonnet | ok: `offline_cli.py` + comandos Tauri; 6 testes; print dos 4 estados (Chromium, Tauri simulado); cargo só no CI |
 | 7 | Android: tempos, pré-aquecimento, FLAC | — | Logcat `tempos:`; envio FLAC | `testDebugUnitTest` no CI | Sonnet | |
 | 8 | Revisão, qualidade, verificação, PR | 1–7 | — | CI verde | Opus | |
 | 9 | Medição antes/depois na máquina do Renan | 8 | 5 ditados main vs branch | linhas `tempos:` | sessão local | |
