@@ -92,9 +92,6 @@ class BolhaService : AccessibilityService() {
         TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
     }
 
-    /** Desliga o serviço só a pedido (tile ou botão; API 24+): o Android tira o RenanTalk da lista de acessibilidade ativas. */
-    fun desligar() = disableSelf()
-
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (fase != Fase.OCIOSA || arrastando) return
         val janela = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
@@ -499,7 +496,8 @@ class BolhaService : AccessibilityService() {
         @Volatile var ligado = false
             private set
         @Volatile private var instancia: BolhaService? = null
-        fun desligarAgora() { instancia?.desligar() }
+        /** Só a pedido (tile ou botão; API 24+): o Android tira o RenanTalk das acessibilidades ativas. */
+        fun desligarAgora() { instancia?.disableSelf() }
 
         private const val SEGURAR_MS = 350L
         private const val ESPERA_MS = 120L // tempo para decidir entre arrastar a aba e segurar para falar
