@@ -59,6 +59,7 @@ ultimo: corrigir.Trecho | None = None  # último trecho colado, para corrigir fa
 teclando = False  # o próprio app está mandando teclas (Ctrl+V, Shift+←): não contam como digitação
 travado = False  # mãos livres: grava sem segurar o atalho
 ultimo_toque = 0.0  # início do último toque curto, para reconhecer o segundo
+limite_travado: threading.Timer | None = None  # encerra o mãos livres esquecido
 trava = threading.Lock()
 # Uma thread só para abaixar e restaurar o volume dos outros apps: mantém a ordem, não segura o hook do teclado
 # e, no Windows, as sessões de áudio (COM) são usadas na mesma thread em que foram lidas.
@@ -219,12 +220,8 @@ def esquecer() -> None:
 
 def colar(texto: str, app: str) -> corrigir.Trecho:
     """Cola e guarda o trecho para corrigir falando."""
-    global teclando, ultimo
-    teclando = True
-    try:
-        colou = plat.colar(texto)
-    finally:
-        teclando = False
+    global ultimo
+    colou = teclar(lambda: plat.colar(texto))
     trecho = corrigir.Trecho(texto, app, time.time(), colou=bool(colou))
     ultimo = trecho if colou else None  # não colou: Shift+← apagaria texto do usuário
     return trecho
@@ -256,13 +253,15 @@ def parar_travado(sessao: float) -> None:
 
 
 def parar() -> None:
-    global gravando, travado, ultimo_toque
+    global gravando, travado, ultimo_toque, limite_travado
     with trava:
         if not gravando:
             return
         travou = False
         if travado:
             travado = False  # o toque que encerra o mãos livres: segue o ditado normal
+            if limite_travado:
+                limite_travado.cancel()
         elif tipo in ("iniciar", "traduzir") and not outra_tecla and time.time() - inicio < TOQUE_S:
             # com outra tecla (Ctrl+Win+→ duas vezes troca de área de trabalho) não é toque: não trava
             if inicio - ultimo_toque < DOIS_TOQUES_S:
@@ -281,9 +280,9 @@ def parar() -> None:
     if travou:  # segue gravando; o próximo toque no atalho encerra
         log("mãos livres: travado")
         plat.bipe(1100, 60)
-        temporizador = threading.Timer(LIMITE_TRAVADO_S, parar_travado, (sessao,))
-        temporizador.daemon = True
-        temporizador.start()
+        limite_travado = threading.Timer(LIMITE_TRAVADO_S, parar_travado, (sessao,))
+        limite_travado.daemon = True
+        limite_travado.start()
         return
     duracao = time.time() - comecou
     log(f"gravou {duracao:.1f}s, outra_tecla={outra_tecla}")
@@ -380,7 +379,7 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
 def trocar_trecho(audio: bytes, quando: float) -> str | None:
     """Corrigir falando: aplica a instrução falada ao último trecho e o troca no campo. Devolve o motivo de não ter
     trocado (o campo fica intacto) ou None. `quando` é a hora em que o atalho foi apertado."""
-    global teclando, ultimo
+    global ultimo
     trecho = ultimo
     if motivo := corrigir.bloqueio(trecho, plat.app_ativo(), quando):  # antes do Whisper: não gasta à toa
         return motivo
@@ -399,11 +398,7 @@ def trocar_trecho(audio: bytes, quando: float) -> str | None:
     if ultimo is not trecho or plat.app_ativo() != trecho.app:  # digitou, colou ou trocou de janela nesse meio-tempo
         return "o campo mudou durante a correção"
     texto = antes + novo + depois
-    teclando = True
-    try:
-        trocou = plat.substituir(corrigir.teclas(trecho.texto), texto)
-    finally:
-        teclando = False
+    trocou = teclar(lambda: plat.substituir(corrigir.teclas(trecho.texto), texto))
     if not trocou:
         ultimo = None
         return "área de transferência ocupada (o trecho pode ter ficado selecionado)"

@@ -118,10 +118,16 @@ def aplicar(texto: str, modo: str) -> tuple[str, str]:
 def corrigir(texto: str, instrucao: str) -> str | None:
     """Texto com a instrução falada aplicada ("troca terça por quarta", "mais curto"). None se a IA falhar ou passar
     de LIMITE_S: quem chama não toca no campo. O motivo vai ao log, sem o conteúdo."""
+    return _instruir("corrigir", CORRECAO, texto, instrucao)
+
+
+def _instruir(rotulo: str, sistema: str, texto: str, instrucao: str) -> str | None:
+    """Chamada da IA com texto e instrução; None se falhar, com o motivo no log (sem o conteúdo)."""
+    usuario = (f"<texto>{texto}</texto>\n" if texto else "") + f"<instrucao>{instrucao}</instrucao>"
     try:
-        return _com_limite(_chamar, CORRECAO, f"<texto>{texto}</texto>\n<instrucao>{instrucao}</instrucao>")
+        return _com_limite(_chamar, sistema, usuario)
     except Exception as e:  # noqa: BLE001
-        log(f"IA (corrigir) falhou ({type(e).__name__})")
+        log(f"IA ({rotulo}) falhou ({type(e).__name__})")
         return None
 
 
@@ -135,11 +141,5 @@ def separar_comando(texto: str) -> str | None:
 def comandar(instrucao: str, selecao: str) -> str | None:
     """Com seleção: a seleção reescrita pela instrução. Sem: o texto que a instrução pede. None se a IA falhar."""
     if selecao.strip():
-        args = (SELECAO, f"<texto>{selecao}</texto>\n<instrucao>{instrucao}</instrucao>")
-    else:
-        args = (GERAR, f"<instrucao>{instrucao}</instrucao>")
-    try:
-        return _com_limite(_chamar, *args)
-    except Exception as e:  # noqa: BLE001
-        log(f"IA (comando) falhou ({type(e).__name__})")
-        return None
+        return _instruir("comando", SELECAO, selecao, instrucao)
+    return _instruir("comando", GERAR, "", instrucao)
