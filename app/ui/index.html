@@ -36,7 +36,7 @@ input{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:9px
 input:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(59,130,246,.2)}
 .btn{all:unset;background:var(--ac2);color:#fff;padding:10px 16px;border-radius:9px;cursor:pointer;font-weight:600;white-space:nowrap;transition:background .12s}
 .btn:hover{background:var(--acx)}
-.btn[disabled]{opacity:.6;pointer-events:none}
+.btn[disabled]{opacity:.6;pointer-events:none}.btn[hidden],.barra[hidden]{display:none}
 .btn.sec{background:transparent;border:1px solid var(--line);color:var(--tx);font-weight:500}
 .btn.sec:hover{background:var(--hov)}
 .chips{margin-top:14px;flex:1;overflow:auto;display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start;padding:2px}
@@ -57,6 +57,7 @@ input:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(59,130,246,.2)}
 .k{color:var(--mut);font-size:12.5px}
 .mono{font-family:Consolas,monospace;margin-top:2px}
 .msg{min-height:20px;margin-top:10px;font-size:13px}
+.barra{height:6px;border-radius:3px;background:var(--bar);overflow:hidden;margin-top:10px}.barra>i{display:block;height:100%;width:0;background:var(--ac2);transition:width .4s}
 .msg.ok{color:var(--ok)}.msg.err{color:var(--err)}.msg.mut{color:var(--mut)}
 .stat{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
 .stat div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
@@ -195,6 +196,8 @@ textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(59,130,246,.2)}
     <div class="card"><div class="row"><div><div>Microfone</div><div class="k">A lista é atualizada quando a janela abre.</div></div><select class="sel" id="mic" aria-label="Microfone"></select></div></div>
     <div class="card"><div class="row"><div><div>Idioma do ditado</div><div class="k">Automático deixa o Whisper detectar.</div></div>
       <select class="sel" id="idi" aria-label="Idioma"><option value="pt">Português</option><option value="auto">Automático</option><option value="en">Inglês</option></select></div></div>
+    <div class="card"><div class="row"><div><div>Ditado sem internet</div><div class="k" id="offk">Sem conexão com a Groq, transcreve no próprio computador. Mais lento e sem o vocabulário.</div></div><button class="btn sec" id="offb" hidden>Baixar modelo</button></div>
+      <div class="barra" id="offbar" hidden><i></i></div><div class="msg" id="offmsg"></div></div>
     <div class="card atalho" data-chave="atalho_ditar"><div class="row"><div><div>Atalho de ditar</div><div class="k">Segure, fale e solte. Mínimo de 2 teclas.</div></div><kbd class="atalhov">Ctrl + Win</kbd></div>
       <div class="mods"><button class="mod" data-m="ctrl">Ctrl</button><button class="mod" data-m="alt">Alt</button><button class="mod" data-m="shift">Shift</button><button class="mod" data-m="win">Win</button><span class="k">+</span><select class="sel tecla" aria-label="Tecla extra do atalho de ditar"></select></div>
       <div class="msg amsg"></div></div>
@@ -244,7 +247,7 @@ textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(59,130,246,.2)}
 <script>
 // Na janela Tauri (Rust) chama os comandos direto; no modo antigo (Python + navegador) usa HTTP.
 const TAURI = window.__TAURI__?.core;
-const COMANDOS = {estado: 'estado', vocab: 'salvar_vocab', chave: 'salvar_chave', atualizar: 'atualizar', abrir: 'abrir', ajustes: 'ajustes', salvarAjustes: 'salvar_ajustes', hListar: 'historico_listar', hEditar: 'historico_editar', hExcluir: 'historico_excluir', hApagar: 'historico_apagar_tudo', inicio: 'inicio', sugResolver: 'sugestao_resolver', subLer: 'substituicoes_ler', subSalvar: 'substituicoes_salvar'};
+const COMANDOS = {estado: 'estado', vocab: 'salvar_vocab', chave: 'salvar_chave', atualizar: 'atualizar', abrir: 'abrir', ajustes: 'ajustes', salvarAjustes: 'salvar_ajustes', hListar: 'historico_listar', hEditar: 'historico_editar', hExcluir: 'historico_excluir', hApagar: 'historico_apagar_tudo', inicio: 'inicio', sugResolver: 'sugestao_resolver', subLer: 'substituicoes_ler', subSalvar: 'substituicoes_salvar', offline: 'offline_estado', offlineBaixar: 'offline_baixar'};
 const api = (r, corpo) => TAURI
   ? TAURI.invoke(COMANDOS[r], corpo || {})
   : fetch('api/' + r, corpo === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo)}).then(x => x.json());
@@ -395,7 +398,37 @@ async function iniciarSom() {
   $('volo').onchange = () => salvarSom({volume_outros: +$('volo').value});
   mic.onchange = () => salvarSom({microfone: mic.value});
   $('idi').onchange = () => salvarSom({idioma: $('idi').value});
+  offline();
 }
+// Modelo offline: mostra o estado e acompanha o download (que segue mesmo se a janela fechar).
+let tOffline;
+async function offline() {
+  clearTimeout(tOffline);
+  const b = $('offb'), m = $('offmsg'), barra = $('offbar');
+  let r;
+  try { r = await api('offline'); } catch (e) { r = {erro: String(e)}; }
+  if (r.sem_motor || r.pronto === undefined) {
+    b.hidden = true; barra.hidden = true;
+    m.className = r.sem_motor ? 'msg mut' : 'msg err';
+    m.textContent = r.sem_motor ? 'Indisponível nesta instalação.' : 'Não consegui ler o estado do modelo offline.';
+    return;
+  }
+  b.disabled = false; b.hidden = r.pronto || r.baixando; barra.hidden = !r.baixando;
+  b.textContent = `Baixar modelo (${r.tamanho_mb} MB)`;
+  if (r.baixando) {
+    barra.firstChild.style.width = Math.round(r.progresso * 100) + '%';
+    m.className = 'msg mut'; m.textContent = r.progresso < .9 ? `Baixando… ${Math.round(r.progresso / .9 * 100)}%` : 'Preparando o modelo…';
+    tOffline = setTimeout(offline, 1500);
+  } else if (r.pronto) { m.className = 'msg ok'; m.textContent = '✓ Pronto: usado só quando faltar internet.'; }
+  else { m.className = r.erro ? 'msg err' : 'msg'; m.textContent = r.erro || ''; }
+}
+$('offb').onclick = async () => {
+  $('offb').disabled = true;  // volta só quando o estado for lido de novo: evita dois downloads no clique duplo
+  let r;
+  try { r = await api('offlineBaixar', {}); } catch (e) { r = {}; }
+  if (!r.ok) { $('offb').disabled = false; $('offmsg').className = 'msg err'; $('offmsg').textContent = 'Não consegui começar o download.'; return; }
+  setTimeout(offline, 600);
+};
 if (TAURI) iniciarSom().catch(() => { $('nsom').hidden = true; });
 
 // ---------- Aparência (só na janela Tauri) ----------

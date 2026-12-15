@@ -86,3 +86,54 @@ class RegrasTest {
         assertEquals("ok" to 2, Regras.inserir(Regras.textoDoCampo("Message", "Message", false), 7, 7, "ok"))
     }
 }
+
+class TemposEMultipartTest {
+    @Test fun segundosUsaPontoEDuasCasas() {
+        assertEquals("0.00", Regras.segundos(0))
+        assertEquals("1.23", Regras.segundos(1234))
+        assertEquals("12.50", Regras.segundos(12_500))
+    }
+
+    @Test fun linhaDeTemposSomaOTotal() {
+        assertEquals(
+            "tempos: gravar=3.00s codificar=0.10s envio+whisper=0.80s colar=0.05s total=3.95s bytes=1234 formato=flac",
+            Regras.linhaTempos(3000, 100, 800, 50, 1234, "flac"),
+        )
+    }
+
+    @Test fun nomeEMimeEscolheFlacOuWav() {
+        assertEquals("audio.flac" to "audio/flac", Regras.nomeEMime(true))
+        assertEquals("audio.wav" to "audio/wav", Regras.nomeEMime(false))
+    }
+
+    @Test fun cabecaDoArquivoUsaNomeEMime() {
+        assertEquals(
+            "--X\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.flac\"\r\nContent-Type: audio/flac\r\n\r\n",
+            Regras.cabecaArquivo("X", "audio.flac", "audio/flac"),
+        )
+    }
+
+    @Test fun cabecalhoFlacAceitaFormasConhecidasDoCsd() {
+        val info = ByteArray(34) { 1 }
+        val comMarca = "fLaC".toByteArray() + byteArrayOf(0x80.toByte(), 0, 0, 34) + info
+        assertEquals(42, Flac.cabecalho(comMarca)!!.size)
+        assertEquals(42, Flac.cabecalho(comMarca.copyOfRange(4, 42))!!.size)
+        val cru = Flac.cabecalho(info)!!
+        assertEquals(42, cru.size)
+        assertEquals("fLaC", String(cru, 0, 4))
+        assertEquals(34, cru[7].toInt())
+        assertEquals(null, Flac.cabecalho(ByteArray(10)))
+    }
+
+    @Test fun reenviaEmWavSoSeFlacRecusado() {
+        assertTrue(Regras.reenviarEmWav(true, 400))
+        assertTrue(Regras.reenviarEmWav(true, 415))
+        assertFalse(Regras.reenviarEmWav(true, 401))
+        assertFalse(Regras.reenviarEmWav(true, 429))
+        assertFalse(Regras.reenviarEmWav(false, 400))
+    }
+
+    @Test fun linhaDeTemposComErro() {
+        assertTrue(Regras.linhaTempos(1, 1, 1, 1, 5, "wav", erro = "Erro").endsWith("formato=wav erro=Erro"))
+    }
+}

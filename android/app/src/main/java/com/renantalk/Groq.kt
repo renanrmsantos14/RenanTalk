@@ -16,19 +16,17 @@ object Groq {
 
     class Erro(val codigo: Int, mensagem: String) : IOException(mensagem)
 
-    fun transcrever(chave: String, wav: ByteArray, prompt: String): String {
+    /** audio = bytes do arquivo; nome/mime vêm de Regras.nomeEMime (audio.flac/audio/flac ou audio.wav/audio/wav). */
+    fun transcrever(chave: String, audio: ByteArray, nome: String, mime: String, prompt: String): String {
         val limite = UUID.randomUUID().toString().replace("-", "")
         val campos = linkedMapOf("model" to MODELO, "language" to "pt", "temperature" to "0", "response_format" to "json")
         if (prompt.isNotEmpty()) campos["prompt"] = prompt // contexto (não ordem) para grafar certo os termos
-        val corpo = ByteArrayOutputStream(wav.size + 2048)
+        val corpo = ByteArrayOutputStream(audio.size + 2048)
         for ((nome, valor) in campos) {
             corpo.write("--$limite\r\nContent-Disposition: form-data; name=\"$nome\"\r\n\r\n$valor\r\n".toByteArray())
         }
-        corpo.write(
-            ("--$limite\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n" +
-                "Content-Type: audio/wav\r\n\r\n").toByteArray()
-        )
-        corpo.write(wav)
+        corpo.write(Regras.cabecaArquivo(limite, nome, mime).toByteArray())
+        corpo.write(audio)
         corpo.write("\r\n--$limite--\r\n".toByteArray())
 
         val con = (URL(URL_TRANSCRICAO).openConnection() as HttpURLConnection).apply {
@@ -50,6 +48,26 @@ object Groq {
         } finally {
             con.disconnect()
         }
+    }
+
+    /**
+     * Pré-aquece DNS+TLS: um GET leve em /models, em thread de fundo, deixa a conexão no pool
+     * keep-alive do HttpURLConnection para o envio do áudio reaproveitar. Resultado e erro são ignorados.
+     */
+    fun aquecer(chave: String) {
+        if (chave.isEmpty()) return
+        Thread {
+            runCatching {
+                val con = URL(URL_MODELOS).openConnection() as HttpURLConnection
+                con.connectTimeout = 10_000
+                con.readTimeout = 10_000
+                con.setRequestProperty("Authorization", "Bearer $chave")
+                con.setRequestProperty("User-Agent", AGENTE)
+                // sem disconnect(): ler o corpo todo e fechar devolve a conexão ao pool
+                runCatching { con.inputStream.use { it.readBytes() } }
+                    .onFailure { runCatching { con.errorStream?.use { e -> e.readBytes() } } }
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     /** null se a Groq aceitar a chave; senão, a mensagem para mostrar. */

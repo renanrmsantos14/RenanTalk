@@ -710,6 +710,25 @@ async fn atualizar() -> Value {
     }
 }
 
+/// Modelo offline: o Python sabe se está pronto e grava o andamento do download (offline_cli.py).
+#[tauri::command]
+async fn offline_estado() -> Value {
+    let c = ctx();
+    let saida = sem_janela(Command::new(&c.python).arg(c.app.join("offline_cli.py")).arg("estado").current_dir(&c.app)).output();
+    match saida {
+        Ok(o) => serde_json::from_slice(&o.stdout).unwrap_or_else(|_| json!({ "erro": "resposta inválida" })),
+        Err(e) => json!({ "erro": e.to_string() }),
+    }
+}
+
+/// Começa o download e volta na hora; ele segue mesmo se a janela fechar.
+#[tauri::command]
+fn offline_baixar() -> Value {
+    let c = ctx();
+    let r = sem_janela(Command::new(&c.python).arg(c.app.join("offline_cli.py")).arg("baixar").current_dir(&c.app)).spawn();
+    json!({ "ok": r.is_ok() })
+}
+
 #[tauri::command]
 fn abrir(alvo: String) -> Value {
     let destino = match alvo.as_str() {
@@ -777,7 +796,7 @@ fn main() {
         iniciar_ditado(&ctx().app);
     }
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![estado, ajustes, salvar_ajustes, historico_listar, historico_editar, historico_excluir, historico_apagar_tudo, salvar_vocab, inicio, sugestao_resolver, substituicoes_ler, substituicoes_salvar, salvar_chave, atualizar, abrir, mostrar, fechar])
+        .invoke_handler(tauri::generate_handler![estado, ajustes, salvar_ajustes, historico_listar, historico_editar, historico_excluir, historico_apagar_tudo, salvar_vocab, inicio, sugestao_resolver, substituicoes_ler, substituicoes_salvar, salvar_chave, atualizar, offline_estado, offline_baixar, abrir, mostrar, fechar])
         .setup(|app| {
             // a janela vem do tauri.conf.json com "create": false (o popup usa o mesmo binário sem ela)
             tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.build()?;

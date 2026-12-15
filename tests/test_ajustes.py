@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+import urllib.error
 from unittest import mock
 
 TMP = tempfile.mkdtemp()
@@ -336,22 +337,61 @@ class Ditado(unittest.TestCase):
     def corpo(self, idioma):
         capturado = {}
 
-        class Resp(io.BytesIO):
-            def __enter__(self): return self
-            def __exit__(self, *a): return False
-
-        def falso(req, timeout=0):
-            capturado["corpo"] = req.data
-            return Resp(b'{"text": "oi"}')
+        def falso(caminho, corpo, cabecalhos, timeout=30):
+            capturado["corpo"] = corpo
+            return b'{"text": "oi"}'
 
         with mock.patch.object(self.d.ajustes, "ler", return_value={"idioma": idioma}), \
-                mock.patch.object(self.d.urllib.request, "urlopen", falso):
+                mock.patch.object(self.d.rede, "post", falso):
             self.d.transcrever(b"\0\0")
         return capturado["corpo"]
 
     def test_idioma_no_multipart(self):
         self.assertNotIn(b'name="language"', self.corpo("auto"))
         self.assertRegex(self.corpo("en"), rb'name="language"\r\n\r\nen\r\n')
+
+    def test_prompt_cabe_no_limite_com_contexto(self):
+        vocab = ", ".join(f"Palavra{i}" for i in range(300))
+        with mock.patch.object(self.d, "prompt_vocabulario", return_value=vocab):
+            p = self.d.prompt("fim do pedaço anterior")
+        self.assertLessEqual(len(p), self.d.LIMITE_VOCAB)
+        self.assertTrue(p.endswith("fim do pedaço anterior"))
+
+    def test_sem_rede_com_modelo_baixado_transcreve_offline(self):
+        d, info = self.d, {}
+        with mock.patch.object(d.ajustes, "ler", return_value={"idioma": "pt"}), \
+                mock.patch.object(d.rede, "post", side_effect=urllib.error.URLError("sem dns")), \
+                mock.patch.object(d.som, "offline_pronto", return_value=True), \
+                mock.patch.object(d.som, "transcrever_offline", return_value="olá offline") as off:
+            self.assertEqual(d.transcrever(b"\0\0" * 100, info=info), "olá offline")
+        off.assert_called_once()
+        self.assertTrue(info["offline"])
+
+    def test_erro_da_groq_nao_vai_para_o_offline(self):
+        d = self.d
+        erro = urllib.error.HTTPError("u", 401, "chave", None, None)
+        with mock.patch.object(d.ajustes, "ler", return_value={"idioma": "pt"}), \
+                mock.patch.object(d.rede, "post", side_effect=erro), \
+                mock.patch.object(d.som, "offline_pronto", return_value=True), \
+                mock.patch.object(d.som, "transcrever_offline") as off, self.assertRaises(urllib.error.HTTPError):
+            d.transcrever(b"\0\0")
+        off.assert_not_called()
+
+    def test_sem_rede_sem_modelo_levanta(self):
+        d = self.d
+        with mock.patch.object(d.ajustes, "ler", return_value={"idioma": "pt"}), \
+                mock.patch.object(d.rede, "post", side_effect=urllib.error.URLError("sem dns")), \
+                mock.patch.object(d.som, "offline_pronto", return_value=False), \
+                self.assertRaises(urllib.error.URLError):
+            d.transcrever(b"\0\0")
+
+    def test_linha_tempos(self):
+        linha = self.d.linha_tempos(4.25, 100.0, {"whisper": 100.61, "ia": 100.99, "colar": 101.035},
+                                    {"formato": "flac", "bytes": 81234, "offline": False, "pedacos": None})
+        self.assertEqual(linha, "tempos: gravar=4.2s whisper=610ms ia=380ms colar=45ms total=1035ms "
+                                "formato=flac bytes=81234")
+        self.assertEqual(self.d.linha_tempos(1, 5.0, {}, {"erro": "URLError"}),
+                         "tempos: gravar=1.0s total=0ms erro=URLError")
 
     def colar_ultimo(self, itens, gravando=False):
         d = self.d
