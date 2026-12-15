@@ -121,8 +121,8 @@ class ConfigActivity : Activity() {
         val c = coluna()
         acessStatus = texto("", 15f)
         c.addView(acessStatus)
-        c.addView(texto("A aba só funciona com a acessibilidade ligada. Ela se desliga sozinha depois de 3 minutos " +
-            "sem ditar; ligue de novo quando for usar.", 12f, fraco = true))
+        c.addView(texto("A aba só funciona com a acessibilidade ligada. Ela fica ligada até você desligar " +
+            "aqui ou no atalho das configurações rápidas.", 12f, fraco = true))
         acessBotao = botao("Ligar") { }
         c.addView(acessBotao, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
         return c
@@ -145,7 +145,7 @@ class ConfigActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Ligar a acessibilidade")
             .setMessage("O RenanTalk usa o serviço de acessibilidade para mostrar a aba em cima do teclado e escrever " +
-                "o texto ditado no campo. Ele se desliga sozinho depois de 3 minutos sem ditar.\n\n" +
+                "o texto ditado no campo. Ele fica ligado até você desligar.\n\n" +
                 "Nas configurações, abra Apps baixados › RenanTalk e ligue.")
             .setPositiveButton("Abrir configurações") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             .setNegativeButton("Agora não", null)
