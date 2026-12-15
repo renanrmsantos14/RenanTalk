@@ -16,6 +16,7 @@ else:
     ANTIGA = ""
 ARQ_CHAVE = os.path.join(PASTA, "chave.txt")
 ARQ_LOG = os.path.join(PASTA, "ditado.log")
+ARQ_PID = os.path.join(PASTA, "ditado.pid")  # do ditado em execução: a janela aberta sozinha não recebe o PID
 ARQ_VOCAB = os.path.join(PASTA, "vocabulario.txt")
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 ICONES = os.path.join(APP_DIR, "icones")  # gerados de assets/icone.svg
