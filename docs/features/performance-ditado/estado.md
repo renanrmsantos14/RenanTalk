@@ -1,0 +1,43 @@
+# Ditado mais rápido e offline
+
+- Objetivo: ditado mais rápido (desktop e Android) e com modo offline.
+- Pronto quando: o log mostra o tempo de cada etapa antes e depois, testes verdes no CI e PR aberto.
+- Fora do escopo: IA no texto, turbo, mãos livres, "aperta enter", comando sobre seleção (outra sessão).
+- Nível: 2 (várias áreas, dependência nova, desktop e Android)
+- Etapa: 5 de 7 Construir
+- Próximo passo: tarefas 1–7 · sozinho
+- Branch e PR: claude/187fff02-bbjvos · ainda não
+- Protótipo: sem protótipo (sem dúvida de UI além de um botão)
+- Go: 15/12/2026 12:20 por Renan (repassado pela sessão T3)
+- PROD: ainda não
+- Atualizado: 15/12/2026 12:12
+
+## Decisões
+| Data | Decisão | Por quê | Quem decidiu |
+|---|---|---|---|
+| 15/12/2026 | Offline só no desktop, só sem rede, modelo baixado por botão | 488 MB não cabem no instalador; Groq segue mais precisa em pt-BR | Renan |
+| 15/12/2026 | Pedaços só acima de 20 s, ≥10 s cada, cortados em pausa do VAD | Groq cobra 10 s mínimos por chamada | Renan |
+| 15/12/2026 | sherpa-onnx para VAD e Parakeet | Uma lib para os dois, Python e Android | Renan |
+| 15/12/2026 | FLAC no desktop via `soundfile`, Android via `MediaCodec` | sherpa-onnx não codifica FLAC | Claude (no Go) |
+| 15/12/2026 | Android fica com 1, 2 e 4; VAD, pedaços e offline viram pendência | AAR do sherpa-onnx não verificável da VM (403 no repo) | Claude (no Go) |
+
+## Tarefas e provas
+| # | Tarefa | Depende de | Cenário (ação → resultado) | Prova | Nível | Resultado |
+|---|---|---|---|---|---|---|
+| 1 | Tempos por etapa no log (desktop) | — | ditar → linha `tempos:` no log | teste unitário com Groq simulada | Sonnet | |
+| 2 | `app/rede.py` conexão reaproveitada + pré-aquecimento | 1 | 2 ditados → 1 conexão TLS | teste com servidor HTTPS local | Sonnet | |
+| 3 | `app/audio.py` VAD Silero + fallback de pico | — | silêncio → descarta; fala → corta bordas | teste com áudio sintético e modelo baixado | Sonnet | |
+| 4 | FLAC via soundfile + fallback WAV | — | envio → `audio.flac` menor que WAV | teste de ida e volta | Sonnet | |
+| 5 | Pedaços >20 s em paralelo | 2, 3, 4 | 30 s com pausa → 2 chamadas, texto na ordem | teste com Groq simulada | Sonnet | |
+| 6 | Offline Parakeet + botão na janela | 3 | sem rede → texto do Parakeet; botão baixa | teste com rede falhando; print da janela | Sonnet | |
+| 7 | Android: tempos, pré-aquecimento, FLAC | — | Logcat `tempos:`; envio FLAC | `testDebugUnitTest` no CI | Sonnet | |
+| 8 | Revisão, qualidade, verificação, PR | 1–7 | — | CI verde | Opus | |
+| 9 | Medição antes/depois na máquina do Renan | 8 | 5 ditados main vs branch | linhas `tempos:` | sessão local | |
+| — | Pronto: log com tempos antes/depois, CI verde | | | | | |
+
+## Pendências e fora de escopo
+- Android: VAD, pedaços e offline (AAR sherpa-onnx).
+- Second brain indisponível na VM: registrar depois.
+
+## Retro
+-
