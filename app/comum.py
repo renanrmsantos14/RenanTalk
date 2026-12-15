@@ -100,10 +100,9 @@ def gerar_icone() -> None:
 
 
 # ---------- início automático ----------
-_ATALHO_WIN = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs", "Startup",
-                           "RenanTalk.lnk")
-_MENU_WIN = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs",
-                         "RenanTalk.lnk")  # atalho que a busca do Iniciar acha (a pasta Startup não é indexada)
+_PROGRAMAS_WIN = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs")
+_ATALHO_WIN = os.path.join(_PROGRAMAS_WIN, "Startup", "RenanTalk.lnk")
+_MENU_WIN = os.path.join(_PROGRAMAS_WIN, "RenanTalk.lnk")  # o que a busca do Iniciar acha: ela não indexa a Startup
 _AUTOSTART_LINUX = os.path.join(os.path.expanduser("~/.config/autostart"), "renantalk.desktop")
 
 
@@ -125,15 +124,19 @@ def _criar_atalho_win(caminho: str) -> None:
 
 
 def garantir_atalho_menu() -> None:
-    """Windows: cria o atalho no Menu Iniciar se faltar (instalações antigas só tinham o da pasta Startup)."""
-    if WINDOWS and not os.path.exists(_MENU_WIN):
-        _criar_atalho_win(_MENU_WIN)
+    """Windows: cria o atalho no Menu Iniciar se faltar (instalações antigas só tinham o da pasta Startup).
+
+    Só pela cópia instalada: rodando de um checkout, o atalho apontaria para uma pasta que pode sumir."""
+    instalado = os.path.join(os.environ.get("LOCALAPPDATA", ""), "RenanTalk", "app")
+    if WINDOWS and os.path.normcase(APP_DIR) == os.path.normcase(instalado) and not os.path.exists(_MENU_WIN):
+        try:
+            _criar_atalho_win(_MENU_WIN)
+        except OSError as e:  # roda numa thread ao iniciar: sem PowerShell, só registra
+            log(f"atalho do Menu Iniciar não criado: {e}")
 
 
 def definir_inicio_automatico(ligar: bool) -> None:
     """Liga/desliga o início com o sistema (atalho na pasta Inicializar ou .desktop no autostart)."""
-    import subprocess
-
     script = os.path.join(APP_DIR, "ditado.pyw")
     if WINDOWS:
         if not ligar:
