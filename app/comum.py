@@ -102,11 +102,32 @@ def gerar_icone() -> None:
 # ---------- início automático ----------
 _ATALHO_WIN = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs", "Startup",
                            "RenanTalk.lnk")
+_MENU_WIN = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs",
+                         "RenanTalk.lnk")  # atalho que a busca do Iniciar acha (a pasta Startup não é indexada)
 _AUTOSTART_LINUX = os.path.join(os.path.expanduser("~/.config/autostart"), "renantalk.desktop")
 
 
 def inicio_automatico() -> bool:
     return os.path.exists(_ATALHO_WIN if WINDOWS else _AUTOSTART_LINUX)
+
+
+def _criar_atalho_win(caminho: str) -> None:
+    """Cria um atalho .lnk que abre o ditado com o pythonw (sem janela de console)."""
+    import subprocess
+
+    pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    ps = ("$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:A); $l.TargetPath=$env:P; "
+          "$l.Arguments='\"'+$env:S+'\"'; $l.WorkingDirectory=$env:D; $l.IconLocation=$env:I; "
+          "$l.Description='RenanTalk - ditado por voz (Ctrl+Win)'; $l.Save()")
+    env = dict(os.environ, A=caminho, P=pythonw, S=os.path.join(APP_DIR, "ditado.pyw"), D=APP_DIR, I=ICONE)
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps], env=env, capture_output=True,
+                   creationflags=0x08000000)
+
+
+def garantir_atalho_menu() -> None:
+    """Windows: cria o atalho no Menu Iniciar se faltar (instalações antigas só tinham o da pasta Startup)."""
+    if WINDOWS and not os.path.exists(_MENU_WIN):
+        _criar_atalho_win(_MENU_WIN)
 
 
 def definir_inicio_automatico(ligar: bool) -> None:
@@ -119,13 +140,7 @@ def definir_inicio_automatico(ligar: bool) -> None:
             if os.path.exists(_ATALHO_WIN):
                 os.remove(_ATALHO_WIN)
             return
-        pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-        ps = ("$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:A); $l.TargetPath=$env:P; "
-              "$l.Arguments='\"'+$env:S+'\"'; $l.WorkingDirectory=$env:D; $l.IconLocation=$env:I; "
-              "$l.Description='RenanTalk - ditado por voz (Ctrl+Win)'; $l.Save()")
-        env = dict(os.environ, A=_ATALHO_WIN, P=pythonw, S=script, D=APP_DIR, I=ICONE)
-        subprocess.run(["powershell", "-NoProfile", "-Command", ps], env=env, capture_output=True,
-                       creationflags=0x08000000)
+        _criar_atalho_win(_ATALHO_WIN)
         return
     if not ligar:
         if os.path.exists(_AUTOSTART_LINUX):

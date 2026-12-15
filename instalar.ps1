@@ -51,6 +51,9 @@ $lnk.IconLocation = Join-Path $env:APPDATA 'RenanTalk\renantalk.ico'
 $lnk.Description = 'RenanTalk - ditado por voz (Ctrl+Win)'
 $lnk.Save()
 
+# Menu Iniciar: a busca do Iniciar não indexa a pasta Startup
+Copy-Item (Join-Path $startup 'RenanTalk.lnk') (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\RenanTalk.lnk') -Force
+
 if ($popup) { try { $popup.StandardInput.Close() } catch {} }  # o popup espera o ditado avisar que abriu
 Start-Process $pythonw -ArgumentList ('"' + (Join-Path $app 'ditado.pyw') + '" --atualizado') -WorkingDirectory $app
 Write-Host "RenanTalk $($rel.tag_name) instalado em $app. Segure Ctrl+Win para ditar."

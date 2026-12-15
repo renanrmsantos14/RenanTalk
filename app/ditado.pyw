@@ -30,7 +30,7 @@ import corrigir
 import escrita
 import historico
 import substituicoes
-from comum import WINDOWS, cabecalhos_groq, conferir_modelos, esperar, fechar_janela, ler_chave, log, prompt_vocabulario
+from comum import WINDOWS, cabecalhos_groq, conferir_modelos, esperar, fechar_janela, garantir_atalho_menu, ler_chave, log, prompt_vocabulario
 
 if WINDOWS:
     import plataforma_windows as plat
@@ -452,4 +452,5 @@ if __name__ == "__main__":
     threading.Thread(target=ajustes.escrever_dispositivos, daemon=True).start()
     threading.Thread(target=historico.ciclo_retencao, daemon=True).start()  # apaga > 30 dias ao iniciar e 1x por dia
     threading.Thread(target=conferir_modelos, args=(MODELO, escrita.MODELO), daemon=True).start()
+    threading.Thread(target=garantir_atalho_menu, daemon=True).start()  # Windows: app achável na busca do Iniciar
     plat.rodar(comecar, parar, marcar_outra_tecla, lambda: gravando, lambda: colar_ultimo(0.1), esquecer)
