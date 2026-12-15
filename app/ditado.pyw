@@ -30,7 +30,7 @@ import corrigir
 import escrita
 import historico
 import substituicoes
-from comum import WINDOWS, cabecalhos_groq, conferir_modelos, esperar, fechar_janela, garantir_atalho_menu, ler_chave, log, prompt_vocabulario
+from comum import ARQ_PID, WINDOWS, cabecalhos_groq, conferir_modelos, esperar, fechar_janela, garantir_atalho_menu, ler_chave, log, prompt_vocabulario
 
 if WINDOWS:
     import plataforma_windows as plat
@@ -433,6 +433,8 @@ def ciclo_atualizacao() -> None:
 if __name__ == "__main__":
     if not plat.instancia_unica():
         raise SystemExit  # já está rodando
+    with contextlib.suppress(OSError), open(ARQ_PID, "w", encoding="utf-8") as f:
+        f.write(str(os.getpid()))
     atualizador.limpar_antigos()
     versao = atualizador.versao_texto()
     log(f"iniciado v{versao} ({sys.platform})")
