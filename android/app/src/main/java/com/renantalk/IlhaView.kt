@@ -20,7 +20,7 @@ import kotlin.math.sqrt
  * A bolha sobre o teclado, no estilo "ilha dinâmica": parada é só um microfone num círculo de
  * vidro azulado translúcido (liquid glass: reflexo na borda e brilho no topo, sem desfoque);
  * gravando, cresce com mola e vira cancelar ✕ + ondas da voz + tempo + enviar ↑;
- * escrevendo, encolhe num círculo com um anel girando; no fim mostra ✓ e volta a ser a pílula.
+ * escrevendo, encolhe num círculo com um anel girando; no fim mostra ✓ e volta a ser a bolha.
  * As bordas da cápsula seguem uma mola (posição e velocidade), então trocar de estado no meio
  * da animação continua suave.
  */
@@ -55,6 +55,10 @@ class IlhaView(contexto: Context) : View(contexto) {
     private val vidro = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sombra = Paint(Paint.ANTI_ALIAS_FLAG)
     private val brilho = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val vidroEm = RectF()
+    private var vidroShader: Shader? = null
+    private var brilhoShader: Shader? = null
+    private var bordaShader: Shader? = null
     private val borda = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val relogio = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = fonte; textSize = 11.5f * resources.displayMetrics.scaledDensity * ESCALA
@@ -188,21 +192,28 @@ class IlhaView(contexto: Context) : View(contexto) {
     private fun desenharVidro(c: Canvas) {
         c.save(); c.clipOutPath(capsula); c.drawPath(capsula, sombra); c.restore()
         val h = rect.height()
-        vidro.shader = RadialGradient(rect.centerX(), rect.top + h * 1.1f, h * 1.2f,
-            intArrayOf(0x7360A5FA, 0x1F3B82F6, 0x1F3B82F6), floatArrayOf(0f, 0.65f, 1f), Shader.TileMode.CLAMP)
+        val bl = rect.left + h * 0.18f; val bt = rect.top + h * 0.07f
+        // gradientes só são recriados quando a cápsula mudou (evita alocar a cada quadro parado)
+        if (!vidroEm.equals(rect)) {
+            vidroEm.set(rect)
+            vidroShader = RadialGradient(rect.centerX(), rect.top + h * 1.1f, h * 1.2f,
+                intArrayOf(0x7360A5FA, 0x1F3B82F6, 0x1F3B82F6), floatArrayOf(0f, 0.65f, 1f), Shader.TileMode.CLAMP)
+            brilhoShader = LinearGradient(0f, bt, 0f, bt + h * 0.38f, 0x8CFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
+            bordaShader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
+                intArrayOf(0xD9FFFFFF.toInt(), 0x14FFFFFF, 0x0AFFFFFF, 0x80FFFFFF.toInt()),
+                floatArrayOf(0f, 0.4f, 0.6f, 1f), Shader.TileMode.CLAMP)
+        }
+        vidro.shader = vidroShader
         c.drawPath(capsula, vidro)
         // brilho no topo, como luz batendo numa gota
         c.save(); c.clipPath(capsula)
-        val bl = rect.left + h * 0.18f; val bt = rect.top + h * 0.07f
-        brilho.shader = LinearGradient(0f, bt, 0f, bt + h * 0.38f, 0x8CFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
+        brilho.shader = brilhoShader
         c.drawOval(bl, bt, rect.right - h * 0.18f, bt + h * 0.38f, brilho)
         c.restore()
         // borda: clara no alto à esquerda, some no meio e volta embaixo à direita
         borda.strokeWidth = 1 * dp
         borda.color = 0xFFFFFFFF.toInt()
-        borda.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
-            intArrayOf(0xD9FFFFFF.toInt(), 0x14FFFFFF, 0x0AFFFFFF, 0x80FFFFFF.toInt()),
-            floatArrayOf(0f, 0.4f, 0.6f, 1f), Shader.TileMode.CLAMP)
+        borda.shader = bordaShader
         c.drawPath(capsula, borda)
     }
 
