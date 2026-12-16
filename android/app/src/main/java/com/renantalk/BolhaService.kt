@@ -77,7 +77,10 @@ class BolhaService : AccessibilityService() {
     private var gravouEm = 0L
     private var gravouRealEm = 0L // elapsedRealtime do início da gravação (medição dos tempos)
     private var alvo: AccessibilityNodeInfo? = null
-    private val gravador = Gravador { n -> contorno.audio(n); aba.audio(n) }
+    private val gravador = Gravador(
+        aoNivel = { n -> contorno.audio(n); aba.audio(n) },
+        aoFalhar = { e -> microfoneFalhou(e) },
+    )
     private val suave = PathInterpolator(0.23f, 1f, 0.32f, 1f)
     private val prefs by lazy { getSharedPreferences("bolha", MODE_PRIVATE) }
 
@@ -109,7 +112,7 @@ class BolhaService : AccessibilityService() {
     override fun onDestroy() {
         principal.removeCallbacksAndMessages(null)
         fundo.shutdown()
-        if (gravador.ativo) gravador.parar()
+        gravador.fechar()
         esconderAba()
         esconderLegenda()
         esconderContorno()
@@ -346,11 +349,7 @@ class BolhaService : AccessibilityService() {
 
     private fun comecar() {
         alvo = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        runCatching { gravador.comecar() }.onFailure {
-            avisar(if (it is IllegalStateException) it.message ?: "Microfone indisponível."
-                else "Sem acesso ao microfone. Abra o RenanTalk e permita o microfone.", erro = true)
-            return
-        }
+        gravador.comecar()
         fase = Fase.GRAVANDO
         modoToque = false
         comecouNesteToque = true
@@ -364,6 +363,14 @@ class BolhaService : AccessibilityService() {
         mostrarContorno()
         contorno.definir(ContornoView.Estado.REC)
         vibrar(forte = true)
+    }
+
+    private fun microfoneFalhou(e: Throwable) {
+        if (fase != Fase.GRAVANDO) return
+        gravador.parar()
+        voltar()
+        avisar(if (e is IllegalStateException) e.message ?: "Microfone indisponível."
+            else "Sem acesso ao microfone. Abra o RenanTalk e permita o microfone.", erro = true)
     }
 
     private fun cancelar() {

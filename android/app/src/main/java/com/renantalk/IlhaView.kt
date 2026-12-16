@@ -243,7 +243,8 @@ class IlhaView(contexto: Context) : View(contexto) {
             amostrouEm = if (agora - amostrouEm > AMOSTRA_MS * 2) agora else amostrouEm + AMOSTRA_MS
         }
         val alvoEscuro = if (modo == Modo.DITAR) 0f else 1f
-        escuro += (alvoEscuro - escuro) * (1 - exp(-14f * dt))
+        val taxa = if (alvoEscuro > escuro) 30f else 14f // escurece rápido ao abrir, clareia devagar
+        escuro += (alvoEscuro - escuro) * (1 - exp(-taxa * dt))
         if (abs(alvoEscuro - escuro) < 0.01f || !ValueAnimator.areAnimatorsEnabled()) escuro = alvoEscuro
         val t = (agora - trocouEm) / 1000f
         // o antigo some rápido; o novo entra logo depois da cápsula começar a mudar
@@ -256,21 +257,24 @@ class IlhaView(contexto: Context) : View(contexto) {
         rect.set(esq, topo, maxOf(dir, esq + altura), base)
         capsula.reset()
         capsula.addRoundRect(rect, raio, raio, Path.Direction.CW)
+        // cápsula larga é sempre escura: o vidro só aparece quando ela já é quase um círculo,
+        // senão o que está atrás (barra do teclado) vaza pelo vidro largo ao abrir e ao fechar
+        val opaco = maxOf(escuro, ((rect.width() - altura) / (altura * 0.6f)).coerceIn(0f, 1f))
 
-        desenharSombra(canvas, sombraEscura, (escuro * 255).toInt())
-        desenharSombra(canvas, sombraVidro, ((1 - escuro) * 255).toInt())
-        if (escuro > 0f) {
-            fundo.alpha = (0xF8 * escuro).toInt()
+        desenharSombra(canvas, sombraEscura, (opaco * 255).toInt())
+        desenharSombra(canvas, sombraVidro, ((1 - opaco) * 255).toInt())
+        if (opaco > 0f) {
+            fundo.alpha = (0xF8 * opaco).toInt()
             canvas.drawPath(capsula, fundo)
         }
-        if (escuro < 1f) desenharVidro(canvas, 1 - escuro)
-        if (escuro > 0f) {
+        if (opaco < 1f) desenharVidro(canvas, 1 - opaco)
+        if (opaco > 0f) {
             // contorno da cápsula: acende azul com a voz enquanto grava
             borda.shader = null
             borda.strokeWidth = 1 * dp
             val gravando = modo == Modo.GRAVANDO
             val a = if (gravando) (0.25f + nivel * 0.6f).coerceAtMost(0.9f) else 0x24 / 255f
-            borda.color = ((a * escuro * 255).toInt() shl 24) or (if (gravando) 0x3B82F6 else 0xFFFFFF)
+            borda.color = ((a * opaco * 255).toInt() shl 24) or (if (gravando) 0x3B82F6 else 0xFFFFFF)
             canvas.drawPath(capsula, borda)
         }
 
