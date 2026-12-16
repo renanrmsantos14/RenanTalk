@@ -35,6 +35,7 @@ from comum import (ARQ_PID, LIMITE_VOCAB, WINDOWS, cabecalhos_groq, conferir_mod
                    garantir_atalho_menu, ler_chave, log, prompt_vocabulario)
 
 if WINDOWS:
+    import microfone  # leve: cryptography e sounddevice do receptor só entram ao ligar
     import plataforma_windows as plat
 else:
     import plataforma_linux as plat
@@ -87,6 +88,9 @@ def restaurar_volume() -> None:
 def sair() -> None:
     with contextlib.suppress(Exception):  # sair no meio do ditado não deixa os outros apps baixos
         fila_volume.submit(restaurar_volume).result(timeout=3)
+    if WINDOWS:
+        with contextlib.suppress(Exception):  # fecha a porta e deixa o estado "desligado" para a janela
+            microfone.desligar()
     os._exit(0)
 
 
@@ -582,5 +586,7 @@ if __name__ == "__main__":
                      daemon=True).start()
     threading.Thread(target=garantir_atalho_menu, daemon=True).start()  # Windows: app achável na busca do Iniciar
     threading.Thread(target=som.garantir_vad, daemon=True).start()  # 644 KB na 1ª vez; até lá, detecta voz pelo pico
+    if WINDOWS:  # microfone do celular: segue o ajuste "microfone_pc" gravado pela janela
+        threading.Thread(target=microfone.acompanhar, args=(ajustes.ler,), daemon=True).start()
     plat.rodar(comecar, parar, marcar_outra_tecla, lambda: gravando, lambda: colar_ultimo(0.1), esquecer,
                lambda: travado)

@@ -1,0 +1,421 @@
+"""Microfone do celular (só Windows): recebe a voz do RenanTalk Android por UDP e toca no VB-CABLE.
+
+Protocolo em docs/features/microfone-pc/protocolo.md: pacote "RTM1" | sessão u32 | seq u32 | AES-256-GCM(PCM s16le
+mono 48 kHz, 480 amostras) + tag; confirmação "RTMA" no máximo 1 por segundo. O áudio vai para "CABLE Input"; o
+Windows o enxerga como o microfone "CABLE Output".
+
+Desligado = nenhum socket aberto e nada pesado importado: cryptography e sounddevice só entram em `ligar()`.
+
+API para a janela de configurações (processo separado, sem importar este módulo):
+- Ligar/desligar: gravar `"microfone_pc": true|false` em `ajustes.json` (PASTA). O ditado (bandeja) confere a cada
+  segundo e abre/fecha o receptor. Padrão: false.
+- Estado: ler `microfone_estado.json` (PASTA), gravado a cada mudança:
+  `{"estado": "desligado"|"sem_vbcable"|"aguardando"|"recebendo"|"erro", "detalhe": str, "uri": str, "porta": int,
+    "pid": int, "atualizado": float (time.time())}`. `uri` só vem preenchida ligado (aguardando/recebendo): é o texto
+  do QR. Se `pid` não for o de `ditado.pid`, o ditado não está rodando e o estado vale como desligado.
+- Parear de novo (troca a chave): `python microfone.py nova-chave`. O ditado percebe a chave nova e reabre o receptor.
+- Linha de comando (saída JSON, para a janela em Rust): `python microfone.py estado|uri|nova-chave`.
+"""
+import base64
+import collections
+import contextlib
+import json
+import os
+import secrets
+import socket
+import struct
+import sys
+import threading
+import time
+
+from comum import PASTA, log
+
+ARQ_CHAVE_MIC = os.path.join(PASTA, "microfone_chave.txt")
+ARQ_SESSAO = os.path.join(PASTA, "microfone_sessao.txt")  # última sessão aceita: barra repetição após reiniciar
+ARQ_ESTADO = os.path.join(PASTA, "microfone_estado.json")
+AJUSTE = "microfone_pc"
+PORTA = 47800
+TAXA = 48000
+AMOSTRAS = 480  # 10 ms por pacote
+BYTES_PCM = AMOSTRAS * 2
+FILA_MAX = 6  # blocos de 10 ms: ~60 ms; cheia, o mais velho sai
+CABECALHO = struct.Struct(">4sII")
+MAGICO, MAGICO_ACK = b"RTM1", b"RTMA"
+TAG = 16
+ACK_INTERVALO = 1.0
+RECEBENDO_S = 1.5  # sem pacote aceito por mais que isso: volta a "aguardando"
+DISPOSITIVO = "CABLE Input"
+LINK_VBCABLE = "https://vb-audio.com/Cable/"
+ESTADOS = ("desligado", "sem_vbcable", "aguardando", "recebendo", "erro")
+
+
+# ---------- chave, sessão e pareamento ----------
+def _b64(dados: bytes) -> str:
+    return base64.urlsafe_b64encode(dados).decode().rstrip("=")
+
+
+def _de_b64(texto: str) -> bytes:
+    return base64.urlsafe_b64decode(texto + "=" * (-len(texto) % 4))
+
+
+def _gravar(caminho: str, texto: str) -> None:
+    """Grava por arquivo temporário + replace: quem lê nunca vê o arquivo pela metade."""
+    tmp = caminho + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(texto)
+    os.replace(tmp, caminho)
+
+
+def nova_chave() -> bytes:
+    chave = secrets.token_bytes(32)
+    _gravar(ARQ_CHAVE_MIC, _b64(chave))
+    return chave
+
+
+def ler_chave() -> bytes:
+    """Chave AES-256 do pareamento; cria na primeira vez (ou se o arquivo estiver estragado)."""
+    try:
+        with open(ARQ_CHAVE_MIC, encoding="utf-8") as f:
+            chave = _de_b64(f.read().strip())
+        if len(chave) == 32:
+            return chave
+    except (OSError, ValueError):
+        pass
+    return nova_chave()
+
+
+def ler_sessao() -> int:
+    try:
+        with open(ARQ_SESSAO, encoding="utf-8") as f:
+            return max(0, int(f.read().strip()))
+    except (OSError, ValueError):
+        return 0
+
+
+def ips_locais() -> list[str]:
+    """IPv4 desta máquina na rede local: o da rota padrão primeiro; sem loopback nem 169.254 (sem DHCP)."""
+    ips = []
+    with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("192.0.2.1", 9))  # UDP não envia nada: só descobre a interface de saída
+        ips.append(s.getsockname()[0])
+    with contextlib.suppress(OSError):
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET, socket.SOCK_DGRAM):
+            ips.append(info[4][0])
+    vistos = []
+    for ip in ips:
+        if ip not in vistos and not ip.startswith(("127.", "169.254.", "0.")):
+            vistos.append(ip)
+    return vistos
+
+
+def uri_pareamento(porta: int = PORTA, chave: bytes | None = None, ips: list[str] | None = None) -> str:
+    """Texto do QR: renantalk://mic?h=<ipv4>[,<ipv4>...]&p=<porta>&k=<chave base64url sem =>."""
+    chave = ler_chave() if chave is None else chave
+    ips = ips_locais() if ips is None else ips
+    return f"renantalk://mic?h={','.join(ips)}&p={porta}&k={_b64(chave)}"
+
+
+# ---------- conferência dos pacotes ----------
+class Conferidor:
+    """Confere e decifra pacotes; guarda sessão e seq aceitos. Sessão nova só vale depois da tag conferir."""
+
+    def __init__(self, chave: bytes, sessao_minima: int = 0, ao_nova_sessao=None) -> None:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        self.aes = AESGCM(chave)
+        self.sessao = sessao_minima  # última sessão aceita (persistida)
+        self.seq = -1  # último seq aceito nesta sessão; -1 = nenhum desde que abriu
+        self.ao_nova_sessao = ao_nova_sessao
+
+    def abrir(self, pacote: bytes) -> bytes | None:
+        """PCM do pacote, ou None se descartado (formato, sessão antiga, repetido ou tag inválida)."""
+        if len(pacote) < CABECALHO.size + TAG + 2:
+            return None
+        magico, sessao, seq = CABECALHO.unpack_from(pacote)
+        if magico != MAGICO or sessao < self.sessao or (sessao == self.sessao and seq <= self.seq):
+            return None
+        cab = pacote[:CABECALHO.size]
+        try:
+            pcm = self.aes.decrypt(struct.pack(">III", sessao, 0, seq), pacote[CABECALHO.size:], cab)
+        except Exception:  # noqa: BLE001 - InvalidTag: chave errada ou pacote adulterado
+            return None
+        if len(pcm) % 2:
+            return None
+        if sessao != self.sessao:
+            self.sessao = sessao
+            if self.ao_nova_sessao:
+                self.ao_nova_sessao(sessao)
+        self.seq = seq
+        return pcm
+
+    def confirmacao(self) -> bytes:
+        """"RTMA" | sessão | seq | tag (GCM de texto vazio; nonce sessão | 1 | seq)."""
+        cab = CABECALHO.pack(MAGICO_ACK, self.sessao, self.seq)
+        return cab + self.aes.encrypt(struct.pack(">III", self.sessao, 1, self.seq), b"", cab)
+
+
+def cifrar(chave: bytes, sessao: int, seq: int, pcm: bytes) -> bytes:
+    """O que o celular faz: monta um pacote de áudio (usado nos testes e no envio local de prova)."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    cab = CABECALHO.pack(MAGICO, sessao, seq)
+    return cab + AESGCM(chave).encrypt(struct.pack(">III", sessao, 0, seq), pcm, cab)
+
+
+# ---------- saída de áudio ----------
+class Fila:
+    """Blocos PCM a tocar; no máximo FILA_MAX (~60 ms). Cheia, descarta o mais velho: latência não cresce."""
+
+    def __init__(self, maximo: int = FILA_MAX) -> None:
+        self.blocos = collections.deque(maxlen=maximo)
+        self.resto = b""
+
+    def por(self, pcm: bytes) -> None:
+        self.blocos.append(pcm)
+
+    def tirar(self, n_bytes: int) -> bytes:
+        """Exatamente n_bytes para o dispositivo; completa com silêncio se faltar áudio."""
+        saida = self.resto
+        while len(saida) < n_bytes and self.blocos:
+            saida += self.blocos.popleft()
+        self.resto = saida[n_bytes:]
+        return saida[:n_bytes].ljust(n_bytes, b"\0")
+
+
+def achar_vbcable(dispositivos=None, hostapis=None) -> int | None:
+    """Índice da saída "CABLE Input": de preferência pela WASAPI (latência baixa), senão a primeira que houver."""
+    if dispositivos is None:
+        import sounddevice as sd
+
+        dispositivos, hostapis = list(sd.query_devices()), list(sd.query_hostapis())
+    achados = [i for i, d in enumerate(dispositivos)
+               if DISPOSITIVO.lower() in d["name"].lower() and d["max_output_channels"] > 0]
+    for i in achados:
+        if hostapis and "wasapi" in hostapis[dispositivos[i]["hostapi"]]["name"].lower():
+            return i
+    return achados[0] if achados else None
+
+
+class SaidaVBCable:
+    """Toca a Fila no CABLE Input pelo sounddevice. abrir() levanta erro se não der."""
+
+    def __init__(self, fila: Fila, indice: int) -> None:
+        self.fila, self.indice, self.fluxo = fila, indice, None
+
+    def _tocar(self, saida, frames, _tempo, _status) -> None:
+        saida[:] = self.fila.tirar(frames * 2)
+
+    def abrir(self) -> None:
+        import sounddevice as sd
+
+        args = dict(samplerate=TAXA, channels=1, dtype="int16", blocksize=AMOSTRAS, callback=self._tocar,
+                    device=self.indice, latency="low")
+        try:  # WASAPI: o auto_convert deixa o Windows converter se o cabo estiver em outra taxa
+            self.fluxo = sd.RawOutputStream(**args, extra_settings=sd.WasapiSettings(auto_convert=True))
+        except Exception:  # noqa: BLE001 - não é WASAPI ou recusou: abre sem
+            self.fluxo = sd.RawOutputStream(**args)
+        self.fluxo.start()
+
+    def fechar(self) -> None:
+        if self.fluxo is not None:
+            with contextlib.suppress(Exception):
+                self.fluxo.close()
+            self.fluxo = None
+
+
+# ---------- receptor ----------
+class Receptor:
+    """Socket UDP + Conferidor + Fila numa thread. `saida` e `indice` injetáveis nos testes."""
+
+    def __init__(self, chave: bytes, porta: int = PORTA, host: str = "0.0.0.0", saida=None, fila: Fila | None = None,
+                 ao_estado=None) -> None:
+        self.chave, self.porta, self.host = chave, porta, host
+        self.fila = fila or Fila()
+        self.saida = saida
+        self.ao_estado = ao_estado or (lambda estado, detalhe="": None)
+        self.sock = None
+        self.parar_evt = threading.Event()
+        self.thread = None
+        self.ultimo_pacote = 0.0
+        self.ultima_conf = 0.0
+        self.aceitos = 0
+        self.estado = "desligado"
+
+    def _mudar(self, estado: str, detalhe: str = "") -> None:
+        if estado != self.estado:
+            self.estado = estado
+            self.ao_estado(estado, detalhe)
+
+    def iniciar(self) -> None:
+        self.conferidor = Conferidor(self.chave, ler_sessao(), _gravar_sessao)
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            self.sock.bind((self.host, self.porta))
+            self.sock.settimeout(0.5)
+            if self.saida is not None:
+                self.saida.abrir()
+        except Exception:
+            self.sock.close()
+            self.sock = None
+            raise
+        self.porta = self.sock.getsockname()[1]  # porta 0 nos testes: a que o sistema deu
+        self.parar_evt.clear()
+        self.thread = threading.Thread(target=self._laco, name="microfone", daemon=True)
+        self.thread.start()
+        self._mudar("aguardando")
+
+    def _laco(self) -> None:
+        while not self.parar_evt.is_set():
+            try:
+                pacote, origem = self.sock.recvfrom(2048)
+            except socket.timeout:
+                pacote = None
+            except OSError:
+                if self.parar_evt.is_set():
+                    return  # socket fechado pelo parar()
+                time.sleep(0.05)  # ex.: WSAECONNRESET de ICMP no Windows
+                continue
+            agora = time.monotonic()
+            if pacote is not None:
+                self.receber(pacote, origem, agora)
+            if self.estado == "recebendo" and agora - self.ultimo_pacote > RECEBENDO_S:
+                self._mudar("aguardando")
+
+    def receber(self, pacote: bytes, origem, agora: float | None = None) -> bool:
+        """Confere, põe na fila e confirma (no máximo 1/s). True se aceito."""
+        agora = time.monotonic() if agora is None else agora
+        pcm = self.conferidor.abrir(pacote)
+        if pcm is None:
+            return False
+        self.fila.por(pcm)
+        self.aceitos += 1
+        self.ultimo_pacote = agora
+        self._mudar("recebendo")
+        if agora - self.ultima_conf >= ACK_INTERVALO or self.aceitos == 1:
+            self.ultima_conf = agora
+            with contextlib.suppress(OSError):
+                self.sock.sendto(self.conferidor.confirmacao(), origem)
+        return True
+
+    def parar(self) -> None:
+        self.parar_evt.set()
+        if self.sock is not None:
+            with contextlib.suppress(OSError):
+                self.sock.close()
+        if self.thread is not None:
+            self.thread.join(timeout=2)
+        if self.saida is not None:
+            self.saida.fechar()
+        self.sock = self.thread = None
+        self._mudar("desligado")
+
+
+def _gravar_sessao(sessao: int) -> None:
+    with contextlib.suppress(OSError):
+        _gravar(ARQ_SESSAO, str(sessao))
+
+
+# ---------- controle pelo ditado (bandeja) ----------
+_trava = threading.Lock()
+_receptor: Receptor | None = None
+_chave_mtime = None
+_estado = {"estado": "desligado", "detalhe": "", "uri": "", "porta": PORTA}
+
+
+def _publicar(estado: str, detalhe: str = "", uri: str = "") -> None:
+    _estado.update(estado=estado, detalhe=detalhe, uri=uri if estado in ("aguardando", "recebendo") else "")
+    with contextlib.suppress(OSError):
+        _gravar(ARQ_ESTADO, json.dumps(dict(_estado, pid=os.getpid(), atualizado=time.time()), ensure_ascii=False))
+
+
+def estado() -> dict:
+    """Estado deste processo (o que também vai para microfone_estado.json)."""
+    return dict(_estado)
+
+
+def _mtime(caminho: str):
+    with contextlib.suppress(OSError):
+        return os.stat(caminho).st_mtime_ns
+    return None
+
+
+def ligar(porta: int = PORTA) -> str:
+    """Abre o receptor; devolve o estado. Sem VB-CABLE, não abre porta. Já ligado: não faz nada."""
+    global _receptor, _chave_mtime
+    with _trava:
+        if _receptor is not None:
+            return _estado["estado"]
+        try:
+            indice = achar_vbcable()
+            if indice is None:
+                _publicar("sem_vbcable", LINK_VBCABLE)
+                return "sem_vbcable"
+            chave = ler_chave()
+            _chave_mtime = _mtime(ARQ_CHAVE_MIC)
+            uri = uri_pareamento(porta, chave)
+            fila = Fila()
+            r = Receptor(chave, porta, fila=fila, saida=SaidaVBCable(fila, indice),
+                         ao_estado=lambda e, d="": _publicar(e, d, uri))
+            r.iniciar()
+            _receptor = r
+            log(f"microfone do celular ligado na porta {porta}")
+            return r.estado
+        except Exception as e:  # noqa: BLE001 - porta ocupada, cryptography ausente, dispositivo recusou
+            log(f"microfone do celular não ligou: {e!r}")
+            _publicar("erro", str(e))
+            return "erro"
+
+
+def desligar() -> None:
+    global _receptor
+    with _trava:
+        r, _receptor = _receptor, None
+        if r is not None:
+            r.parar()
+            log("microfone do celular desligado")
+        _publicar("desligado")
+
+
+def acompanhar(ler_ajustes, intervalo: float = 1.0) -> None:
+    """Laço do ditado: liga/desliga conforme ajustes[AJUSTE]; chave trocada pela janela reabre o receptor.
+
+    Sem VB-CABLE ou com erro, tenta de novo a cada 30 s enquanto o ajuste estiver ligado."""
+    _publicar("desligado")  # apaga o estado deixado por uma execução anterior
+    ultima_tentativa = 0.0
+    while True:
+        with contextlib.suppress(Exception):
+            quer = bool(ler_ajustes().get(AJUSTE))
+            ligado = _receptor is not None
+            if quer and ligado and _mtime(ARQ_CHAVE_MIC) != _chave_mtime:
+                desligar()
+                ligado = False
+            if quer and not ligado:
+                if _estado["estado"] not in ("sem_vbcable", "erro") or time.monotonic() - ultima_tentativa > 30:
+                    ultima_tentativa = time.monotonic()
+                    ligar()
+            elif not quer and (ligado or _estado["estado"] != "desligado"):
+                desligar()
+        time.sleep(intervalo)
+
+
+def _cli(args: list[str]) -> int:
+    cmd = args[0] if args else "estado"
+    if cmd == "estado":
+        try:
+            with open(ARQ_ESTADO, encoding="utf-8") as f:
+                print(f.read())
+        except OSError:
+            print(json.dumps(dict(_estado, pid=0, atualizado=0)))
+    elif cmd == "uri":
+        print(json.dumps({"uri": uri_pareamento()}))
+    elif cmd == "nova-chave":
+        nova_chave()
+        print(json.dumps({"uri": uri_pareamento()}))
+    else:
+        print(json.dumps({"erro": f"comando desconhecido: {cmd}"}))
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_cli(sys.argv[1:]))
