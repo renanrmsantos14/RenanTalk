@@ -224,7 +224,9 @@ class EnvioLocal(unittest.TestCase):
         self.r.iniciar()
         for pacote in pacotes:
             self.assertFalse(self.r.receber(pacote, origem))
-        self.assertTrue(self.r.receber(m.cifrar(CHAVE, sessao, 5, PCM), origem))
+        # dentro da margem ainda recusa; passada a margem, o celular volta a ser aceito (~2 s)
+        self.assertFalse(self.r.receber(m.cifrar(CHAVE, sessao, 5, PCM), origem))
+        self.assertTrue(self.r.receber(m.cifrar(CHAVE, sessao, 5 + m.MARGEM_SEQ, PCM), origem))
 
     def test_seq_gravado_periodicamente(self):
         self.cel.bind(("127.0.0.1", 0))
