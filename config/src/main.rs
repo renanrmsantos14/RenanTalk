@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::OnceLock;
@@ -793,6 +793,82 @@ fn fechar(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// Porta que garante uma janela só. Não usar 47819: é a do RenanDrop, e com ele aberto a janela saía calada.
+const PORTA_JANELA: &str = "127.0.0.1:47843";
+
+/// Pega a porta da janela única. Ocupada: pede à janela aberta para aparecer. Se ela responder "ok", esta sai;
+/// se responder "sai" (é de versão antiga, o exe foi trocado pela atualização), espera a porta soltar e abre a nova.
+fn pegar_trava() -> Option<TcpListener> {
+    if let Ok(l) = TcpListener::bind(PORTA_JANELA) {
+        return Some(l);
+    }
+    // quem clicou é este processo: deixa a janela aberta (outro processo) tomar o foco
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(windows_sys::Win32::UI::WindowsAndMessaging::ASFW_ANY);
+    }
+    if pedir_para_outra(PORTA_JANELA).as_deref() == Some("ok") {
+        return None;
+    }
+    // a antiga está fechando (ou não respondeu): tenta a porta por até 5 s
+    for _ in 0..50 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if let Ok(l) = TcpListener::bind(PORTA_JANELA) {
+            return Some(l);
+        }
+    }
+    None
+}
+
+fn pedir_para_outra(endereco: &str) -> Option<String> {
+    let mut s = TcpStream::connect_timeout(&endereco.parse().ok()?, std::time::Duration::from_millis(500)).ok()?;
+    s.set_read_timeout(Some(std::time::Duration::from_secs(3))).ok()?;
+    s.write_all(b"mostrar\n").ok()?;
+    let mut r = String::new();
+    BufReader::new(s).read_line(&mut r).ok()?;
+    Some(r.trim().to_string())
+}
+
+/// Data do exe no disco quando esta instância abriu; se mudar, a atualização trocou o arquivo.
+fn data_do_exe() -> Option<std::time::SystemTime> {
+    static CAMINHO: OnceLock<Option<PathBuf>> = OnceLock::new();
+    let p = CAMINHO.get_or_init(|| std::env::current_exe().ok()).as_ref()?;
+    fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
+/// Exe trocado depois que esta instância abriu (atualização): ela é de versão antiga.
+fn versao_antiga(ao_abrir: Option<std::time::SystemTime>, agora: Option<std::time::SystemTime>) -> bool {
+    matches!((ao_abrir, agora), (Some(a), Some(b)) if a != b) || (ao_abrir.is_some() && agora.is_none())
+}
+
+/// Atende quem tentou abrir outra janela: traz esta para frente ou, se for de versão antiga, fecha para dar lugar à nova.
+fn atender_outras_aberturas(trava: TcpListener, app: tauri::AppHandle) {
+    let ao_abrir = data_do_exe();
+    std::thread::spawn(move || {
+        for conexao in trava.incoming() {
+            let Ok(mut s) = conexao else { continue };
+            let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+            let mut pedido = String::new();
+            let _ = BufReader::new(&s).read_line(&mut pedido);
+            if pedido.trim() != "mostrar" {
+                continue;
+            }
+            if versao_antiga(ao_abrir, data_do_exe()) {
+                let _ = s.write_all(b"sai\n");
+                drop(s);
+                app.exit(0);
+                return;
+            }
+            if let Some(j) = app.get_webview_window("main") {
+                let _ = j.unminimize();
+                let _ = j.show();
+                let _ = j.set_focus();
+            }
+            let _ = s.write_all(b"ok\n");
+        }
+    });
+}
+
 /// Aberto sozinho (sem o PID do ditado), sobe o ditado também; o mutex dele evita duplicata.
 fn iniciar_ditado(app: &std::path::Path) {
     let script = app.join("ditado.pyw");
@@ -817,9 +893,9 @@ fn main() {
         atualizando::rodar(&args[2..], contexto);
         return;
     }
-    // Uma janela por vez: a porta fica presa enquanto esta instância vive.
-    // Não usar 47819: é a do RenanDrop, e com ele aberto a janela saía calada.
-    let Ok(_trava) = TcpListener::bind("127.0.0.1:47843") else { return };
+    // Uma janela por vez: a porta fica presa enquanto esta instância vive. Se já houver uma, ela aparece
+    // (ou fecha, se for de versão antiga) em vez de esta sair calada.
+    let Some(trava) = pegar_trava() else { return };
     let app_dir = args.get(4).map(PathBuf::from).unwrap_or_else(|| {
         std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_default()
     });
@@ -843,6 +919,7 @@ fn main() {
                 std::thread::sleep(std::time::Duration::from_millis(1500));
                 let _ = j.show();
             });
+            atender_outras_aberturas(trava, app.handle().clone());
             Ok(())
         })
         .run(contexto)
@@ -852,6 +929,31 @@ fn main() {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn versao_antiga_so_quando_o_exe_muda_ou_some() {
+        let t = std::time::SystemTime::UNIX_EPOCH;
+        let depois = t + std::time::Duration::from_secs(60);
+        assert!(!versao_antiga(Some(t), Some(t)));
+        assert!(versao_antiga(Some(t), Some(depois)));
+        assert!(versao_antiga(Some(t), None));
+        assert!(!versao_antiga(None, None));
+        assert!(!versao_antiga(None, Some(t)));
+    }
+
+    #[test]
+    fn segunda_abertura_recebe_resposta_da_primeira() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let end = l.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut p = String::new();
+            BufReader::new(&s).read_line(&mut p).unwrap();
+            assert_eq!(p.trim(), "mostrar");
+            s.write_all(b"ok\n").unwrap();
+        });
+        assert_eq!(pedir_para_outra(&end).as_deref(), Some("ok"));
+    }
 
     #[test]
     fn atalho_mesma_regra_do_python() {

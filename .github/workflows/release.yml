@@ -106,6 +106,9 @@ jobs:
       - name: Compilar janela de configurações
         if: needs.versao.outputs.recompilar == 'true'
         run: cargo build --release --manifest-path config/Cargo.toml
+      - name: Testes da janela (Linux, só no PR)
+        if: needs.versao.outputs.recompilar == 'true' && runner.os == 'Linux' && github.event_name == 'pull_request'
+        run: cargo test --release --manifest-path config/Cargo.toml
       - uses: actions/upload-artifact@v4
         with:
           name: janela-${{ matrix.nome }}
