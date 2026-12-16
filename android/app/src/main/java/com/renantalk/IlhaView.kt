@@ -30,7 +30,7 @@ import kotlin.math.sqrt
  * As bordas da cápsula seguem uma mola (posição e velocidade), então trocar de estado no meio
  * da animação continua suave. Tudo anda junto com a mola: o vidro se funde no fundo escuro,
  * o conteúdo antigo some enquanto o novo entra crescendo. Sombras são assadas uma vez em
- * bitmap e os gradientes são reposicionados por matriz, então nada é alocado por quadro.
+ * bitmap e os gradientes são reposicionados por matriz, então com a bolha parada nada é recriado.
  */
 class IlhaView(contexto: Context) : View(contexto) {
     enum class Modo { DITAR, GRAVANDO, ESCREVENDO, OK }
@@ -47,6 +47,9 @@ class IlhaView(contexto: Context) : View(contexto) {
     var modo = Modo.DITAR
         private set
     private var anterior = Modo.DITAR
+    /** Quanto o conteúdo anterior estava visível (0..1) e há quanto tempo (s) ele entrou, na troca. */
+    private var visAnterior = 1f
+    private var tAnterior = 0f
     private var trocouEm = 0L
     @Volatile private var alvo = 0f
     private var nivel = 0f
@@ -80,7 +83,7 @@ class IlhaView(contexto: Context) : View(contexto) {
         typeface = fonte; textSize = 11.5f * resources.displayMetrics.scaledDensity * ESCALA
         fontFeatureSettings = "tnum"; color = 0xFF94A3B8.toInt(); textAlign = Paint.Align.RIGHT
     }
-    private val larguraTempo = relogio.measureText("0:00")
+    private var larguraTempo = relogio.measureText("0:00")
     private val traco = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val cheio = Paint(Paint.ANTI_ALIAS_FLAG)
     private val capsula = Path()
@@ -122,30 +125,34 @@ class IlhaView(contexto: Context) : View(contexto) {
      * as pontas e o meio esticado, servindo para qualquer largura da cápsula.
      */
     private fun assarSombra(raio: Float, cor: Int): Bitmap {
-        val lado = janelaA
-        val b = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
+        // nos lados sobra 2 margens: o desfoque passa da margem e não pode terminar num corte reto
+        // quando a cápsula está no meio da janela (escrevendo, ✓)
+        val larg = altura + margem * 4; val alt = janelaA
+        val b = Bitmap.createBitmap(larg, alt, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cor; setShadowLayer(raio, 0f, 3 * dp, cor) }
-        c.drawCircle(lado / 2f, lado / 2f, altura / 2f, p)
+        c.drawCircle(larg / 2f, alt / 2f, altura / 2f, p)
         p.clearShadowLayer(); p.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-        c.drawCircle(lado / 2f, lado / 2f, altura / 2f, p)
+        c.drawCircle(larg / 2f, alt / 2f, altura / 2f, p)
         return b
     }
 
     private fun desenharSombra(c: Canvas, b: Bitmap, alfa: Int) {
         if (alfa <= 0) return
         pintaSombra.alpha = alfa
-        val lado = b.width; val meio = lado / 2; val m = margem.toFloat()
+        val larg = b.width; val alt = b.height; val meio = larg / 2
+        val folga = ((larg - altura) / 2).toFloat() // sobra horizontal do bitmap em volta da cápsula
+        val m = margem.toFloat()
         val cima = rect.top - m; val baixo = rect.bottom + m
-        val fimEsq = rect.left - m + meio
-        val iniDir = rect.right + m - (lado - meio)
-        corte.set(0, 0, meio, lado); destino.set(rect.left - m, cima, fimEsq, baixo)
+        val fimEsq = rect.left - folga + meio
+        val iniDir = rect.right + folga - (larg - meio)
+        corte.set(0, 0, meio, alt); destino.set(rect.left - folga, cima, fimEsq, baixo)
         c.drawBitmap(b, corte, destino, pintaSombra)
         if (iniDir > fimEsq) {
-            corte.set(meio - 1, 0, meio + 1, lado); destino.set(fimEsq, cima, iniDir, baixo)
+            corte.set(meio - 1, 0, meio + 1, alt); destino.set(fimEsq, cima, iniDir, baixo)
             c.drawBitmap(b, corte, destino, pintaSombra)
         }
-        corte.set(meio, 0, lado, lado); destino.set(iniDir, cima, rect.right + m, baixo)
+        corte.set(meio, 0, larg, alt); destino.set(iniDir, cima, rect.right + folga, baixo)
         c.drawBitmap(b, corte, destino, pintaSombra)
     }
 
@@ -153,9 +160,13 @@ class IlhaView(contexto: Context) : View(contexto) {
 
     fun definir(novo: Modo) {
         if (novo == modo) return
+        val agora = SystemClock.uptimeMillis()
+        // o que sai parte de onde estava (opacidade, escala e giro), sem pular para "inteiro"
+        tAnterior = (agora - trocouEm) / 1000f
+        visAnterior = entrada(tAnterior)
         anterior = modo
         modo = novo
-        trocouEm = SystemClock.uptimeMillis()
+        trocouEm = agora
         if (novo == Modo.GRAVANDO) { nivel = 0f; historico.fill(0f) }
         repousou = false
         contentDescription = when (novo) {
@@ -175,6 +186,9 @@ class IlhaView(contexto: Context) : View(contexto) {
     fun repousar() {
         calcularAlvo()
         esq = alvoEsq; dir = alvoDir; vEsq = 0f; vDir = 0f; repousou = true
+        // fundo e conteúdo também já no estado final (a aba pode voltar depois de trocar de modo escondida)
+        escuro = if (modo == Modo.DITAR) 0f else 1f
+        trocouEm = minOf(trocouEm, SystemClock.uptimeMillis() - 1000) // troca de 1 s atrás: já terminou
         invalidate()
     }
 
@@ -234,7 +248,7 @@ class IlhaView(contexto: Context) : View(contexto) {
         val t = (agora - trocouEm) / 1000f
         // o antigo some rápido; o novo entra logo depois da cápsula começar a mudar
         val sai = 1f - suave((t / 0.12f).coerceIn(0f, 1f))
-        val aparece = suave(((t - 0.06f) / 0.2f).coerceIn(0f, 1f))
+        val aparece = entrada(t)
 
         val topo = margem.toFloat()
         val base = topo + altura
@@ -262,7 +276,8 @@ class IlhaView(contexto: Context) : View(contexto) {
 
         canvas.save()
         canvas.clipPath(capsula)
-        if (sai > 0f && anterior != modo) desenharConteudo(canvas, anterior, sai, 1f, FIM_ANIMACAO, topo, base, agora)
+        if (sai > 0f && anterior != modo)
+            desenharConteudo(canvas, anterior, sai * visAnterior, 0.82f + 0.18f * visAnterior, tAnterior + t, topo, base, agora)
         desenharConteudo(canvas, modo, aparece, 0.82f + 0.18f * aparece, t, topo, base, agora)
         canvas.restore()
         if (!repousou || modo != Modo.DITAR || aparece < 1f || escuro > 0f) postInvalidateOnAnimation()
@@ -286,7 +301,7 @@ class IlhaView(contexto: Context) : View(contexto) {
     /** Vidro azulado: corpo translúcido, borda com reflexo e brilho no topo, com opacidade [vis]. */
     private fun desenharVidro(c: Canvas, vis: Float) {
         val h = rect.height()
-        // os gradientes são fixos; só a matriz acompanha a cápsula (nada alocado por quadro)
+        // os gradientes são fixos; só a matriz acompanha a cápsula (parada, nada é recriado)
         if (!vidroEm.equals(rect)) {
             vidroEm.set(rect)
             matriz.setTranslate(rect.centerX(), rect.top); vidroShader.setLocalMatrix(matriz)
@@ -335,7 +350,10 @@ class IlhaView(contexto: Context) : View(contexto) {
         c.drawLine(xe + 4 * dp, cy - 0.5f * dp, xe, cy - 4.5f * dp, traco)
         // tempo (o texto só é refeito quando o segundo muda)
         val seg = ((agora - inicio) / 1000).toInt().coerceAtLeast(0)
-        if (seg != segundos) { segundos = seg; tempo = "%d:%02d".format(seg / 60, seg % 60) }
+        if (seg != segundos) {
+            segundos = seg; tempo = "%d:%02d".format(seg / 60, seg % 60)
+            larguraTempo = relogio.measureText(tempo) // "10:00" é mais largo: as ondas recuam
+        }
         val xt = xe - r - 8 * dp
         relogio.alpha = alfa
         c.drawText(tempo, xt, cy - (relogio.ascent() + relogio.descent()) / 2, relogio)
@@ -383,10 +401,11 @@ class IlhaView(contexto: Context) : View(contexto) {
     /** Desaceleração cúbica: começa rápido e pousa macio. */
     private fun suave(x: Float) = 1 - (1 - x) * (1 - x) * (1 - x)
 
+    /** Opacidade do conteúdo novo [t] s depois da troca: entra logo depois da cápsula começar a mudar. */
+    private fun entrada(t: Float) = suave(((t - 0.06f) / 0.2f).coerceIn(0f, 1f))
+
     private companion object {
         const val AMOSTRA_MS = 60L
-        /** t de um conteúdo que já terminou de entrar (✓ completo), usado no que está saindo. */
-        const val FIM_ANIMACAO = 10f
         const val ESCALA = 1.35f // 30 dp de altura ficou pequeno no POCO; 40,5 dp
         const val DESCRICAO_DITAR = "Ditar com o RenanTalk: segure e fale, ou toque para começar"
     }
