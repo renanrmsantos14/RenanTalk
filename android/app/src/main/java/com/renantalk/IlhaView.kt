@@ -173,22 +173,28 @@ class IlhaView(contexto: Context) : View(contexto) {
 
     /** Coloca a cápsula direto no alvo, sem animar. */
     fun repousar() {
-        val (l, r) = alvoAtual()
-        esq = l; dir = r; vEsq = 0f; vDir = 0f; repousou = true
+        calcularAlvo()
+        esq = alvoEsq; dir = alvoDir; vEsq = 0f; vDir = 0f; repousou = true
         invalidate()
     }
 
     /** Toque na área do ✕ (só existe com a ilha aberta). */
     fun tocouCancelar(x: Float) = modo == Modo.GRAVANDO && x < esq + 36 * dp
 
-    private fun alvoAtual(): Pair<Float, Float> = when (modo) {
-        Modo.DITAR -> (ancora + margem) to (ancora + pilulaL - margem)
-        Modo.GRAVANDO -> margem.toFloat() to (width - margem).toFloat()
-        Modo.ESCREVENDO, Modo.OK -> (width / 2f - altura / 2f) to (width / 2f + altura / 2f)
+    // alvo das bordas da cápsula; em campos para não alocar um Pair a cada quadro
+    private var alvoEsq = 0f; private var alvoDir = 0f
+
+    private fun calcularAlvo() {
+        when (modo) {
+            Modo.DITAR -> { alvoEsq = ancora + margem; alvoDir = ancora + pilulaL - margem }
+            Modo.GRAVANDO -> { alvoEsq = margem.toFloat(); alvoDir = (width - margem).toFloat() }
+            Modo.ESCREVENDO, Modo.OK -> { alvoEsq = width / 2f - altura / 2f; alvoDir = width / 2f + altura / 2f }
+        }
     }
 
     private fun mola(dt: Float) {
-        val (l, r) = alvoAtual()
+        calcularAlvo()
+        val l = alvoEsq; val r = alvoDir // cópias locais para o laço
         if (!ValueAnimator.areAnimatorsEnabled()) { esq = l; dir = r; vEsq = 0f; vDir = 0f }
         // rigidez 520, amortecimento 0,72 do crítico: um leve "quique" no fim.
         // Passos de até 4 ms: o movimento sai igual a 60, 90 ou 120 Hz e não treme em quadro lento.
@@ -248,16 +254,15 @@ class IlhaView(contexto: Context) : View(contexto) {
             // contorno da cápsula: acende azul com a voz enquanto grava
             borda.shader = null
             borda.strokeWidth = 1 * dp
-            borda.color = if (modo == Modo.GRAVANDO) {
-                val a = (0.25f + nivel * 0.6f).coerceAtMost(0.9f)
-                ((a * escuro * 255).toInt() shl 24) or 0x3B82F6
-            } else ((0x24 * escuro).toInt() shl 24) or 0xFFFFFF
+            val gravando = modo == Modo.GRAVANDO
+            val a = if (gravando) (0.25f + nivel * 0.6f).coerceAtMost(0.9f) else 0x24 / 255f
+            borda.color = ((a * escuro * 255).toInt() shl 24) or (if (gravando) 0x3B82F6 else 0xFFFFFF)
             canvas.drawPath(capsula, borda)
         }
 
         canvas.save()
         canvas.clipPath(capsula)
-        if (sai > 0f && anterior != modo) desenharConteudo(canvas, anterior, sai, 1f, 10f, topo, base, agora)
+        if (sai > 0f && anterior != modo) desenharConteudo(canvas, anterior, sai, 1f, FIM_ANIMACAO, topo, base, agora)
         desenharConteudo(canvas, modo, aparece, 0.82f + 0.18f * aparece, t, topo, base, agora)
         canvas.restore()
         if (!repousou || modo != Modo.DITAR || aparece < 1f || escuro > 0f) postInvalidateOnAnimation()
@@ -272,7 +277,7 @@ class IlhaView(contexto: Context) : View(contexto) {
         c.scale(escala, escala, rect.centerX(), rect.centerY())
         when (m) {
             Modo.DITAR -> desenharDitar(c, alfa)
-            Modo.ESCREVENDO -> desenharAnel(c, alfa, t, vis)
+            Modo.ESCREVENDO -> desenharAnel(c, vis, t)
             else -> desenharOk(c, alfa, t)
         }
         c.restore()
@@ -352,7 +357,8 @@ class IlhaView(contexto: Context) : View(contexto) {
         }
     }
 
-    private fun desenharAnel(c: Canvas, alfa: Int, t: Float, vis: Float) {
+    private fun desenharAnel(c: Canvas, vis: Float, t: Float) {
+        val alfa = (vis * 255).toInt()
         val cx = rect.centerX(); val cy = rect.centerY(); val r = 7 * dp
         traco.strokeWidth = 2.2f * dp
         traco.color = 0x22FFFFFF; traco.alpha = 0x22 * alfa / 255
@@ -379,6 +385,8 @@ class IlhaView(contexto: Context) : View(contexto) {
 
     private companion object {
         const val AMOSTRA_MS = 60L
+        /** t de um conteúdo que já terminou de entrar (✓ completo), usado no que está saindo. */
+        const val FIM_ANIMACAO = 10f
         const val ESCALA = 1.35f // 30 dp de altura ficou pequeno no POCO; 40,5 dp
         const val DESCRICAO_DITAR = "Ditar com o RenanTalk: segure e fale, ou toque para começar"
     }
