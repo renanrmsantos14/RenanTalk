@@ -19,6 +19,7 @@ API para a janela de configurações (processo separado, sem importar este módu
 import base64
 import collections
 import contextlib
+import ctypes
 import ipaddress
 import json
 import os
@@ -228,6 +229,9 @@ class SaidaVBCable:
 
     def abrir(self) -> None:
         import sounddevice as sd
+
+        if sys.platform == "win32":  # a saída abre numa thread secundária: sem COM o WASAPI não inicia
+            ctypes.windll.ole32.CoInitializeEx(None, 0)
 
         args = dict(samplerate=TAXA, channels=1, dtype="int16", blocksize=AMOSTRAS, callback=self._tocar,
                     device=self.indice, latency="low")
