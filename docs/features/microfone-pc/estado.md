@@ -4,9 +4,9 @@
 - Pronto quando: Renan fala no celular e a barra do microfone se mexe nas configurações de som do Windows
 - Fora do escopo: webcam, internet, USB, driver próprio, Linux
 - Nível: 2 (app Android, PC e rede)
-- Etapa: 5 de 7 Construir
-- Próximo passo: tarefas 1 e 3 · sozinho
-- Branch e PR: feat/microfone-pc · ainda não
+- Etapa: 6 de 7 Revisar e verificar
+- Próximo passo: CI do PR 39 e teste no celular real · sozinho / com você
+- Branch e PR: feat/microfone-pc · https://github.com/renanrmsantos14/RenanTalk/pull/39
 - Protótipo: sem protótipo
 - Go: 16/12/2026 17:27 por Renan (clique no card)
 - PROD: ainda não

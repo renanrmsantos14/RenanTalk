@@ -170,6 +170,8 @@ class MicService : Service() {
                 SystemClock.sleep(100)
             }
             val novo = MicProtocolo.estado(SystemClock.elapsedRealtime(), e.inicio, ultima)
+            // o PC pode ter trocado de IP: sem resposta, volta a tentar todos
+            if (ultima != 0L && SystemClock.elapsedRealtime() - ultima > 3000) e.destino = null
             principal.post { if (envio === e) mudar(novo) }
         }
     }

@@ -378,14 +378,26 @@ class ConfigActivity : Activity() {
         val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
         // reaberto pelos recentes: o link antigo não pode sobrescrever um pareamento mais novo
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        if (MicProtocolo.ler(uri) == null) {
+        val par = MicProtocolo.ler(uri)
+        if (par == null) {
             Toast.makeText(this, "QR do PC inválido.", Toast.LENGTH_LONG).show()
             return
         }
-        if (uri != cofre.lerMicrofone()) {
-            MicService.desligar(this) // ligado com o pareamento antigo
-            cofre.salvarMicrofone(uri)
-        }
+        if (uri == cofre.lerMicrofone()) return concluirPareamento()
+        // qualquer página ou app pode abrir este link: só troca de PC com o seu toque
+        AlertDialog.Builder(this)
+            .setTitle("Parear com este PC?")
+            .setMessage("${par.hosts.joinToString()}\n\nSua voz passará a ser enviada para ele. Só aceite se você acabou de ler o QR no seu computador.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Parear") { _, _ ->
+                MicService.desligar(this) // ligado com o pareamento antigo
+                cofre.salvarMicrofone(uri)
+                concluirPareamento()
+            }
+            .show()
+    }
+
+    private fun concluirPareamento() {
         Toast.makeText(this, "PC pareado.", Toast.LENGTH_SHORT).show()
         mostrarMicrofonePc()
         rolagem.post { rolagem.smoothScrollTo(0, micCartao.top) }

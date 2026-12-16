@@ -52,6 +52,8 @@ LINK_VBCABLE = "https://vb-audio.com/Cable/"
 ESTADOS = ("desligado", "sem_vbcable", "aguardando", "recebendo", "erro")
 
 
+MARGEM_SEQ = 200
+
 # ---------- chave, sessão e pareamento ----------
 def _b64(dados: bytes) -> str:
     return base64.urlsafe_b64encode(dados).decode().rstrip("=")
@@ -63,7 +65,7 @@ def _de_b64(texto: str) -> bytes:
 
 def _gravar(caminho: str, texto: str) -> None:
     """Grava por arquivo temporário + replace: quem lê nunca vê o arquivo pela metade."""
-    tmp = caminho + ".tmp"
+    tmp = f"{caminho}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(texto)
     os.replace(tmp, caminho)
@@ -72,6 +74,8 @@ def _gravar(caminho: str, texto: str) -> None:
 def nova_chave() -> bytes:
     chave = secrets.token_bytes(32)
     _gravar(ARQ_CHAVE_MIC, _b64(chave))
+    with contextlib.suppress(OSError):
+        os.remove(ARQ_SESSAO)
     return chave
 
 
@@ -264,7 +268,9 @@ class Receptor:
             self.ao_estado(estado, detalhe)
 
     def iniciar(self) -> None:
-        self.conferidor = Conferidor(self.chave, *ler_sessao())
+        sessao, seq = ler_sessao()
+        # o disco atrasa até ~1 s (100 pacotes): a margem impede repetição depois de uma queda
+        self.conferidor = Conferidor(self.chave, sessao, seq + MARGEM_SEQ if sessao else seq)
         self.sessao_gravada = self.conferidor.sessao
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
@@ -273,6 +279,8 @@ class Receptor:
             if self.saida is not None:
                 self.saida.abrir()
         except Exception:
+            if self.saida is not None:
+                self.saida.fechar()
             self.sock.close()
             self.sock = None
             raise
@@ -399,6 +407,21 @@ def ligar(porta: int = PORTA) -> str:
             return "erro"
 
 
+def _atualizar_qr() -> None:
+    """O IP do PC pode mudar (DHCP, troca de rede): refaz o QR sem reabrir o socket."""
+    with _trava:
+        r = _receptor
+        ips = ips_locais()
+        if r is None or not ips:
+            return
+        uri = uri_pareamento(r.porta, r.chave, ips)
+        if uri == _estado["uri"]:
+            return
+        qr = qr_svg(uri)
+        r.ao_estado = lambda e, d="": _publicar(e, d, uri, qr)
+        _publicar(r.estado, "", uri, qr)
+
+
 def desligar() -> None:
     global _receptor
     with _trava:
@@ -414,7 +437,7 @@ def acompanhar(ler_ajustes, intervalo: float = 1.0) -> None:
 
     Sem VB-CABLE ou com erro, tenta de novo a cada 30 s enquanto o ajuste estiver ligado."""
     _publicar("desligado")  # apaga o estado deixado por uma execução anterior
-    ultima_tentativa = 0.0
+    ultima_tentativa = ultimo_ip = 0.0
     while True:
         with contextlib.suppress(Exception):
             quer = bool(ler_ajustes().get(AJUSTE))
@@ -426,6 +449,9 @@ def acompanhar(ler_ajustes, intervalo: float = 1.0) -> None:
                 if _estado["estado"] not in ("sem_vbcable", "erro") or time.monotonic() - ultima_tentativa > 30:
                     ultima_tentativa = time.monotonic()
                     ligar()
+            elif quer and ligado and time.monotonic() - ultimo_ip > 10:
+                ultimo_ip = time.monotonic()
+                _atualizar_qr()
             elif not quer and (ligado or _estado["estado"] != "desligado"):
                 desligar()
         time.sleep(intervalo)
