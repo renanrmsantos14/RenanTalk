@@ -33,7 +33,7 @@ import kotlin.math.abs
 
 /**
  * O RenanTalk flutua sobre o teclado que estiver aberto (o Gboard, por exemplo):
- * - parado: a pílula "Ditar" em cima do teclado (arrastável para os lados, a posição fica salva);
+ * - parado: a bolha do microfone em cima do teclado (arrastável para os lados, a posição fica salva);
  * - gravando: a pílula vira a ilha (✕ · ondas · tempo · ↑) e uma luz contorna a tela, reagindo à voz;
  * - avisos: uma legenda acima da pílula; nos erros a luz da tela fica vermelha.
  * Segurar = fala e solta para enviar (arrastar para cima cancela); tocar = começa, tocar de novo = envia (✕ cancela).
