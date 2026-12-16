@@ -4,11 +4,11 @@
 - Pronto quando: Renan fala no celular e a barra do microfone se mexe nas configurações de som do Windows
 - Fora do escopo: webcam, internet, USB, driver próprio, Linux
 - Nível: 2 (app Android, PC e rede)
-- Etapa: 4 de 7 Go
-- Próximo passo: Go do Renan no card · com você
+- Etapa: 5 de 7 Construir
+- Próximo passo: tarefas 1 e 3 · sozinho
 - Branch e PR: feat/microfone-pc · ainda não
 - Protótipo: sem protótipo
-- Go: pendente
+- Go: 16/12/2026 17:27 por Renan (clique no card)
 - PROD: ainda não
 - Atualizado: 16/12/2026 17:26
 
