@@ -9,9 +9,12 @@ Desligado = nenhum socket aberto e nada pesado importado: cryptography e soundde
 API para a janela de configurações (processo separado, sem importar este módulo):
 - Ligar/desligar: gravar `"microfone_pc": true|false` em `ajustes.json` (PASTA). O ditado (bandeja) confere a cada
   segundo e abre/fecha o receptor. Padrão: false.
+- Ouvir neste PC: `"microfone_ouvir": true|false` toca a mesma voz também na saída padrão do Windows (fones/caixas),
+  além do VB-CABLE. Padrão: false.
 - Estado: ler `microfone_estado.json` (PASTA), gravado a cada mudança:
   `{"estado": "desligado"|"sem_vbcable"|"aguardando"|"recebendo"|"erro", "detalhe": str, "uri": str, "porta": int,
-    "qr": str, "pid": int, "atualizado": float (time.time())}`. `uri` e `qr` só vêm preenchidos ligado
+    "qr": str, "nivel": float 0..1 (pico recente da voz, ~6 vezes por segundo enquanto recebe), "desde": float
+    (time.time() em que começou a receber; 0 fora disso), "ouvindo": bool, "pid": int, "atualizado": float}`. `uri` e `qr` só vêm preenchidos ligado
   (aguardando/recebendo): o texto do QR e a imagem dele (data URI SVG). Se `pid` não for o de `ditado.pid`, o ditado não está rodando e o estado vale como desligado.
 - Parear de novo (troca a chave): `python microfone.py nova-chave`. O ditado percebe a chave nova e reabre o receptor.
 - Linha de comando (saída JSON, para a janela em Rust): `python microfone.py estado|uri|nova-chave`.
@@ -28,6 +31,7 @@ import socket
 import struct
 import sys
 import threading
+from array import array
 import time
 
 from comum import PASTA, log
@@ -36,6 +40,10 @@ ARQ_CHAVE_MIC = os.path.join(PASTA, "microfone_chave.txt")
 ARQ_SESSAO = os.path.join(PASTA, "microfone_sessao.txt")  # "sessão seq" aceitos: barra repetição após reiniciar
 ARQ_ESTADO = os.path.join(PASTA, "microfone_estado.json")
 AJUSTE = "microfone_pc"
+AJUSTE_OUVIR = "microfone_ouvir"
+AJUSTE_OUVIR_SAIDA = "microfone_ouvir_saida"  # nome da saída WASAPI; "" = automática
+NIVEL_INTERVALO = 0.15  # s entre publicações do nível enquanto recebe
+NIVEL_QUEDA = 0.97  # por pacote de 10 ms: o pico cai ~95% em 1 s
 PORTA = 47800
 TAXA = 48000
 AMOSTRAS = 480  # 10 ms por pacote
@@ -218,8 +226,53 @@ def achar_vbcable(dispositivos=None, hostapis=None) -> int | None:
     return achados[0] if achados else None
 
 
+def virtual(nome: str) -> bool:
+    """Cabo de áudio virtual (VB-CABLE e afins): tocar nele mandaria a voz de volta para o microfone."""
+    n = nome.lower()
+    return "vb-audio" in n or "cable" in n
+
+
+def saidas_reais(dispositivos=None, hostapis=None) -> list[tuple[int, str]]:
+    """(índice, nome) das saídas WASAPI que não são cabo virtual: fones, caixas, headset."""
+    if dispositivos is None:
+        import sounddevice as sd
+
+        dispositivos, hostapis = list(sd.query_devices()), list(sd.query_hostapis())
+    wasapi = [n for n, a in enumerate(hostapis or []) if "wasapi" in a["name"].lower()]
+    return [(i, d["name"]) for i, d in enumerate(dispositivos)
+            if d.get("hostapi") in wasapi and d["max_output_channels"] > 0 and not virtual(d["name"])]
+
+
+def saida_padrao(nome: str = "", dispositivos=None, hostapis=None) -> int | None:
+    """Saída para "Ouvir neste PC": a escolhida pelo nome; senão a padrão do Windows, se não for cabo virtual;
+    senão a primeira saída real. None: não há saída real (só cabos)."""
+    if dispositivos is None:
+        import sounddevice as sd
+
+        dispositivos, hostapis = list(sd.query_devices()), list(sd.query_hostapis())
+    reais = saidas_reais(dispositivos, hostapis)
+    if nome:
+        for i, n in reais:
+            if n == nome:
+                return i
+    indices = [i for i, _ in reais]
+    for api in hostapis or []:
+        i = api.get("default_output_device", -1)
+        if "wasapi" in api["name"].lower() and i in indices:
+            return i
+    return indices[0] if indices else None
+
+
+def pico(pcm: bytes) -> float:
+    """Pico do bloco PCM s16le, de 0 a 1."""
+    a = array("h", pcm[: len(pcm) - len(pcm) % 2])
+    if sys.byteorder != "little":
+        a.byteswap()
+    return min(1.0, max(max(a, default=0), -min(a, default=0)) / 32768)
+
+
 class SaidaVBCable:
-    """Toca a Fila no CABLE Input pelo sounddevice. abrir() levanta erro se não der."""
+    """Toca a Fila no CABLE Input (ou noutra saída: `indice`) pelo sounddevice. abrir() levanta erro se não der."""
 
     def __init__(self, fila: Fila, indice: int) -> None:
         self.fila, self.indice, self.fluxo = fila, indice, None
@@ -253,8 +306,13 @@ class Receptor:
     """Socket UDP + Conferidor + Fila numa thread. `saida` e `indice` injetáveis nos testes."""
 
     def __init__(self, chave: bytes, porta: int = PORTA, host: str = "0.0.0.0", saida=None, fila: Fila | None = None,
-                 ao_estado=None) -> None:
+                 ao_estado=None, ao_nivel=None) -> None:
         self.chave, self.porta, self.host = chave, porta, host
+        self.ao_nivel = ao_nivel or (lambda nivel: None)
+        self.nivel = 0.0
+        self.desde = 0.0  # time.time() em que começou a receber
+        self.ultimo_nivel = 0.0
+        self.escuta: Fila | None = None  # cópia da voz para a saída padrão ("Ouvir neste PC")
         self.fila = fila or Fila()
         self.saida = saida
         self.ao_estado = ao_estado or (lambda estado, detalhe="": None)
@@ -269,6 +327,10 @@ class Receptor:
     def _mudar(self, estado: str, detalhe: str = "") -> None:
         if estado != self.estado:
             self.estado = estado
+            if estado == "recebendo":
+                self.desde = time.time()
+            else:
+                self.desde, self.nivel = 0.0, 0.0
             self.ao_estado(estado, detalhe)
 
     def iniciar(self) -> None:
@@ -318,9 +380,16 @@ class Receptor:
         if pcm is None:
             return False
         self.fila.por(pcm)
+        escuta = self.escuta
+        if escuta is not None:
+            escuta.por(pcm)
         self.aceitos += 1
         self.ultimo_pacote = agora
         self._mudar("recebendo")
+        self.nivel = max(pico(pcm), self.nivel * NIVEL_QUEDA)
+        if agora - self.ultimo_nivel >= NIVEL_INTERVALO:
+            self.ultimo_nivel = agora
+            self.ao_nivel(self.nivel)
         if self.conferidor.sessao != self.sessao_gravada:  # sessão nova: grava já
             self._salvar_sessao()
         if agora - self.ultima_conf >= ACK_INTERVALO or self.aceitos == 1:
@@ -357,13 +426,29 @@ def _gravar_sessao(sessao: int, seq: int) -> None:
 # ---------- controle pelo ditado (bandeja) ----------
 _trava = threading.Lock()
 _receptor: Receptor | None = None
+_escuta: SaidaVBCable | None = None
+_escuta_nome = ""
+_escuta_falhou = -1e9  # monotonic da última falha ao abrir a escuta: tenta de novo só depois de 30 s
 _chave_mtime = None
-_estado = {"estado": "desligado", "detalhe": "", "uri": "", "qr": "", "porta": PORTA}
+_estado = {"estado": "desligado", "detalhe": "", "uri": "", "qr": "", "porta": PORTA, "nivel": 0.0, "desde": 0.0,
+           "ouvindo": False}
 
 
 def _publicar(estado: str, detalhe: str = "", uri: str = "", qr: str = "") -> None:
     aberto = estado in ("aguardando", "recebendo")
-    _estado.update(estado=estado, detalhe=detalhe, uri=uri if aberto else "", qr=qr if aberto else "")
+    r = _receptor
+    _estado.update(estado=estado, detalhe=detalhe, uri=uri if aberto else "", qr=qr if aberto else "",
+                   nivel=round(r.nivel, 3) if r and estado == "recebendo" else 0.0,
+                   desde=r.desde if r and estado == "recebendo" else 0.0)
+    _salvar_estado()
+
+
+def _publicar_nivel(nivel: float) -> None:
+    _estado["nivel"] = round(nivel, 3)
+    _salvar_estado()
+
+
+def _salvar_estado() -> None:
     with contextlib.suppress(OSError):
         _gravar(ARQ_ESTADO, json.dumps(dict(_estado, pid=os.getpid(), atualizado=time.time()), ensure_ascii=False))
 
@@ -400,7 +485,7 @@ def ligar(porta: int = PORTA) -> str:
             qr = qr_svg(uri)
             fila = Fila()
             r = Receptor(chave, porta, fila=fila, saida=SaidaVBCable(fila, indice),
-                         ao_estado=lambda e, d="": _publicar(e, d, uri, qr))
+                         ao_estado=lambda e, d="": _publicar(e, d, uri, qr), ao_nivel=_publicar_nivel)
             r.iniciar()
             _receptor = r
             log(f"microfone do celular ligado na porta {porta}")
@@ -426,8 +511,49 @@ def _atualizar_qr() -> None:
         _publicar(r.estado, "", uri, qr)
 
 
+def ouvir(quer: bool, nome_saida: str = "") -> None:
+    """Liga/desliga a cópia da voz nos fones/caixas deste PC. Só vale com o receptor ligado. Trocar a saída reabre."""
+    global _escuta, _escuta_falhou, _escuta_nome
+    with _trava:
+        r = _receptor
+        if _escuta is not None and quer and nome_saida != _escuta_nome:  # trocou a saída: fecha e reabre já
+            if r is not None:
+                r.escuta = None
+            _escuta.fechar()
+            _escuta, _escuta_falhou = None, -1e9
+        if quer and r is not None and _escuta is None:
+            if time.monotonic() - _escuta_falhou < 30:
+                return
+            fila = Fila()
+            try:
+                indice = saida_padrao(nome_saida)
+                if indice is None:
+                    raise RuntimeError("nenhuma saída de som além do cabo virtual")
+                saida = SaidaVBCable(fila, indice)
+                saida.abrir()
+            except Exception as e:  # noqa: BLE001 - saída padrão ocupada ou recusou
+                log(f"ouvir o microfone do celular não abriu: {e!r}")
+                _escuta_falhou = time.monotonic()
+                _estado["ouvindo"] = False
+                _salvar_estado()
+                return
+            _escuta, _escuta_nome, r.escuta = saida, nome_saida, fila
+            log("ouvindo o microfone do celular neste PC")
+        elif not (quer and r is not None) and _escuta is not None:
+            if r is not None:
+                r.escuta = None
+            _escuta.fechar()
+            _escuta = None
+            log("parou de ouvir o microfone do celular")
+        else:
+            return
+        _estado["ouvindo"] = _escuta is not None
+        _salvar_estado()
+
+
 def desligar() -> None:
     global _receptor
+    ouvir(False)
     with _trava:
         r, _receptor = _receptor, None
         if r is not None:
@@ -444,7 +570,8 @@ def acompanhar(ler_ajustes, intervalo: float = 1.0) -> None:
     ultima_tentativa = ultimo_ip = 0.0
     while True:
         with contextlib.suppress(Exception):
-            quer = bool(ler_ajustes().get(AJUSTE))
+            aj = ler_ajustes()
+            quer = bool(aj.get(AJUSTE))
             ligado = _receptor is not None
             if quer and ligado and _mtime(ARQ_CHAVE_MIC) != _chave_mtime:
                 desligar()
@@ -458,6 +585,7 @@ def acompanhar(ler_ajustes, intervalo: float = 1.0) -> None:
                 _atualizar_qr()
             elif not quer and (ligado or _estado["estado"] != "desligado"):
                 desligar()
+            ouvir(quer and bool(aj.get(AJUSTE_OUVIR)), str(aj.get(AJUSTE_OUVIR_SAIDA) or ""))
         time.sleep(intervalo)
 
 

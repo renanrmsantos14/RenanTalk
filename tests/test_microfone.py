@@ -78,6 +78,25 @@ class Leve(unittest.TestCase):
         self.assertEqual(f.tirar(960), b"\x01" * 100 + bytes(860))
         self.assertEqual(f.tirar(960), bytes(960))
 
+    def test_pico(self):
+        self.assertEqual(m.pico(bytes(960)), 0.0)
+        self.assertAlmostEqual(m.pico(struct.pack("<3h", 0, -16384, 8192)), 0.5)
+        self.assertEqual(m.pico(struct.pack("<h", -32768)), 1.0)
+
+    def test_saida_para_ouvir_nunca_e_o_cabo(self):
+        disp = [{"name": "Fones (Realtek)", "max_output_channels": 2, "hostapi": 1},
+                {"name": "CABLE Input (VB-Audio Virtual Cable)", "max_output_channels": 2, "hostapi": 1},
+                {"name": "Alto-falantes (USB)", "max_output_channels": 2, "hostapi": 1},
+                {"name": "Microfone", "max_output_channels": 0, "hostapi": 1}]
+        apis = [{"name": "MME", "default_output_device": 0}, {"name": "Windows WASAPI", "default_output_device": 2}]
+        self.assertEqual(m.saidas_reais(disp, apis), [(0, "Fones (Realtek)"), (2, "Alto-falantes (USB)")])
+        self.assertEqual(m.saida_padrao("", disp, apis), 2)  # padrão do Windows
+        self.assertEqual(m.saida_padrao("Fones (Realtek)", disp, apis), 0)  # a escolhida
+        apis[1]["default_output_device"] = 1  # padrão do Windows é o cabo (como nesta máquina): primeira real
+        self.assertEqual(m.saida_padrao("", disp, apis), 0)
+        self.assertEqual(m.saida_padrao("Sumiu", disp, apis), 0)
+        self.assertIsNone(m.saida_padrao("", disp[1:2], apis[:1] + [{"name": "Windows WASAPI", "default_output_device": 0}]))
+
     def test_achar_vbcable_prefere_wasapi(self):
         hostapis = [{"name": "MME"}, {"name": "Windows WASAPI"}]
         disp = [{"name": "Alto-falantes", "hostapi": 0, "max_output_channels": 2},
@@ -233,6 +252,23 @@ class EnvioLocal(unittest.TestCase):
         for seq, agora in ((0, 100.0), (1, 100.5), (2, 101.2)):
             self.r.receber(m.cifrar(CHAVE, 7000, seq, PCM), self.cel.getsockname(), agora)
         self.assertEqual(m.ler_sessao(), (7000, 2))
+
+    def test_nivel_desde_e_copia_para_escuta(self):
+        self.cel.bind(("127.0.0.1", 0))
+        niveis = []
+        self.r.ao_nivel = niveis.append
+        self.r.escuta = m.Fila()
+        alto = struct.pack("<480h", *([16384] * 480))
+        self.assertTrue(self.r.receber(m.cifrar(CHAVE, 9000, 0, alto), self.cel.getsockname(), 100.0))
+        self.assertGreater(self.r.desde, 0)
+        self.assertAlmostEqual(self.r.nivel, 0.5)
+        self.assertEqual(niveis, [0.5])  # o 1º já publica; depois, no máximo a cada NIVEL_INTERVALO
+        self.r.receber(m.cifrar(CHAVE, 9000, 1, bytes(960)), self.cel.getsockname(), 100.01)
+        self.assertEqual(len(niveis), 1)
+        self.assertLess(self.r.nivel, 0.5)  # o pico cai devagar, sem zerar no silêncio
+        self.assertEqual(self.r.escuta.tirar(960), alto)
+        self.r.parar()
+        self.assertEqual((self.r.desde, self.r.nivel), (0.0, 0.0))
 
     def test_parar_fecha_porta(self):
         porta = self.r.porta

@@ -9,6 +9,7 @@ import io
 import json
 import math
 import os
+import sys
 import threading
 import wave
 
@@ -25,6 +26,8 @@ PADROES = {"volume": 60, "microfone": "", "idioma": "pt", "atalho_ditar": "ctrl+
            "tema": "sistema", "notificacoes": True, "abaixar_outros": False, "volume_outros": 30,
            "microfone_pronto": False,  # True = microfone sempre ligado: começa na hora, mas o ícone de mic fica aceso
            "microfone_pc": False,  # Windows: recebe a voz do celular e toca no VB-CABLE (microfone.py)
+           "microfone_ouvir": False,  # Windows: toca a voz do celular também nos fones/caixas deste PC
+           "microfone_ouvir_saida": "",  # nome da saída para ouvir; "" = automática (nunca o cabo virtual)
            "saida_aberta_min": 5,  # minutos que a saída do bipe fica aberta após o último bipe; 0 = abre a cada bipe
            "comandos": {c: True for c in COMANDOS},
            "atalho_traduzir": "shift+win", "atalho_corrigir": "alt+win+c", "modo": "literal",
@@ -209,7 +212,9 @@ def normalizar(bruto) -> dict:
     dados["comandos"] = _normalizar_comandos(dados["comandos"])
     if dados["tema"] not in TEMAS:
         dados["tema"] = PADROES["tema"]
-    for chave in ("notificacoes", "abaixar_outros", "microfone_pronto", "microfone_pc"):
+    if not isinstance(dados["microfone_ouvir_saida"], str):
+        dados["microfone_ouvir_saida"] = ""
+    for chave in ("notificacoes", "abaixar_outros", "microfone_pronto", "microfone_pc", "microfone_ouvir"):
         if not isinstance(dados[chave], bool):
             dados[chave] = PADROES[chave]
     return dados
@@ -388,6 +393,18 @@ def listar_entradas() -> list[dict]:
     return lista
 
 
+def listar_saidas() -> list[str]:
+    """Saídas reais (sem cabo virtual) para "Ouvir o microfone do celular"; só Windows."""
+    if not sys.platform.startswith("win"):
+        return []
+    try:
+        import microfone
+
+        return [n for _, n in microfone.saidas_reais()]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def _abre_a_16k(d: dict) -> bool:
     """No Windows, entradas WDM-KS e saídas listadas como entrada não abrem a 16 kHz: ficam fora da lista."""
     import sounddevice as sd
@@ -402,7 +419,7 @@ def _abre_a_16k(d: dict) -> bool:
 def escrever_dispositivos() -> None:
     """Grava `dispositivos.json` para a janela (que é Rust e não enxerga o sounddevice)."""
     try:
-        _gravar_json(ARQ_DISPOSITIVOS, {"dispositivos": listar_entradas()})
+        _gravar_json(ARQ_DISPOSITIVOS, {"dispositivos": listar_entradas(), "saidas": listar_saidas()})
     except Exception as e:  # noqa: BLE001
         _log(f"dispositivos: não consegui listar ({e!r})")
 
