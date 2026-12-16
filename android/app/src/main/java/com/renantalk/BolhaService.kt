@@ -131,7 +131,23 @@ class BolhaService : AccessibilityService() {
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             (if (tocavel) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
         PixelFormat.TRANSLUCENT,
-    ).apply { gravity = Gravity.TOP or Gravity.START }
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        semAnimarMovimento()
+    }
+
+    /**
+     * O sistema anima a troca de x da janela, mas a cápsula já é redesenhada no x novo:
+     * ao recolher a ilha a bolha era puxada para a esquerda e deslizava de volta.
+     */
+    private fun WindowManager.LayoutParams.semAnimarMovimento() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setCanPlayMoveAnimation(false)
+        // antes do Android 14 só existe a flag privada PRIVATE_FLAG_NO_MOVE_ANIMATION; falhou, fica como estava
+        else runCatching {
+            val campo = WindowManager.LayoutParams::class.java.getField("privateFlags")
+            campo.setInt(this, campo.getInt(this) or (1 shl 6))
+        }
+    }
 
     private fun montar() {
         aba = IlhaView(this).apply {
