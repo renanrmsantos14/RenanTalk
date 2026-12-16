@@ -320,7 +320,7 @@ fn ajustes() -> Value {
     if !a.get("tema").and_then(Value::as_str).map_or(false, |t| TEMAS.contains(&t)) {
         a.insert("tema".into(), json!("sistema"));
     }
-    for (chave, padrao) in [("notificacoes", true), ("abaixar_outros", false), ("microfone_pc", false)] {
+    for (chave, padrao) in [("notificacoes", true), ("abaixar_outros", false), ("microfone_pc", false), ("microfone_ouvir", false)] {
         if !a.get(chave).map_or(false, Value::is_boolean) {
             a.insert(chave.into(), json!(padrao));
         }
@@ -342,6 +342,9 @@ fn salvar_ajustes(valores: serde_json::Map<String, Value>) -> Value {
         if let Some(v) = valores.get(chave).and_then(Value::as_f64) {
             a.insert(chave.into(), json!(v.clamp(0.0, 100.0).round() as i64));
         }
+    }
+    if let Some(m) = valores.get("microfone_ouvir_saida").and_then(Value::as_str) {
+        a.insert("microfone_ouvir_saida".into(), json!(m.chars().take(200).collect::<String>()));
     }
     if let Some(m) = valores.get("microfone").and_then(Value::as_str) {
         a.insert("microfone".into(), json!(m));
@@ -387,7 +390,7 @@ fn salvar_ajustes(valores: serde_json::Map<String, Value>) -> Value {
         }
         a.insert("tema".into(), json!(t));
     }
-    for chave in ["notificacoes", "abaixar_outros", "microfone_pc"] {
+    for chave in ["notificacoes", "abaixar_outros", "microfone_pc", "microfone_ouvir"] {
         if let Some(n) = valores.get(chave).and_then(Value::as_bool) {
             a.insert(chave.into(), json!(n));
         }
@@ -741,9 +744,17 @@ fn mic_estado() -> Value {
     let pid: Option<u32> = ler("ditado.pid").trim().parse().ok();
     let rodando = pid.map_or(false, |p| memoria_mb(p).is_some() && v["pid"].as_u64() == Some(u64::from(p)));
     let texto = |chave: &str| if rodando { v[chave].as_str().unwrap_or_default() } else { "" };
-    let ativo = ler_ajustes_arquivo().get("microfone_pc").and_then(Value::as_bool).unwrap_or(false);
+    let aj = ler_ajustes_arquivo();
+    let ligado = |chave: &str| aj.get(chave).and_then(Value::as_bool).unwrap_or(false);
     let estado = if rodando { texto("estado") } else { "parado" };
-    json!({ "suportado": true, "ativo": ativo, "estado": estado, "detalhe": texto("detalhe"), "qr": texto("qr") })
+    let numero = |chave: &str| if rodando { v[chave].as_f64().unwrap_or(0.0) } else { 0.0 };
+    json!({
+        "suportado": true, "ativo": ligado("microfone_pc"), "ouvir": ligado("microfone_ouvir"),
+        "ouvindo": rodando && v["ouvindo"].as_bool().unwrap_or(false), "estado": estado, "detalhe": texto("detalhe"),
+        "qr": texto("qr"), "nivel": numero("nivel"), "desde": numero("desde"),
+        "saida": aj.get("microfone_ouvir_saida").and_then(Value::as_str).unwrap_or_default(),
+        "saidas": serde_json::from_str::<Value>(&ler("dispositivos.json")).ok().map_or(json!([]), |d| d["saidas"].clone()),
+    })
 }
 
 /// Troca a chave do pareamento; o ditado percebe e reabre o receptor com o QR novo.
