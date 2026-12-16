@@ -11,14 +11,15 @@ API para a janela de configurações (processo separado, sem importar este módu
   segundo e abre/fecha o receptor. Padrão: false.
 - Estado: ler `microfone_estado.json` (PASTA), gravado a cada mudança:
   `{"estado": "desligado"|"sem_vbcable"|"aguardando"|"recebendo"|"erro", "detalhe": str, "uri": str, "porta": int,
-    "pid": int, "atualizado": float (time.time())}`. `uri` só vem preenchida ligado (aguardando/recebendo): é o texto
-  do QR. Se `pid` não for o de `ditado.pid`, o ditado não está rodando e o estado vale como desligado.
+    "qr": str, "pid": int, "atualizado": float (time.time())}`. `uri` e `qr` só vêm preenchidos ligado
+  (aguardando/recebendo): o texto do QR e a imagem dele (data URI SVG). Se `pid` não for o de `ditado.pid`, o ditado não está rodando e o estado vale como desligado.
 - Parear de novo (troca a chave): `python microfone.py nova-chave`. O ditado percebe a chave nova e reabre o receptor.
 - Linha de comando (saída JSON, para a janela em Rust): `python microfone.py estado|uri|nova-chave`.
 """
 import base64
 import collections
 import contextlib
+import ipaddress
 import json
 import os
 import secrets
@@ -31,7 +32,7 @@ import time
 from comum import PASTA, log
 
 ARQ_CHAVE_MIC = os.path.join(PASTA, "microfone_chave.txt")
-ARQ_SESSAO = os.path.join(PASTA, "microfone_sessao.txt")  # última sessão aceita: barra repetição após reiniciar
+ARQ_SESSAO = os.path.join(PASTA, "microfone_sessao.txt")  # "sessão seq" aceitos: barra repetição após reiniciar
 ARQ_ESTADO = os.path.join(PASTA, "microfone_estado.json")
 AJUSTE = "microfone_pc"
 PORTA = 47800
@@ -45,6 +46,8 @@ TAG = 16
 ACK_INTERVALO = 1.0
 RECEBENDO_S = 1.5  # sem pacote aceito por mais que isso: volta a "aguardando"
 DISPOSITIVO = "CABLE Input"
+REDES_LOCAIS = tuple(ipaddress.ip_network(r) for r in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+                                                       "169.254.0.0/16"))
 LINK_VBCABLE = "https://vb-audio.com/Cable/"
 ESTADOS = ("desligado", "sem_vbcable", "aguardando", "recebendo", "erro")
 
@@ -84,16 +87,27 @@ def ler_chave() -> bytes:
     return nova_chave()
 
 
-def ler_sessao() -> int:
+def ler_sessao() -> tuple[int, int]:
+    """(sessão, seq) últimos aceitos; (0, -1) se não houver."""
     try:
         with open(ARQ_SESSAO, encoding="utf-8") as f:
-            return max(0, int(f.read().strip()))
-    except (OSError, ValueError):
-        return 0
+            partes = f.read().split()
+        return max(0, int(partes[0])), int(partes[1]) if len(partes) > 1 else -1
+    except (OSError, ValueError, IndexError):
+        return 0, -1
+
+
+def ip_privado(ip: str) -> bool:
+    """IPv4 de rede local (RFC 1918 ou link-local); o resto (público, VPN 100.x) não vai para o QR."""
+    try:
+        endereco = ipaddress.IPv4Address(ip)
+    except ValueError:
+        return False
+    return any(endereco in rede for rede in REDES_LOCAIS)
 
 
 def ips_locais() -> list[str]:
-    """IPv4 desta máquina na rede local: o da rota padrão primeiro; sem loopback nem 169.254 (sem DHCP)."""
+    """IPv4 privados desta máquina: o da rota padrão primeiro; 169.254 (sem DHCP) por último."""
     ips = []
     with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.connect(("192.0.2.1", 9))  # UDP não envia nada: só descobre a interface de saída
@@ -101,31 +115,38 @@ def ips_locais() -> list[str]:
     with contextlib.suppress(OSError):
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET, socket.SOCK_DGRAM):
             ips.append(info[4][0])
-    vistos = []
-    for ip in ips:
-        if ip not in vistos and not ip.startswith(("127.", "169.254.", "0.")):
-            vistos.append(ip)
-    return vistos
+    unicos = [ip for ip in dict.fromkeys(ips) if ip_privado(ip)]
+    return sorted(unicos, key=lambda ip: ip.startswith("169.254."))
 
 
 def uri_pareamento(porta: int = PORTA, chave: bytes | None = None, ips: list[str] | None = None) -> str:
     """Texto do QR: renantalk://mic?h=<ipv4>[,<ipv4>...]&p=<porta>&k=<chave base64url sem =>."""
     chave = ler_chave() if chave is None else chave
-    ips = ips_locais() if ips is None else ips
+    ips = [ip for ip in (ips_locais() if ips is None else ips) if ip_privado(ip)]
     return f"renantalk://mic?h={','.join(ips)}&p={porta}&k={_b64(chave)}"
+
+
+def qr_svg(texto: str) -> str:
+    """QR do texto como data URI SVG (preto no branco, para a câmera ler também no tema escuro); "" se não der."""
+    try:
+        import segno
+
+        return segno.make(texto, error="m").svg_data_uri(scale=4, border=3, dark="#000", light="#fff")
+    except Exception as e:  # noqa: BLE001 - segno ausente: o resto do microfone segue funcionando
+        log(f"QR do microfone não foi gerado: {e!r}")
+        return ""
 
 
 # ---------- conferência dos pacotes ----------
 class Conferidor:
     """Confere e decifra pacotes; guarda sessão e seq aceitos. Sessão nova só vale depois da tag conferir."""
 
-    def __init__(self, chave: bytes, sessao_minima: int = 0, ao_nova_sessao=None) -> None:
+    def __init__(self, chave: bytes, sessao_minima: int = 0, seq_minimo: int = -1) -> None:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
         self.aes = AESGCM(chave)
         self.sessao = sessao_minima  # última sessão aceita (persistida)
-        self.seq = -1  # último seq aceito nesta sessão; -1 = nenhum desde que abriu
-        self.ao_nova_sessao = ao_nova_sessao
+        self.seq = seq_minimo  # último seq aceito nesta sessão (persistido); -1 = nenhum
 
     def abrir(self, pacote: bytes) -> bytes | None:
         """PCM do pacote, ou None se descartado (formato, sessão antiga, repetido ou tag inválida)."""
@@ -141,11 +162,7 @@ class Conferidor:
             return None
         if len(pcm) % 2:
             return None
-        if sessao != self.sessao:
-            self.sessao = sessao
-            if self.ao_nova_sessao:
-                self.ao_nova_sessao(sessao)
-        self.seq = seq
+        self.sessao, self.seq = sessao, seq
         return pcm
 
     def confirmacao(self) -> bytes:
@@ -247,7 +264,8 @@ class Receptor:
             self.ao_estado(estado, detalhe)
 
     def iniciar(self) -> None:
-        self.conferidor = Conferidor(self.chave, ler_sessao(), _gravar_sessao)
+        self.conferidor = Conferidor(self.chave, *ler_sessao())
+        self.sessao_gravada = self.conferidor.sessao
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             self.sock.bind((self.host, self.porta))
@@ -291,11 +309,18 @@ class Receptor:
         self.aceitos += 1
         self.ultimo_pacote = agora
         self._mudar("recebendo")
+        if self.conferidor.sessao != self.sessao_gravada:  # sessão nova: grava já
+            self._salvar_sessao()
         if agora - self.ultima_conf >= ACK_INTERVALO or self.aceitos == 1:
             self.ultima_conf = agora
+            self._salvar_sessao()  # o seq vai ao disco no mesmo ritmo da confirmação (1/s) e no parar()
             with contextlib.suppress(OSError):
                 self.sock.sendto(self.conferidor.confirmacao(), origem)
         return True
+
+    def _salvar_sessao(self) -> None:
+        self.sessao_gravada = self.conferidor.sessao
+        _gravar_sessao(self.conferidor.sessao, self.conferidor.seq)
 
     def parar(self) -> None:
         self.parar_evt.set()
@@ -304,26 +329,29 @@ class Receptor:
                 self.sock.close()
         if self.thread is not None:
             self.thread.join(timeout=2)
+        if self.sock is not None:
+            self._salvar_sessao()
         if self.saida is not None:
             self.saida.fechar()
         self.sock = self.thread = None
         self._mudar("desligado")
 
 
-def _gravar_sessao(sessao: int) -> None:
+def _gravar_sessao(sessao: int, seq: int) -> None:
     with contextlib.suppress(OSError):
-        _gravar(ARQ_SESSAO, str(sessao))
+        _gravar(ARQ_SESSAO, f"{sessao} {seq}")
 
 
 # ---------- controle pelo ditado (bandeja) ----------
 _trava = threading.Lock()
 _receptor: Receptor | None = None
 _chave_mtime = None
-_estado = {"estado": "desligado", "detalhe": "", "uri": "", "porta": PORTA}
+_estado = {"estado": "desligado", "detalhe": "", "uri": "", "qr": "", "porta": PORTA}
 
 
-def _publicar(estado: str, detalhe: str = "", uri: str = "") -> None:
-    _estado.update(estado=estado, detalhe=detalhe, uri=uri if estado in ("aguardando", "recebendo") else "")
+def _publicar(estado: str, detalhe: str = "", uri: str = "", qr: str = "") -> None:
+    aberto = estado in ("aguardando", "recebendo")
+    _estado.update(estado=estado, detalhe=detalhe, uri=uri if aberto else "", qr=qr if aberto else "")
     with contextlib.suppress(OSError):
         _gravar(ARQ_ESTADO, json.dumps(dict(_estado, pid=os.getpid(), atualizado=time.time()), ensure_ascii=False))
 
@@ -352,10 +380,15 @@ def ligar(porta: int = PORTA) -> str:
                 return "sem_vbcable"
             chave = ler_chave()
             _chave_mtime = _mtime(ARQ_CHAVE_MIC)
-            uri = uri_pareamento(porta, chave)
+            ips = ips_locais()
+            if not ips:
+                _publicar("erro", "Nenhum endereço de rede local: conecte o PC ao Wi-Fi ou ao cabo.")
+                return "erro"
+            uri = uri_pareamento(porta, chave, ips)
+            qr = qr_svg(uri)
             fila = Fila()
             r = Receptor(chave, porta, fila=fila, saida=SaidaVBCable(fila, indice),
-                         ao_estado=lambda e, d="": _publicar(e, d, uri))
+                         ao_estado=lambda e, d="": _publicar(e, d, uri, qr))
             r.iniciar()
             _receptor = r
             log(f"microfone do celular ligado na porta {porta}")

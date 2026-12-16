@@ -1,12 +1,13 @@
 ---
 name: verificar-janela
-description: "Verifica a janela de configurações do RenanTalk desktop (Tauri + app/ui/index.html): histórico, ditado e som, aparência, atalhos. Use após mudar app/ui/**, config/** ou app/configuracoes.py, ou quando pedirem para testar a janela."
+description: "Verifica a janela de configurações do RenanTalk desktop (Tauri + app/ui/index.html): histórico, ditado e som, aparência, atalhos, microfone do celular. Use após mudar app/ui/**, config/** ou app/configuracoes.py, ou quando pedirem para testar a janela."
 ---
 # Verificar janela de configurações
 
 ## Cobre
 - Código: `config/src/main.rs` (comandos Rust, SQLite, ajustes.json), `app/ui/index.html` (UI embutida no binário).
-- Abas: Início, Histórico, Vocabulário, Substituições, Ditado e som, Aparência, Chave Groq, Sobre.
+- Abas: Início, Histórico, Vocabulário, Substituições, Ditado e som, Aparência, Celular (só Windows), Chave Groq, Sobre.
+- Microfone do celular: aba `cel` em `index.html`, `mic_estado`/`mic_nova_chave` em `main.rs`, `app/microfone.py`.
 
 ## Preparar ambiente
 - **Nunca na tela real.** Use o Xvfb em `:99` (`pgrep -a Xvfb`; se não houver: `Xvfb :99 -screen 0 1024x768x24 &`).
@@ -38,6 +39,15 @@ description: "Verifica a janela de configurações do RenanTalk desktop (Tauri +
 11. Aba Escrita com IA (`esc`): trocar o Modo padrão para Revisado → `ajustes.json` `modo: revisado` e selo "Salvo"; digitar "Slack" em Aplicativo e Enter → `modos_apps.slack` (minúsculas); ✕ numa linha a remove do arquivo. Padrões: code, olk, outlook, whatsapp.
 12. Aba Ditado e som rola até o card "Atalho de traduzir" (padrão Shift + Win); Ctrl + Alt + Shift + Win → aviso "se confunde com o de ditar"; Alt + Shift e Win + L → "Atalho inválido … atalhos do sistema" (Alt + Shift troca o idioma do teclado no Windows). Logo abaixo, o card "Atalho de corrigir falando" (padrão Alt + Win + C) e o card de explicação (10 s, só o último trecho); gravar um atalho igual ao de ditar ou traduzir → aviso de conflito.
 13. Atualização com a janela aberta: abrir a janela com um `<python>` falso (script que imprime `{"situacao":"atualizado","detalhe":"v9.9.9"}`) e clicar "Procurar agora" (688,221) → "Reabrindo a janela…" e, ~1,5 s depois, 0 janelas e 0 processos `renantalk-confi`. Com `{"situacao":"em_dia"}` a janela continua aberta. `python3 app/ditado.pyw --janela` (com chave) abre direto em Sobre; sem `--janela`, não abre. `comum.fechar_janela()` fecha a janela aberta pelo ditado (True) e devolve False se já fechou (`tests/test_janela.py`).
+
+14. Aba Celular (só Windows): ver a seção "Microfone do celular" abaixo.
+
+## Microfone do celular (Windows)
+- Testes: `py -3 -m unittest tests.test_microfone tests.test_ui` num venv fora do repo com `cryptography` e `segno` (sem eles os testes de pacote são pulados).
+- Janela real: marcar a caixa → `ajustes.json` `microfone_pc: true` e, em até ~1 s, `microfone_estado.json` vai a `aguardando` (ou `sem_vbcable`); o QR aparece. Desmarcar → `desligado`, sem QR, porta 47800/UDP fechada (`Get-NetUDPEndpoint -LocalPort 47800`).
+- "Novo código" pede o 2º clique; depois `microfone_chave.txt` muda e o QR troca sozinho.
+- Ditado fechado → "RenanTalk não está rodando". Sem VB-CABLE → "Falta o VB-CABLE" e botão que abre vb-audio.com/Cable.
+- Sem compilar (só o desenho): copie `index.html` para o scratchpad, defina `window.__TAURI__.core.invoke` antes do `<script>` (respostas de `estado` com `aba: 'cel'`, `ajustes`, `mic_estado` `{suportado, ativo, estado, detalhe, qr}`; QR real com `microfone.qr_svg(...)`), sirva em 127.0.0.1 e tire o print em 800x580. No Linux a aba não aparece (`suportado: false`).
 
 ## Casos de borda
 - Busca não ignora acento ("agua" não acha "água") — conhecido, pendente.

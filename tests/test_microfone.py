@@ -46,8 +46,17 @@ class Leve(unittest.TestCase):
 
     def test_ips_locais_sem_loopback(self):
         for ip in m.ips_locais():
-            self.assertFalse(ip.startswith(("127.", "169.254.")), ip)
-            socket.inet_aton(ip)
+            self.assertTrue(m.ip_privado(ip), ip)
+
+    def test_uri_so_leva_ipv4_privado(self):
+        ips = ["8.8.8.8", "100.64.1.2", "172.32.0.1", "172.31.0.1", "10.1.2.3", "192.168.1.5", "169.254.3.4",
+               "127.0.0.1", "lixo"]
+        uri = m.uri_pareamento(47800, CHAVE, ips)
+        self.assertIn("?h=172.31.0.1,10.1.2.3,192.168.1.5,169.254.3.4&", uri)
+
+    @unittest.skipUnless(importlib.util.find_spec("segno"), "segno não instalado (só Windows)")
+    def test_qr_e_svg(self):
+        self.assertTrue(m.qr_svg("renantalk://mic?h=10.0.0.1&p=47800&k=x").startswith("data:image/svg+xml"))
 
     def test_chave_persistida(self):
         limpar()
@@ -92,12 +101,11 @@ class Leve(unittest.TestCase):
 class Pacotes(unittest.TestCase):
     def setUp(self):
         limpar()
-        self.novas = []
-        self.c = m.Conferidor(CHAVE, 0, self.novas.append)
+        self.c = m.Conferidor(CHAVE)
 
     def test_pacote_valido(self):
         self.assertEqual(self.c.abrir(m.cifrar(CHAVE, 1000, 0, PCM)), PCM)
-        self.assertEqual((self.c.sessao, self.c.seq, self.novas), (1000, 0, [1000]))
+        self.assertEqual((self.c.sessao, self.c.seq), (1000, 0))
 
     def test_tag_errada(self):
         p = bytearray(m.cifrar(CHAVE, 1000, 0, PCM))
@@ -107,7 +115,7 @@ class Pacotes(unittest.TestCase):
         cab = bytearray(m.cifrar(CHAVE, 1000, 0, PCM))
         cab[11] = 9  # seq trocado: o cabeçalho é AAD
         self.assertIsNone(self.c.abrir(bytes(cab)))
-        self.assertEqual((self.c.sessao, self.novas), (0, []))  # sessão forjada não avança
+        self.assertEqual(self.c.sessao, 0)  # sessão forjada não avança
 
     def test_repetido(self):
         p = m.cifrar(CHAVE, 1000, 5, PCM)
@@ -192,7 +200,7 @@ class EnvioLocal(unittest.TestCase):
         ack = self.cel.recv(64)  # a 1ª aceita já confirma
         self.assertEqual(ack[:4], b"RTMA")
         self.assertEqual(struct.unpack(">II", ack[4:12])[0], sessao)
-        self.assertTrue(m.ler_sessao() == sessao or self._esperar(lambda: m.ler_sessao() == sessao))
+        self.assertTrue(m.ler_sessao()[0] == sessao or self._esperar(lambda: m.ler_sessao()[0] == sessao))
         self.assertTrue(self._esperar(lambda: self.r.aceitos == 10))
         time.sleep(0.1)
         self.assertEqual(self.r.aceitos, 10)
@@ -202,6 +210,27 @@ class EnvioLocal(unittest.TestCase):
         self.assertTrue(self.saida.abriu)
         with self.assertRaises(socket.timeout):  # no máximo 1 confirmação por segundo
             self.cel.recv(64)
+
+    def test_repeticao_nao_passa_apos_reiniciar(self):
+        sessao = 5000
+        self.cel.bind(("127.0.0.1", 0))
+        origem = self.cel.getsockname()
+        pacotes = [m.cifrar(CHAVE, sessao, seq, PCM) for seq in range(5)]
+        for i, pacote in enumerate(pacotes):  # dentro do mesmo segundo: só o parar() grava os últimos
+            self.assertTrue(self.r.receber(pacote, origem, 100.0 + i * 0.01))
+        self.r.parar()
+        self.assertEqual(m.ler_sessao(), (sessao, 4))
+        self.r = m.Receptor(CHAVE, porta=0, host="127.0.0.1")
+        self.r.iniciar()
+        for pacote in pacotes:
+            self.assertFalse(self.r.receber(pacote, origem))
+        self.assertTrue(self.r.receber(m.cifrar(CHAVE, sessao, 5, PCM), origem))
+
+    def test_seq_gravado_periodicamente(self):
+        self.cel.bind(("127.0.0.1", 0))
+        for seq, agora in ((0, 100.0), (1, 100.5), (2, 101.2)):
+            self.r.receber(m.cifrar(CHAVE, 7000, seq, PCM), self.cel.getsockname(), agora)
+        self.assertEqual(m.ler_sessao(), (7000, 2))
 
     def test_parar_fecha_porta(self):
         porta = self.r.porta
