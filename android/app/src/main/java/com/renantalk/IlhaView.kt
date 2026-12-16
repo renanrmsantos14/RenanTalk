@@ -3,10 +3,13 @@ package com.renantalk
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.View
@@ -14,9 +17,10 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * A pílula sobre o teclado, no estilo "ilha dinâmica": parada mostra o microfone e "Ditar";
+ * A bolha sobre o teclado, no estilo "ilha dinâmica": parada é só um microfone num círculo de
+ * vidro azulado translúcido (liquid glass: reflexo na borda e brilho no topo, sem desfoque);
  * gravando, cresce com mola e vira cancelar ✕ + ondas da voz + tempo + enviar ↑;
- * escrevendo, encolhe num círculo com um anel girando; no fim mostra ✓ e volta a ser a pílula.
+ * escrevendo, encolhe num círculo com um anel girando; no fim mostra ✓ e volta a ser a bolha.
  * As bordas da cápsula seguem uma mola (posição e velocidade), então trocar de estado no meio
  * da animação continua suave.
  */
@@ -48,8 +52,14 @@ class IlhaView(contexto: Context) : View(contexto) {
 
     private val icone = contexto.getDrawable(R.drawable.ic_mic)!!.mutate()
     private val fundo = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val vidro = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sombra = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val brilho = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val vidroEm = RectF()
+    private var vidroShader: Shader? = null
+    private var brilhoShader: Shader? = null
+    private var bordaShader: Shader? = null
     private val borda = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val texto = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = fonte; textSize = 12.5f * resources.displayMetrics.scaledDensity * ESCALA }
     private val relogio = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = fonte; textSize = 11.5f * resources.displayMetrics.scaledDensity * ESCALA
         fontFeatureSettings = "tnum"; color = 0xFF94A3B8.toInt(); textAlign = Paint.Align.RIGHT
@@ -64,8 +74,8 @@ class IlhaView(contexto: Context) : View(contexto) {
 
     val margem = (10 * dp).toInt() // espaço da sombra em volta da cápsula
     val altura = (30 * dp).toInt()
-    /** Largura da janela com a pílula parada. */
-    val pilulaL = margem * 2 + (10 * dp + 14 * dp + 5 * dp + texto.measureText("Ditar") + 12 * dp).toInt()
+    /** Largura da janela com a bolha parada (um círculo). */
+    val pilulaL = margem * 2 + altura
     /** Largura da janela com a ilha aberta. */
     val abertaL = margem * 2 + (196 * dp).toInt()
     val janelaA = altura + margem * 2
@@ -73,6 +83,7 @@ class IlhaView(contexto: Context) : View(contexto) {
     init {
         contentDescription = DESCRICAO_DITAR
         fundo.setShadowLayer(10 * dp, 0f, 3 * dp, 0x99000000.toInt())
+        sombra.setShadowLayer(8 * dp, 0f, 3 * dp, 0x661E40AF)
         setLayerType(LAYER_TYPE_HARDWARE, null)
     }
 
@@ -151,15 +162,18 @@ class IlhaView(contexto: Context) : View(contexto) {
         capsula.reset()
         capsula.addRoundRect(rect, raio, raio, Path.Direction.CW)
 
-        fundo.color = if (modo == Modo.DITAR) 0xF00F172A.toInt() else 0xF8080B12.toInt()
-        canvas.drawPath(capsula, fundo)
-        // contorno da cápsula: acende azul com a voz enquanto grava
-        borda.strokeWidth = 1 * dp
-        borda.color = if (modo == Modo.GRAVANDO) {
-            val a = (0.25f + nivel * 0.6f).coerceAtMost(0.9f)
-            ((a * 255).toInt() shl 24) or 0x3B82F6
-        } else 0x24FFFFFF
-        canvas.drawPath(capsula, borda)
+        if (modo == Modo.DITAR) desenharVidro(canvas) else {
+            fundo.color = 0xF8080B12.toInt()
+            canvas.drawPath(capsula, fundo)
+            // contorno da cápsula: acende azul com a voz enquanto grava
+            borda.shader = null
+            borda.strokeWidth = 1 * dp
+            borda.color = if (modo == Modo.GRAVANDO) {
+                val a = (0.25f + nivel * 0.6f).coerceAtMost(0.9f)
+                ((a * 255).toInt() shl 24) or 0x3B82F6
+            } else 0x24FFFFFF
+            canvas.drawPath(capsula, borda)
+        }
 
         canvas.save()
         canvas.clipPath(capsula)
@@ -174,17 +188,41 @@ class IlhaView(contexto: Context) : View(contexto) {
         if (!repousou || modo != Modo.DITAR || aparece < 1f) postInvalidateOnAnimation()
     }
 
+    /** Vidro azulado: sombra só por fora, corpo translúcido, borda com reflexo e brilho no topo. */
+    private fun desenharVidro(c: Canvas) {
+        c.save(); c.clipOutPath(capsula); c.drawPath(capsula, sombra); c.restore()
+        val h = rect.height()
+        val bl = rect.left + h * 0.18f; val bt = rect.top + h * 0.07f
+        // gradientes só são recriados quando a cápsula mudou (evita alocar a cada quadro parado)
+        if (!vidroEm.equals(rect)) {
+            vidroEm.set(rect)
+            vidroShader = RadialGradient(rect.centerX(), rect.top + h * 1.1f, h * 1.2f,
+                intArrayOf(0x7360A5FA, 0x1F3B82F6, 0x1F3B82F6), floatArrayOf(0f, 0.65f, 1f), Shader.TileMode.CLAMP)
+            brilhoShader = LinearGradient(0f, bt, 0f, bt + h * 0.38f, 0x8CFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
+            bordaShader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
+                intArrayOf(0xD9FFFFFF.toInt(), 0x14FFFFFF, 0x0AFFFFFF, 0x80FFFFFF.toInt()),
+                floatArrayOf(0f, 0.4f, 0.6f, 1f), Shader.TileMode.CLAMP)
+        }
+        vidro.shader = vidroShader
+        c.drawPath(capsula, vidro)
+        // brilho no topo, como luz batendo numa gota
+        c.save(); c.clipPath(capsula)
+        brilho.shader = brilhoShader
+        c.drawOval(bl, bt, rect.right - h * 0.18f, bt + h * 0.38f, brilho)
+        c.restore()
+        // borda: clara no alto à esquerda, some no meio e volta embaixo à direita
+        borda.strokeWidth = 1 * dp
+        borda.color = 0xFFFFFFFF.toInt()
+        borda.shader = bordaShader
+        c.drawPath(capsula, borda)
+    }
+
     private fun desenharDitar(c: Canvas, alfa: Int) {
-        val w = 14 * dp + 5 * dp + texto.measureText("Ditar")
-        var x = rect.centerX() - w / 2
-        val cy = rect.centerY()
-        icone.setTint(0xFF93C5FD.toInt())
+        val cx = rect.centerX(); val cy = rect.centerY()
+        icone.setTint(0xFFEFF6FF.toInt())
         icone.alpha = alfa
-        icone.setBounds(x.toInt(), (cy - 7 * dp).toInt(), (x + 14 * dp).toInt(), (cy + 7 * dp).toInt())
+        icone.setBounds((cx - 8 * dp).toInt(), (cy - 8 * dp).toInt(), (cx + 8 * dp).toInt(), (cy + 8 * dp).toInt())
         icone.draw(c)
-        x += 19 * dp
-        texto.color = 0xFFDBEAFE.toInt(); texto.alpha = alfa
-        c.drawText("Ditar", x, cy - (texto.ascent() + texto.descent()) / 2, texto)
     }
 
     private fun desenharGravando(c: Canvas, alfa: Int, topo: Float, base: Float, agora: Long) {
