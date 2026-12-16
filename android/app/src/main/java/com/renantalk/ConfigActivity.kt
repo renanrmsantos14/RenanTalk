@@ -14,6 +14,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -31,7 +32,7 @@ import android.widget.TextView
 import android.widget.Toast
 import java.util.concurrent.Executors
 
-/** Configurações: primeiros passos, chave Groq, vocabulário, teste, atualização e versão. */
+/** Configurações: primeiros passos, chave Groq, vocabulário, teste, microfone do PC, atualização e versão. */
 class ConfigActivity : Activity() {
     private val principal = Handler(Looper.getMainLooper())
     private val fundo = Executors.newSingleThreadExecutor()
@@ -45,12 +46,17 @@ class ConfigActivity : Activity() {
     private lateinit var atualizacaoBotao: Button
     private lateinit var acessStatus: TextView
     private lateinit var acessBotao: Button
+    private lateinit var micStatus: TextView
+    private lateinit var micBotao: Button
+    private lateinit var micCartao: View
+    private lateinit var rolagem: ScrollView
     private var novidade: Atualizador.Novidade? = null
     private val dp get() = resources.displayMetrics.density
     private fun px(v: Int) = (v * dp).toInt()
 
     companion object {
         const val EXTRA_EXPLICAR = "explicar_acessibilidade"
+        private const val PEDIDO_MICROFONE_PC = 2
     }
 
     override fun onCreate(estado: Bundle?) {
@@ -68,17 +74,28 @@ class ConfigActivity : Activity() {
         coluna.addView(cartao("Chave Groq", secaoChave()))
         coluna.addView(cartao("Vocabulário", secaoVocabulario()))
         coluna.addView(cartao("Testar", secaoTeste()))
+        micCartao = cartao("Microfone do PC", secaoMicrofonePc())
+        coluna.addView(micCartao)
         coluna.addView(cartao("Atualização", secaoAtualizacao()))
         coluna.addView(texto("O áudio de cada ditado vai só para a Groq transcrever; nada é gravado no aparelho. " +
             "A chave fica cifrada pelo Android Keystore e não sai do celular.", 12f, fraco = true))
-        setContentView(ScrollView(this).apply { addView(coluna); isFillViewport = true })
+        rolagem = ScrollView(this).apply { addView(coluna); isFillViewport = true }
+        setContentView(rolagem)
         tratarResultadoInstalacao(intent)
         if (intent.getBooleanExtra(EXTRA_EXPLICAR, false)) explicarAcessibilidade()
+        if (estado == null) tratarPareamento(intent)
     }
 
     override fun onResume() {
         super.onResume()
         atualizarPassos()
+        MicService.aoMudar = { mostrarMicrofonePc() }
+        mostrarMicrofonePc()
+    }
+
+    override fun onPause() {
+        MicService.aoMudar = null
+        super.onPause()
     }
 
     override fun onWindowFocusChanged(temFoco: Boolean) {
@@ -90,6 +107,7 @@ class ConfigActivity : Activity() {
         super.onNewIntent(intent)
         tratarResultadoInstalacao(intent)
         if (intent.getBooleanExtra(EXTRA_EXPLICAR, false)) explicarAcessibilidade()
+        tratarPareamento(intent)
     }
 
     override fun onDestroy() {
@@ -155,6 +173,7 @@ class ConfigActivity : Activity() {
     override fun onRequestPermissionsResult(codigo: Int, permissoes: Array<out String>, resultados: IntArray) {
         super.onRequestPermissionsResult(codigo, permissoes, resultados)
         atualizarPassos()
+        if (codigo == PEDIDO_MICROFONE_PC) return respostaMicrofonePc(permissoes, resultados)
         if (resultados.firstOrNull() == PackageManager.PERMISSION_DENIED && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
             // negado de vez: só pelas configurações do sistema
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
@@ -302,6 +321,86 @@ class ConfigActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         })
         return caixa
+    }
+
+    // ---------- microfone do PC ----------
+
+    private fun secaoMicrofonePc(): View {
+        val c = coluna()
+        micStatus = texto("", 15f)
+        c.addView(micStatus)
+        c.addView(texto("Leia o QR do PC com a câmera. Ligado, a voz deste celular vira o microfone do PC pelo Wi-Fi, " +
+            "cifrada, mesmo com a tela apagada.", 12f, fraco = true))
+        micBotao = botao("Ligar") { if (MicService.ligado) MicService.desligar(this) else ligarMicrofonePc() }
+        c.addView(micBotao, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
+        return c
+    }
+
+    private fun mostrarMicrofonePc() {
+        val pareado = cofre.lerMicrofone().isNotEmpty()
+        val estado = when {
+            !pareado -> MicProtocolo.Estado.NAO_PAREADO
+            else -> MicService.estado
+        }
+        micStatus.text = when (estado) {
+            MicProtocolo.Estado.NAO_PAREADO -> "Não pareado"
+            MicProtocolo.Estado.DESLIGADO -> "Pareado, desligado"
+            MicProtocolo.Estado.CONECTANDO -> "Conectando…"
+            MicProtocolo.Estado.CONECTADO -> "Conectado"
+            MicProtocolo.Estado.SEM_RESPOSTA -> "PC não responde"
+        }
+        micStatus.setTextColor(getColor(if (estado == MicProtocolo.Estado.SEM_RESPOSTA) R.color.erro else R.color.texto))
+        micBotao.text = if (MicService.ligado) "Desligar" else "Ligar"
+        micBotao.visibility = if (pareado) View.VISIBLE else View.GONE
+    }
+
+    private fun ligarMicrofonePc() {
+        val faltam = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (faltam.isEmpty()) MicService.ligar(this) else requestPermissions(faltam.toTypedArray(), PEDIDO_MICROFONE_PC)
+    }
+
+    /** Sem notificação dá para ligar (o botão da tela desliga); sem microfone, não. */
+    private fun respostaMicrofonePc(permissoes: Array<out String>, resultados: IntArray) {
+        if (resultados.isEmpty()) return // pedido interrompido
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            MicService.ligar(this)
+        } else if (Manifest.permission.RECORD_AUDIO in permissoes &&
+            !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
+
+    /** O QR do PC abre o app com renantalk://mic?…: valida, guarda cifrado e mostra a seção. */
+    private fun tratarPareamento(intent: Intent?) {
+        val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
+        // reaberto pelos recentes: o link antigo não pode sobrescrever um pareamento mais novo
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val par = MicProtocolo.ler(uri)
+        if (par == null) {
+            Toast.makeText(this, "QR do PC inválido.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (uri == cofre.lerMicrofone()) return concluirPareamento()
+        // qualquer página ou app pode abrir este link: só troca de PC com o seu toque
+        AlertDialog.Builder(this)
+            .setTitle("Parear com este PC?")
+            .setMessage("${par.hosts.joinToString()}\n\nSua voz passará a ser enviada para ele. Só aceite se você acabou de ler o QR no seu computador.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Parear") { _, _ ->
+                MicService.desligar(this) // ligado com o pareamento antigo
+                cofre.salvarMicrofone(uri)
+                concluirPareamento()
+            }
+            .show()
+    }
+
+    private fun concluirPareamento() {
+        Toast.makeText(this, "PC pareado.", Toast.LENGTH_SHORT).show()
+        mostrarMicrofonePc()
+        rolagem.post { rolagem.smoothScrollTo(0, micCartao.top) }
     }
 
     // ---------- atualização ----------

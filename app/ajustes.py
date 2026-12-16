@@ -24,6 +24,7 @@ PADROES = {"volume": 60, "microfone": "", "idioma": "pt", "atalho_ditar": "ctrl+
            "luz": {"ligada": True, "cor": "azul", "espessura": "media", "posicao": "embaixo"},
            "tema": "sistema", "notificacoes": True, "abaixar_outros": False, "volume_outros": 30,
            "microfone_pronto": False,  # True = microfone sempre ligado: começa na hora, mas o ícone de mic fica aceso
+           "microfone_pc": False,  # Windows: recebe a voz do celular e toca no VB-CABLE (microfone.py)
            "saida_aberta_min": 5,  # minutos que a saída do bipe fica aberta após o último bipe; 0 = abre a cada bipe
            "comandos": {c: True for c in COMANDOS},
            "atalho_traduzir": "shift+win", "atalho_corrigir": "alt+win+c", "modo": "literal",
@@ -208,7 +209,7 @@ def normalizar(bruto) -> dict:
     dados["comandos"] = _normalizar_comandos(dados["comandos"])
     if dados["tema"] not in TEMAS:
         dados["tema"] = PADROES["tema"]
-    for chave in ("notificacoes", "abaixar_outros", "microfone_pronto"):
+    for chave in ("notificacoes", "abaixar_outros", "microfone_pronto", "microfone_pc"):
         if not isinstance(dados[chave], bool):
             dados[chave] = PADROES[chave]
     return dados

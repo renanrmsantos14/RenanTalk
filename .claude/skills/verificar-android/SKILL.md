@@ -1,11 +1,12 @@
 ---
 name: verificar-android
-description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, ilha, contorno, gravador): lógica das animações e travadas medidas por quadro. Use após mudar android/**, ou quando pedirem para testar a bolha ou a suavidade no celular."
+description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, ilha, contorno, gravador): lógica das animações e travadas medidas por quadro. Use após mudar android/**, ou quando pedirem para testar a bolha, a suavidade ou o microfone do celular no aparelho."
 ---
 # Verificar Android (bolha do ditado)
 
 ## Cobre
 - `android/app/src/main/java/com/renantalk/`: `BolhaService.kt`, `IlhaView.kt`, `ContornoView.kt`, `Gravador.kt`, `Regras.kt`.
+- Microfone do celular: `MicService.kt`, `MicProtocolo.kt`, `ConfigActivity.kt` (pareamento e botão), `Cofre.kt`, `AndroidManifest.xml`.
 
 ## Preparar
 - Build e testes de unidade só no CI (`testDebugUnitTest`, `assembleDebug`); não há Gradle local. O APK chega pelo release depois do merge; o Renan instala.
@@ -24,3 +25,13 @@ description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, 
 - Nenhuma travada > 50 ms ao abrir ou soltar (antes: ~400 ms e ~140 ms, microfone abrindo/liberando na thread principal).
 - Cápsula larga sempre escura: o vidro só aparece quando ela já é quase um círculo.
 - Escrevendo e ✓ exigem fala real: peça ao Renan um ditado de verdade.
+
+## Microfone do celular (com o PC na mesma rede)
+Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lógica de pacote: `MicProtocoloTest.kt` no CI, com o vetor `docs/features/microfone-pc/vetor.txt` também lido por `tests/test_microfone.py`.
+1. Ler o QR com a câmera → o app abre pareado, com a seção do microfone e o botão "Ligar".
+2. Ligar e falar → notificação "Microfone do PC ligado"; a janela do PC diz "Recebendo áudio" e a barra de `CABLE Output` se mexe nas configurações de som.
+3. Apagar a tela por 1 min → o áudio continua.
+4. Segurar a bolha com o microfone ligado → "Microfone em uso", sem travar.
+5. "Parar" na notificação → o PC volta a "Aguardando o celular".
+6. "Novo código" no PC → o celular antigo para de chegar; ler o QR novo volta a funcionar.
+7. Desligar e ligar o RenanTalk do PC no meio do envio → o áudio volta sem parear de novo.

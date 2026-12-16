@@ -364,6 +364,7 @@ class BolhaService : AccessibilityService() {
     }
 
     private fun comecar() {
+        if (MicService.ligado) return avisar("Microfone em uso") // indo para o PC
         alvo = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         gravador.comecar()
         fase = Fase.GRAVANDO

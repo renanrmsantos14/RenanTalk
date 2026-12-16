@@ -22,6 +22,17 @@ A transcrição usa o **Whisper large-v3 na Groq**, com ótima precisão em port
 - Apertar outra tecla junto (ex.: Ctrl + Win + →) cancela o ditado e deixa o atalho do Windows funcionar.
 - Gravações muito curtas ou em silêncio são ignoradas (o Whisper costuma inventar texto quando recebe silêncio).
 
+## Microfone do celular (Windows)
+
+A voz do celular (app Android do RenanTalk) chega ao PC como um microfone, pelo Wi-Fi local, cifrada.
+
+1. Instale o [VB-CABLE](https://vb-audio.com/Cable/) como administrador e reinicie o PC.
+2. Em **Configurações… → Celular**, marque "Usar o celular como microfone" (desligado por padrão; desligado, nenhuma porta fica aberta).
+3. Aponte a câmera do celular para o QR code e toque no link: o app abre já pareado. Se o Windows perguntar, permita o Python na rede privada (porta 47800/UDP).
+4. No celular, toque em **Ligar**. No programa que vai ouvir, escolha o microfone **CABLE Output**.
+
+"Novo código" troca a chave: o celular precisa parear de novo. Celular e PC precisam estar na mesma rede; se o IP do PC mudar, desligue, ligue e leia o QR outra vez.
+
 ## Instalação
 
 Requisitos: Windows 10/11, Python 3.10+ e uma chave gratuita da Groq ([console.groq.com/keys](https://console.groq.com/keys)).

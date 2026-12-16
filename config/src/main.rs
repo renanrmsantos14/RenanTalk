@@ -320,7 +320,7 @@ fn ajustes() -> Value {
     if !a.get("tema").and_then(Value::as_str).map_or(false, |t| TEMAS.contains(&t)) {
         a.insert("tema".into(), json!("sistema"));
     }
-    for (chave, padrao) in [("notificacoes", true), ("abaixar_outros", false)] {
+    for (chave, padrao) in [("notificacoes", true), ("abaixar_outros", false), ("microfone_pc", false)] {
         if !a.get(chave).map_or(false, Value::is_boolean) {
             a.insert(chave.into(), json!(padrao));
         }
@@ -387,7 +387,7 @@ fn salvar_ajustes(valores: serde_json::Map<String, Value>) -> Value {
         }
         a.insert("tema".into(), json!(t));
     }
-    for chave in ["notificacoes", "abaixar_outros"] {
+    for chave in ["notificacoes", "abaixar_outros", "microfone_pc"] {
         if let Some(n) = valores.get(chave).and_then(Value::as_bool) {
             a.insert(chave.into(), json!(n));
         }
@@ -729,12 +729,38 @@ fn offline_baixar() -> Value {
     json!({ "ok": r.is_ok() })
 }
 
+/// Microfone do celular (só Windows): o ditado grava o estado em microfone_estado.json (ver app/microfone.py).
+/// Estado de um ditado que não está mais rodando vale como "parado".
+#[tauri::command]
+fn mic_estado() -> Value {
+    if !cfg!(windows) {
+        return json!({ "suportado": false });
+    }
+    let ler = |nome: &str| fs::read_to_string(pasta().join(nome)).unwrap_or_default();
+    let v: Value = serde_json::from_str(&ler("microfone_estado.json")).unwrap_or_default();
+    let pid: Option<u32> = ler("ditado.pid").trim().parse().ok();
+    let rodando = pid.map_or(false, |p| memoria_mb(p).is_some() && v["pid"].as_u64() == Some(u64::from(p)));
+    let texto = |chave: &str| if rodando { v[chave].as_str().unwrap_or_default() } else { "" };
+    let ativo = ler_ajustes_arquivo().get("microfone_pc").and_then(Value::as_bool).unwrap_or(false);
+    let estado = if rodando { texto("estado") } else { "parado" };
+    json!({ "suportado": true, "ativo": ativo, "estado": estado, "detalhe": texto("detalhe"), "qr": texto("qr") })
+}
+
+/// Troca a chave do pareamento; o ditado percebe e reabre o receptor com o QR novo.
+#[tauri::command]
+async fn mic_nova_chave() -> Value {
+    let c = ctx();
+    let saida = sem_janela(Command::new(&c.python).arg(c.app.join("microfone.py")).arg("nova-chave").current_dir(&c.app)).output();
+    json!({ "ok": saida.map_or(false, |o| o.status.success()) })
+}
+
 #[tauri::command]
 fn abrir(alvo: String) -> Value {
     let destino = match alvo.as_str() {
         "log" => pasta().join("ditado.log").to_string_lossy().into_owned(),
         "repo" => REPO_URL.into(),
         "groq" => "https://console.groq.com/keys".into(),
+        "vbcable" => "https://vb-audio.com/Cable/".into(),
         _ => return json!({ "ok": false }),
     };
     let r = if cfg!(windows) {
@@ -796,7 +822,7 @@ fn main() {
         iniciar_ditado(&ctx().app);
     }
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![estado, ajustes, salvar_ajustes, historico_listar, historico_editar, historico_excluir, historico_apagar_tudo, salvar_vocab, inicio, sugestao_resolver, substituicoes_ler, substituicoes_salvar, salvar_chave, atualizar, offline_estado, offline_baixar, abrir, mostrar, fechar])
+        .invoke_handler(tauri::generate_handler![estado, ajustes, salvar_ajustes, historico_listar, historico_editar, historico_excluir, historico_apagar_tudo, salvar_vocab, inicio, sugestao_resolver, substituicoes_ler, substituicoes_salvar, salvar_chave, atualizar, offline_estado, offline_baixar, mic_estado, mic_nova_chave, abrir, mostrar, fechar])
         .setup(|app| {
             // a janela vem do tauri.conf.json com "create": false (o popup usa o mesmo binário sem ela)
             tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.build()?;
