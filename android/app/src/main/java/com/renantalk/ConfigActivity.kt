@@ -30,6 +30,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.util.concurrent.Executors
 
 /** Configurações: primeiros passos, chave Groq, vocabulário, teste, microfone do PC, atualização e versão. */
@@ -329,10 +332,12 @@ class ConfigActivity : Activity() {
         val c = coluna()
         micStatus = texto("", 15f)
         c.addView(micStatus)
-        c.addView(texto("Leia o QR do PC com a câmera. Ligado, a voz deste celular vira o microfone do PC pelo Wi-Fi, " +
+        c.addView(texto("No PC, abra Configurações → Celular e leia o QR aqui. Ligado, a voz deste celular vira o microfone do PC pelo Wi-Fi, " +
             "cifrada, mesmo com a tela apagada.", 12f, fraco = true))
         micBotao = botao("Ligar") { if (MicService.ligado) MicService.desligar(this) else ligarMicrofonePc() }
         c.addView(micBotao, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
+        c.addView(botao("Ler QR do PC") { lerQr() })
+        c.addView(botao("Colar código") { colarCodigo() })
         return c
     }
 
@@ -378,6 +383,30 @@ class ConfigActivity : Activity() {
         val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
         // reaberto pelos recentes: o link antigo não pode sobrescrever um pareamento mais novo
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        parear(uri)
+    }
+
+    /** Leitor do Google (Play Services): não pede permissão de câmera. A câmera do celular nem sempre abre o link. */
+    private fun lerQr() {
+        val opcoes = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(this, opcoes).startScan()
+            .addOnSuccessListener { parear(it.rawValue.orEmpty()) }
+            .addOnFailureListener {
+                Toast.makeText(this, "Leitor indisponível. Use \"Colar código\".", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun colarCodigo() {
+        val campo = EditText(this).apply { hint = "renantalk://mic?…" }
+        AlertDialog.Builder(this)
+            .setTitle("Colar código do PC")
+            .setView(campo)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("OK") { _, _ -> parear(campo.text.toString().trim()) }
+            .show()
+    }
+
+    private fun parear(uri: String) {
         val par = MicProtocolo.ler(uri)
         if (par == null) {
             Toast.makeText(this, "QR do PC inválido.", Toast.LENGTH_LONG).show()
