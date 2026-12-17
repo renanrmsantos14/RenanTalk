@@ -87,7 +87,7 @@ def restaurar_volume() -> None:
 
 def sair() -> None:
     with contextlib.suppress(Exception):  # sair no meio do ditado não deixa os outros apps baixos
-        fila_volume.submit(restaurar_volume).result(timeout=3)
+        fila_volume.submit(restaurar_volume).result(timeout=8)  # a rampa de volta leva SUBIR_S + o tempo de cada chamada
     if WINDOWS:
         with contextlib.suppress(Exception):  # fecha a porta e deixa o estado "desligado" para a janela
             microfone.desligar()

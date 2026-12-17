@@ -10,7 +10,7 @@ import winsound
 import keyboard
 
 import ajustes
-from comum import TERMINAIS, log
+from comum import DESCER_S, SUBIR_S, TERMINAIS, log, rampa
 from bandeja import Bandeja  # noqa: F401  (reexportado para o ditado)
 from luz import Luz  # noqa: F401
 
@@ -310,45 +310,56 @@ def _sessoes() -> list:
     return [s for s in AudioUtilities.GetAllSessions() if s.ProcessId not in (0, os.getpid())]
 
 
+def _rampa(itens: list, segundos: float) -> set:
+    """Leva cada (sessão, de, para) ao volume `para` aos poucos. Devolve as posições em `itens` que falharam."""
+    return rampa(itens, segundos, lambda it, t: it[0].SimpleAudioVolume.SetMasterVolume(
+        it[1] + (it[2] - it[1]) * t, None))
+
+
 def abaixar_outros(fator: float) -> list:
-    """Põe cada app com som em `fator` do volume atual. Devolve o que mudou, para restaurar_outros.
+    """Põe cada app com som em `fator` do volume atual, aos poucos. Devolve o que mudou, para restaurar_outros.
 
     Chamada sempre da mesma thread (a fila de volume do ditado.pyw): as sessões são objetos COM dela."""
-    feitos = []
     try:
         sessoes = _sessoes()
     except Exception as e:  # noqa: BLE001 - COM levanta tipos variados; o ditado não pode parar por isso
         log(f"abaixar volume: {e!r}")
-        return feitos
+        return []
+    alvos = []
     for s in sessoes:  # uma sessão com erro não impede abaixar as outras
         try:
-            v = s.SimpleAudioVolume
-            antes = _pendentes.get(s.Identifier, v.GetMasterVolume())
-            v.SetMasterVolume(antes * fator, None)
-            _pendentes.pop(s.Identifier, None)
-            feitos.append((s.Identifier, antes))
+            atual = s.SimpleAudioVolume.GetMasterVolume()
+            antes = _pendentes.get(s.Identifier, atual)
+            alvos.append((s, atual, antes * fator, s.Identifier, antes))
         except Exception as e:  # noqa: BLE001
             log(f"abaixar volume: {e!r}")
+    falhou = _rampa(alvos, DESCER_S)
+    feitos = []
+    for i, (_, _, _, ident, antes) in enumerate(alvos):
+        if i not in falhou:
+            _pendentes.pop(ident, None)
+        feitos.append((ident, antes))  # mesmo na falha: pode ter descido parte do caminho, a restauração acerta
     return feitos
 
 
 def restaurar_outros(feitos: list) -> None:
-    """Volta sempre o volume de antes (como no Linux), pelas sessões de agora: o app que fechou e abriu de novo
-    tem sessão nova. O que não está aberto fica pendente para o próximo ditado."""
+    """Volta sempre o volume de antes (como no Linux), aos poucos, pelas sessões de agora: o app que fechou e
+    abriu de novo tem sessão nova. O que não está aberto fica pendente para o próximo ditado."""
     falta = dict(feitos)
     try:
         sessoes = _sessoes()
     except Exception as e:  # noqa: BLE001
         log(f"restaurar volume: {e!r}")
         sessoes = []
-    voltaram = set()
+    itens = []
     for s in sessoes:
         try:
             if s.Identifier in falta and s.State != _EXPIRADA:
-                s.SimpleAudioVolume.SetMasterVolume(falta[s.Identifier], None)
-                voltaram.add(s.Identifier)
+                itens.append((s, s.SimpleAudioVolume.GetMasterVolume(), falta[s.Identifier], s.Identifier))
         except Exception as e:  # noqa: BLE001
             log(f"restaurar volume: {e!r}")
+    falhou = _rampa(itens, SUBIR_S)
+    voltaram = {it[3] for i, it in enumerate(itens) if i not in falhou}
     _pendentes.update({k: v for k, v in falta.items() if k not in voltaram})
 
 

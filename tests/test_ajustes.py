@@ -445,6 +445,34 @@ class Ditado(unittest.TestCase):
         self.assertEqual(volumes, {50: [19661, 19661], 40: [16384]})
 
     @unittest.skipIf(sys.platform == "win32", "usa o pactl do Linux")
+    def test_volume_desce_e_sobe_aos_poucos(self):
+        """Sem degrau: vários passos, sempre no mesmo sentido, terminando no valor exato."""
+        plat = self.d.plat
+        volumes = {36: [65536]}
+        passos = []
+
+        def pactl(cmd, **_):
+            if cmd[1] == "set-sink-input-volume":
+                volumes[int(cmd[2])] = [int(v) for v in cmd[3:]]
+                passos.append(volumes[int(cmd[2])][0])
+                return mock.Mock()
+            lista = [{"index": i, "properties": {}, "volume": {"mono": {"value": v[0]}}} for i, v in volumes.items()]
+            return mock.Mock(stdout=json.dumps(lista).encode())
+
+        with mock.patch.object(plat.subprocess, "run", side_effect=pactl), \
+                mock.patch("comum.time.sleep") as dorme:
+            feitos = plat.abaixar_outros(0.45)
+            descida, passos[:] = passos[:], []
+            plat.restaurar_outros(feitos)
+        self.assertGreater(len(descida), 5)
+        self.assertEqual(descida, sorted(descida, reverse=True))
+        self.assertEqual(descida[-1], round(65536 * 0.45))
+        self.assertGreater(len(passos), 5)
+        self.assertEqual(passos, sorted(passos))
+        self.assertEqual(passos[-1], 65536)
+        self.assertAlmostEqual(sum(c.args[0] for c in dorme.call_args_list), plat.DESCER_S + plat.SUBIR_S)
+
+    @unittest.skipIf(sys.platform == "win32", "usa o pactl do Linux")
     def test_abaixar_sem_pactl_nao_impede_o_ditado(self):
         plat = self.d.plat
         with mock.patch.object(plat.subprocess, "run", side_effect=FileNotFoundError("pactl")):

@@ -55,6 +55,34 @@ def log(msg: str) -> None:
         pass
 
 
+# Volume dos outros apps muda aos poucos, não num degrau: descer rápido (a fala começa já) e subir mais devagar.
+DESCER_S, SUBIR_S, PASSOS = 0.25, 0.5, 12
+
+
+def rampa(itens: list, segundos: float, aplicar) -> set:
+    """Chama aplicar(item, t) com t subindo até 1 numa curva suave (começa e termina devagar), em `segundos`.
+
+    Todos os itens andam juntos, passo a passo. Item que falha (o app fechou) sai da rampa; devolve os
+    índices em `itens` dos que falharam."""
+    falhou = set()
+    if not itens:
+        return falhou
+    for p in range(1, PASSOS + 1):
+        t = p / PASSOS
+        t = t * t * (3 - 2 * t)
+        for i, item in enumerate(itens):
+            if i in falhou:
+                continue
+            try:
+                aplicar(item, t)
+            except Exception as e:  # noqa: BLE001 - pactl e COM levantam tipos variados; o ditado não pode parar
+                log(f"volume: {e!r}")
+                falhou.add(i)
+        if p < PASSOS:
+            time.sleep(segundos / (PASSOS - 1))
+    return falhou
+
+
 def abrir(alvo: str) -> None:
     """Abre arquivo ou URL no programa padrão do sistema."""
     if WINDOWS:
