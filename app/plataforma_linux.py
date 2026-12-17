@@ -26,8 +26,8 @@ from Xlib.protocol import rq  # noqa: E402
 
 import ajustes  # noqa: E402
 import bandeira  # noqa: E402
-from comum import (ARQ_LOG, ICONE_PNG, NOME, PASTA, TERMINAIS, abrir, abrir_configuracoes,  # noqa: E402
-                   definir_inicio_automatico, inicio_automatico, log)
+from comum import (ARQ_LOG, DESCER_S, ICONE_PNG, NOME, PASTA, SUBIR_S, TERMINAIS, abrir,  # noqa: E402
+                   abrir_configuracoes, definir_inicio_automatico, inicio_automatico, log, rampa)
 
 _trava_arquivo = None
 
@@ -55,57 +55,79 @@ def _app(e: dict) -> str | None:
     return (e.get("properties") or {}).get("application.name")
 
 
+def _canais(e: dict | None) -> list[int]:
+    return [c["value"] for c in (e or {}).get("volume", {}).values()]
+
+
+def _rampa(itens: list, segundos: float) -> set:
+    """Leva cada (indice, de, para) ao volume `para` aos poucos. Devolve os índices dos fluxos que falharam."""
+    falhou = rampa(itens, segundos, lambda it, t: _definir_volume(
+        it[0], [round(a + (b - a) * t) for a, b in zip(it[1], it[2])]))
+    return {itens[i][0] for i in falhou}
+
+
 def abaixar_outros(fator: float) -> list:
-    """Põe cada app que toca som em `fator` do volume atual. Devolve o que mudou, para restaurar_outros.
+    """Põe cada app que toca som em `fator` do volume atual, aos poucos. Devolve o que mudou, para restaurar_outros.
 
     O bipe de início ainda pode estar tocando: pula o fluxo do nosso processo quando o servidor informa o
     `application.process.id`. O bipe de fim sai num fluxo novo, que não está nesta lista."""
-    feitos = []
     try:
         entradas = _sink_inputs()
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         log(f"abaixar volume: {e!r}")
-        return feitos
-    for e in entradas:  # um fluxo que sumiu ou sem volume não impede abaixar os outros
+        return []
+    alvos = []
+    for e in entradas:  # um fluxo sem volume ou malformado não impede abaixar os outros
         try:
             if str(e.get("properties", {}).get("application.process.id")) == str(os.getpid()):
                 continue  # os bipes do RenanTalk ficam no volume dos ajustes
-            antes = [c["value"] for c in e["volume"].values()]
-            if not antes:
+            atual = _canais(e)
+            if not atual:
                 continue
+            antes = atual
             pendente = _pendentes.get(_app(e))
-            if pendente and len(pendente) == len(antes):
+            if pendente and len(pendente) == len(atual):
                 antes = pendente
-            _definir_volume(e["index"], [round(v * fator) for v in antes])
-            _pendentes.pop(_app(e), None)  # só some depois de abaixar: se o fluxo sumiu no meio, continua pendente
-            feitos.append((e["index"], _app(e), antes))
-        except (OSError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as err:
+            alvos.append((e["index"], _app(e), atual, antes, [round(v * fator) for v in antes]))
+        except (KeyError, TypeError, AttributeError) as err:
             log(f"abaixar volume: {err!r}")
+    falhou = _rampa([(i, atual, depois) for i, _, atual, _, depois in alvos], DESCER_S)
+    feitos = []
+    for indice, app, _, antes, _ in alvos:
+        if indice in falhou:
+            continue  # o fluxo sumiu no meio: se estava pendente, continua pendente
+        _pendentes.pop(app, None)
+        feitos.append((indice, app, antes))
     return feitos
 
 
 def restaurar_outros(feitos: list) -> None:
-    """Volta sempre o volume de antes. Não dá para respeitar o que mudou no meio: o Spotify reage à mudança
-    de fora e mexe no próprio volume, e ficaria no valor errado.
+    """Volta sempre o volume de antes, aos poucos. Não dá para respeitar o que mudou no meio: o Spotify reage à
+    mudança de fora e mexe no próprio volume, e ficaria no valor errado.
 
     Fluxo que sumiu (o app fechou ou trocou de fluxo): acerta o fluxo novo do mesmo app ou fica pendente."""
-    sumiram = {}
-    restaurados = set()
-    for indice, app, antes in feitos:
-        try:
-            _definir_volume(indice, antes)
-            restaurados.add(indice)
-        except (OSError, subprocess.SubprocessError) as e:
-            log(f"restaurar volume: {e!r}")
-            if app:
-                sumiram[app] = antes
-    if not sumiram:
-        return
     try:
         entradas = _sink_inputs()
     except (OSError, ValueError, subprocess.SubprocessError):
-        entradas = []
-    for e in entradas:
+        entradas = None  # sem a lista, tenta cada fluxo direto no volume de antes
+    atuais = {e.get("index"): e for e in entradas or []}
+    sumiram = {}
+    itens = []
+    for indice, app, antes in feitos:
+        if entradas is not None and indice not in atuais:
+            if app:
+                sumiram[app] = antes
+            continue
+        atual = _canais(atuais.get(indice))
+        itens.append((indice, atual if len(atual) == len(antes) else antes, antes))
+    falhou = _rampa(itens, SUBIR_S)
+    restaurados = {it[0] for it in itens} - falhou
+    for indice, app, antes in feitos:
+        if indice in falhou and app:
+            sumiram[app] = antes
+    if not sumiram:
+        return
+    for e in entradas or []:
         # fluxo já restaurado acima não leva o volume de outro fluxo do mesmo app (vários "Chromium", abas do Firefox)
         if _app(e) in sumiram and e.get("index") not in restaurados:
             antes = sumiram[_app(e)]
