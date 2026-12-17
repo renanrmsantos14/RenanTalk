@@ -338,7 +338,7 @@ def abaixar_outros(fator: float) -> list:
     for i, (_, _, _, ident, antes) in enumerate(alvos):
         if i not in falhou:
             _pendentes.pop(ident, None)
-            feitos.append((ident, antes))
+        feitos.append((ident, antes))  # mesmo na falha: pode ter descido parte do caminho, a restauração acerta
     return feitos
 
 

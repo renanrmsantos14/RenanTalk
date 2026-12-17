@@ -94,10 +94,9 @@ def abaixar_outros(fator: float) -> list:
     falhou = _rampa([(i, atual, depois) for i, _, atual, _, depois in alvos], DESCER_S)
     feitos = []
     for indice, app, _, antes, _ in alvos:
-        if indice in falhou:
-            continue  # o fluxo sumiu no meio: se estava pendente, continua pendente
-        _pendentes.pop(app, None)
-        feitos.append((indice, app, antes))
+        if indice not in falhou:
+            _pendentes.pop(app, None)  # se o fluxo sumiu no meio, continua pendente
+        feitos.append((indice, app, antes))  # mesmo na falha: pode ter descido parte do caminho, a restauração acerta
     return feitos
 
 
@@ -127,7 +126,11 @@ def restaurar_outros(feitos: list) -> None:
             sumiram[app] = antes
     if not sumiram:
         return
-    for e in entradas or []:
+    try:
+        entradas = _sink_inputs()  # de novo: o app pode ter reaberto durante a rampa
+    except (OSError, ValueError, subprocess.SubprocessError):
+        entradas = []
+    for e in entradas:
         # fluxo já restaurado acima não leva o volume de outro fluxo do mesmo app (vários "Chromium", abas do Firefox)
         if _app(e) in sumiram and e.get("index") not in restaurados:
             antes = sumiram[_app(e)]
