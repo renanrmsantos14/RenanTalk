@@ -7,7 +7,7 @@ Ligar "Microfone do PC" no RenanTalk do celular e a voz chegar como microfone no
 Webcam, acesso pela internet, cabo USB, driver próprio, Linux, bolha flutuante e atalho no painel do Android. O ditado não muda.
 
 ## Desenho
-- PC (`app/microfone.py`): recebe UDP na rede local, confere e decifra cada pacote (AES-GCM, chave que só viaja no QR, contador contra repetição) e toca em `CABLE Input` (VB-CABLE). Áudio PCM 16 bits, mono, 48 kHz, blocos de 10 ms, fila de no máximo ~60 ms.
+- PC (`app/microfone.py`): recebe UDP na rede local, confere e decifra cada pacote (AES-GCM, chave que só viaja no QR, contador contra repetição) e toca em `CABLE Input` (VB-CABLE). Áudio PCM 16 bits, mono, 48 kHz, blocos de 10 ms. `app/voz.py` tira o ruído de fundo, realça a fala e nivela o volume (alvo -20 dBFS, pico até -1 dBFS); a fila guarda 40 ms e chega a 120 ms quando o Wi-Fi oscila (teto de 160 ms).
 - PC (janela de configurações): seção "Microfone do celular" com liga/desliga (desligado por padrão; desligado = nenhuma porta aberta), QR code, estado (sem VB-CABLE, aguardando, recebendo) e link para baixar o VB-CABLE.
 - Android: a câmera do celular lê o QR (`renantalk://mic?...`) e abre o app, que guarda o pareamento no Cofre. A tela do app tem o botão ligar/desligar. Um serviço em primeiro plano mantém o envio com a tela apagada, com notificação "Parar".
 - Dependências novas no PC: `cryptography` e `segno` (QR). VB-CABLE é instalado à parte, não vai no pacote.

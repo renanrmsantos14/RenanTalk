@@ -30,6 +30,8 @@ description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, 
 Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lógica de pacote: `MicProtocoloTest.kt` no CI, com o vetor `docs/features/microfone-pc/vetor.txt` também lido por `tests/test_microfone.py`.
 1. Ler o QR com a câmera → o app abre pareado, com a seção do microfone e o botão "Ligar".
 2. Ligar e falar → notificação "Microfone do PC ligado"; a janela do PC diz "Recebendo áudio" e a barra de `CABLE Output` se mexe nas configurações de som.
+   Falar baixo a ~30 cm e depois perto: o volume em `CABLE Output` fica parecido nos dois, sem picotar nem som metálico.
+   Números sem celular: `python3 -m unittest tests.test_microfone` (`VozTratada` mede volume e ruído; `test_fila_*`, a rede).
 3. Apagar a tela por 1 min → o áudio continua.
 4. Segurar a bolha com o microfone ligado → "Microfone em uso", sem travar.
 5. "Parar" na notificação → o PC volta a "Aguardando o celular".
