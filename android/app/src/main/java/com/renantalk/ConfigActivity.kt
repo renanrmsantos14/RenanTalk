@@ -59,6 +59,7 @@ class ConfigActivity : Activity() {
 
     companion object {
         const val EXTRA_EXPLICAR = "explicar_acessibilidade"
+        const val EXTRA_LIGAR_MICROFONE = "ligar_microfone_pc"
         private const val PEDIDO_MICROFONE_PC = 2
     }
 
@@ -86,7 +87,11 @@ class ConfigActivity : Activity() {
         setContentView(rolagem)
         tratarResultadoInstalacao(intent)
         if (intent.getBooleanExtra(EXTRA_EXPLICAR, false)) explicarAcessibilidade()
-        if (estado == null) tratarPareamento(intent)
+        if (estado == null) {
+            tratarPareamento(intent)
+            tratarAtalhoMicrofone(intent)
+        }
+        AtalhoActivity.publicar(this)
     }
 
     override fun onResume() {
@@ -111,6 +116,7 @@ class ConfigActivity : Activity() {
         tratarResultadoInstalacao(intent)
         if (intent.getBooleanExtra(EXTRA_EXPLICAR, false)) explicarAcessibilidade()
         tratarPareamento(intent)
+        tratarAtalhoMicrofone(intent)
     }
 
     override fun onDestroy() {
@@ -365,6 +371,15 @@ class ConfigActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (faltam.isEmpty()) MicService.ligar(this) else requestPermissions(faltam.toTypedArray(), PEDIDO_MICROFONE_PC)
+    }
+
+    /** Atalho do ícone sem PC pareado ou sem permissão: mostra a seção e pede o que falta. */
+    private fun tratarAtalhoMicrofone(intent: Intent) {
+        if (!intent.getBooleanExtra(EXTRA_LIGAR_MICROFONE, false)) return
+        intent.removeExtra(EXTRA_LIGAR_MICROFONE) // não repetir ao voltar para a tela
+        rolagem.post { rolagem.smoothScrollTo(0, micCartao.top) }
+        if (cofre.lerMicrofone().isEmpty()) Toast.makeText(this, "Leia o QR do PC para parear.", Toast.LENGTH_LONG).show()
+        else if (!MicService.ligado) ligarMicrofonePc()
     }
 
     /** Sem notificação dá para ligar (o botão da tela desliga); sem microfone, não. */

@@ -35,6 +35,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Atalhos de segurar o ícone; sem tela -->
+        <activity
+            android:name=".AtalhoActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".MicService"
             android:exported="false"

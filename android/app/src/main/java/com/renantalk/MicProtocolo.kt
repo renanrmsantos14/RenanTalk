@@ -20,6 +20,15 @@ object MicProtocolo {
 
     enum class Estado { NAO_PAREADO, DESLIGADO, CONECTANDO, CONECTADO, SEM_RESPOSTA }
 
+    enum class Atalho { LIGAR, DESLIGAR, ABRIR_APP }
+
+    /** O que o atalho do ícone faz: desliga se está ligado; liga só com PC pareado e microfone permitido. */
+    fun atalho(ligado: Boolean, pareado: Boolean, permissao: Boolean): Atalho = when {
+        ligado -> Atalho.DESLIGAR
+        pareado && permissao -> Atalho.LIGAR
+        else -> Atalho.ABRIR_APP
+    }
+
     /**
      * Lê `renantalk://mic?h=<ip>[,<ip>]&p=<porta>&k=<chave>`; null se inválido. Só endereços da rede local:
      * um link qualquer não pode apontar o microfone para um servidor na internet.

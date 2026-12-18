@@ -57,4 +57,11 @@ class MicProtocoloTest {
         assertEquals(MicProtocolo.Estado.CONECTADO, MicProtocolo.estado(5000, 0, 4000))
         assertEquals(MicProtocolo.Estado.SEM_RESPOSTA, MicProtocolo.estado(7000, 0, 4000))
     }
+
+    @Test fun atalhoDoIcone() {
+        assertEquals(MicProtocolo.Atalho.DESLIGAR, MicProtocolo.atalho(ligado = true, pareado = true, permissao = true))
+        assertEquals(MicProtocolo.Atalho.LIGAR, MicProtocolo.atalho(ligado = false, pareado = true, permissao = true))
+        assertEquals(MicProtocolo.Atalho.ABRIR_APP, MicProtocolo.atalho(ligado = false, pareado = false, permissao = true))
+        assertEquals(MicProtocolo.Atalho.ABRIR_APP, MicProtocolo.atalho(ligado = false, pareado = true, permissao = false))
+    }
 }
