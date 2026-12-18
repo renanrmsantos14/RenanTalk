@@ -6,7 +6,7 @@ description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, 
 
 ## Cobre
 - `android/app/src/main/java/com/renantalk/`: `BolhaService.kt`, `IlhaView.kt`, `ContornoView.kt`, `Gravador.kt`, `Regras.kt`.
-- Microfone do celular: `MicService.kt`, `MicProtocolo.kt`, `ConfigActivity.kt` (pareamento e botão), `Cofre.kt`, `AndroidManifest.xml`.
+- Microfone do celular: `MicService.kt`, `MicProtocolo.kt`, `ConfigActivity.kt` (pareamento e botão), `AtalhoActivity.kt` (atalhos de segurar o ícone), `Cofre.kt`, `AndroidManifest.xml`.
 
 ## Preparar
 - Build e testes de unidade só no CI (`testDebugUnitTest`, `assembleDebug`); não há Gradle local. O APK chega pelo release depois do merge; o Renan instala.
@@ -37,3 +37,12 @@ Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lóg
 5. "Parar" na notificação → o PC volta a "Aguardando o celular".
 6. "Novo código" no PC → o celular antigo para de chegar; ler o QR novo volta a funcionar.
 7. Desligar e ligar o RenanTalk do PC no meio do envio → o áudio volta sem parear de novo.
+
+## Atalhos de segurar o ícone
+Aparecem depois de abrir o app uma vez na versão nova (são registrados na abertura).
+1. Segurar o ícone do RenanTalk → menu com "Microfone do PC" e "Desligar acessibilidade".
+2. "Microfone do PC" com PC pareado e microfone permitido → aviso "Ligando o microfone do PC…", notificação "Microfone do PC ligado" e o PC passa a "Recebendo áudio", sem abrir a tela do app.
+3. "Microfone do PC" de novo → aviso "Microfone do PC desligado" e a notificação some.
+4. Sem PC pareado (ou sem permissão de microfone) → abre o app na seção "Microfone do PC" e pede o QR (ou a permissão).
+5. "Desligar acessibilidade" com a bolha ligada → a bolha some e o RenanTalk aparece desligado em Configurações > Acessibilidade; com ela já desligada → só o aviso "já está desligada".
+6. Repetir o passo 2 com o celular recém-desbloqueado e outro app aberto por cima (o microfone tem que ligar mesmo assim).

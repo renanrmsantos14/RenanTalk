@@ -18,6 +18,7 @@
 | 16/12/2026 | Fica dentro do RenanTalk, não vira app novo | já tem Android nativo e app de PC | Renan |
 | 16/12/2026 | Wi-Fi com QR code | mais simples que USB | Renan |
 | 16/12/2026 | Liga só dentro do app | não misturar com o ditado | Renan |
+| 18/12/2026 | Também liga e desliga pelo atalho de segurar o ícone | pedido do Renan: ligar sem abrir a tela; sem PC pareado ou sem permissão, o atalho abre o app | Renan |
 | 16/12/2026 | VB-CABLE como microfone virtual | driver próprio exige assinatura | Renan (contrato) |
 
 ## Tarefas e provas
