@@ -106,6 +106,7 @@ class MicService : Service() {
         }
         wifi = modos.map { gerente.createWifiLock(it, "renantalk:microfone").apply { acquire() } }
         ligado = true
+        AtalhoActivity.publicar(this)
         mudar(MicProtocolo.Estado.CONECTANDO)
         thread(name = "mic-envio") { enviar(e) }
         thread(name = "mic-retorno") { receber(e) }
@@ -187,6 +188,7 @@ class MicService : Service() {
         wifi.forEach { if (it.isHeld) it.release() }
         cpu?.let { if (it.isHeld) it.release() }
         ligado = false
+        AtalhoActivity.publicar(this)
         mudar(MicProtocolo.Estado.DESLIGADO)
         super.onDestroy()
     }

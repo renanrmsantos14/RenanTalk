@@ -40,9 +40,10 @@ Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lóg
 
 ## Atalhos de segurar o ícone
 Aparecem depois de abrir o app uma vez na versão nova (são registrados na abertura).
-1. Segurar o ícone do RenanTalk → menu com "Microfone do PC" e "Desligar acessibilidade".
-2. "Microfone do PC" com PC pareado e microfone permitido → aviso "Ligando o microfone do PC…", notificação "Microfone do PC ligado" e o PC passa a "Recebendo áudio", sem abrir a tela do app.
-3. "Microfone do PC" de novo → aviso "Microfone do PC desligado" e a notificação some.
+1. Segurar o ícone do RenanTalk → menu com "Mic PC · on/off" e "Acessib. · on/off", cada um com ícone próprio: círculo azul quando ligado, cinza riscado quando desligado. O estado tem que bater com o real (bolha e notificação do microfone).
+2. "Mic PC · off" com PC pareado e microfone permitido → aviso "Ligando o microfone do PC…", notificação "Microfone do PC ligado" e o PC passa a "Recebendo áudio", sem abrir a tela do app.
+3. Segurar o ícone de novo → agora "Mic PC · on" em azul. Tocar → aviso "Microfone do PC desligado", a notificação some e o menu volta a "Mic PC · off".
 4. Sem PC pareado (ou sem permissão de microfone) → abre o app na seção "Microfone do PC" e pede o QR (ou a permissão).
-5. "Desligar acessibilidade" com a bolha ligada → a bolha some e o RenanTalk aparece desligado em Configurações > Acessibilidade; com ela já desligada → só o aviso "já está desligada".
+5. "Acessib. · on" com a bolha ligada → a bolha some, o RenanTalk aparece desligado em Configurações > Acessibilidade e o menu passa a "Acessib. · off"; com ela já desligada → só o aviso "já está desligada".
 6. Repetir o passo 2 com o celular recém-desbloqueado e outro app aberto por cima (o microfone tem que ligar mesmo assim).
+7. Limite conhecido: se o Android matar o app ou segurar a atualização em segundo plano, o estado do menu pode ficar velho até abrir o app; abrir o app corrige. Estado errado com o app recém-aberto é falha.
