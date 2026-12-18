@@ -91,6 +91,7 @@ class BolhaService : AccessibilityService() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         montar()
         ligado = true
+        AtalhoActivity.publicar(this)
         instancia = this
         TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
     }
@@ -117,6 +118,7 @@ class BolhaService : AccessibilityService() {
         esconderLegenda()
         esconderContorno()
         ligado = false
+        AtalhoActivity.publicar(this)
         if (instancia === this) instancia = null
         TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
         super.onDestroy()

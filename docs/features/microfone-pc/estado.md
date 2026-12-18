@@ -19,6 +19,7 @@
 | 16/12/2026 | Wi-Fi com QR code | mais simples que USB | Renan |
 | 16/12/2026 | Liga só dentro do app | não misturar com o ditado | Renan |
 | 18/12/2026 | Também liga e desliga pelo atalho de segurar o ícone | pedido do Renan: ligar sem abrir a tela; sem PC pareado ou sem permissão, o atalho abre o app | Renan |
+| 18/12/2026 | Atalhos do ícone com desenho próprio, nome curto e estado ("Mic PC · on/off", "Acessib. · on/off") | pedido do Renan: ver de relance se está ligado; o atalho é republicado quando o microfone ou a acessibilidade ligam e desligam | Renan |
 | 16/12/2026 | VB-CABLE como microfone virtual | driver próprio exige assinatura | Renan (contrato) |
 
 ## Tarefas e provas
