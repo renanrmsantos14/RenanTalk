@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
@@ -113,11 +114,15 @@ class MicService : Service() {
     @SuppressLint("MissingPermission") // a tela só liga o serviço com RECORD_AUDIO concedida
     private fun enviar(e: Envio) {
         var rec: AudioRecord? = null
+        // com a tela apagada, a prioridade comum atrasa o envio e a voz chega picotada
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         try {
+            // marca os pacotes como voz: o Wi-Fi os passa na frente (WMM)
+            runCatching { e.socket.trafficClass = VOZ_DSCP }
             val minimo = AudioRecord.getMinBufferSize(MicProtocolo.TAXA, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             val r = AudioRecord(
                 MediaRecorder.AudioSource.VOICE_RECOGNITION, MicProtocolo.TAXA,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimo, MicProtocolo.BYTES_BLOCO * 4),
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimo, MicProtocolo.BYTES_BLOCO * 20), // 200 ms de folga: não atrasa, só evita perder fala
             )
             rec = r
             check(r.state == AudioRecord.STATE_INITIALIZED) { "Microfone indisponível." }
@@ -191,6 +196,7 @@ class MicService : Service() {
         private const val CANAL = "microfone-pc"
         private const val AVISO_ID = 2
         private const val SESSAO = "sessao"
+        private const val VOZ_DSCP = 0xB8 // EF
 
         /** Lidos e escritos só na thread principal (tela e bolha). */
         var ligado = false

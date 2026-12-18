@@ -1,5 +1,6 @@
 """Microfone do celular (app/microfone.py): pacotes, confirmação, fila, pareamento e envio UDP local."""
 import importlib.util
+import math
 import os
 import socket
 import struct
@@ -23,6 +24,18 @@ def limpar() -> None:
     for arq in (m.ARQ_CHAVE_MIC, m.ARQ_SESSAO, m.ARQ_ESTADO):
         if os.path.exists(arq):
             os.remove(arq)
+
+
+def bloco(valor: int) -> bytes:
+    return struct.pack("<h", valor) * 480
+
+
+def tom(pico: int, inicio: int = 0, n: int = 480, hz: int = 300) -> bytes:
+    return struct.pack(f"<{n}h", *(int(pico * math.sin(2 * math.pi * hz * (inicio + i) / 48000)) for i in range(n)))
+
+
+def amostras(pcm: bytes) -> tuple:
+    return struct.unpack(f"<{len(pcm) // 2}h", pcm)
 
 
 class Leve(unittest.TestCase):
@@ -67,16 +80,60 @@ class Leve(unittest.TestCase):
 
     def test_fila_descarta_o_mais_velho(self):
         f = m.Fila()
-        for i in range(10):
-            f.por(bytes([i]) * 960)
-        self.assertEqual(len(f.blocos), m.FILA_MAX)  # ~60 ms
-        self.assertEqual(f.tirar(960), bytes([4]) * 960)  # 0..3 saíram
+        for i in range(m.FILA_MAX + 4):
+            f.por(bloco(i))
+        self.assertEqual(len(f.blocos), m.FILA_MAX)
+        self.assertEqual(f.blocos[0], bloco(4))  # 0..3 saíram
 
-    def test_fila_vazia_toca_silencio(self):
+    def test_fila_junta_antes_de_tocar(self):
         f = m.Fila()
-        f.por(b"\x01" * 100)
-        self.assertEqual(f.tirar(960), b"\x01" * 100 + bytes(860))
+        for i in range(m.FILA_ALVO - 1):
+            f.por(bloco(1000))
+        self.assertEqual(f.tirar(960), bytes(960))  # ainda juntando: nada se perde
+        f.por(bloco(1000))
+        self.assertEqual(amostras(f.tirar(960))[0], 0)  # entra aos poucos, sem estalo
+        self.assertEqual(f.tirar(960), bloco(1000))
+        self.assertEqual(len(f.tirar(700)) + len(f.tirar(1220)), 1920)  # tamanho livre do dispositivo
+
+    def test_fila_seca_some_sem_estalo_e_guarda_mais(self):
+        f = m.Fila()
+        for _ in range(m.FILA_ALVO):
+            f.por(bloco(1000))
+        f.tirar(960 * m.FILA_ALVO)
+        fim = amostras(f.tirar(960))
+        self.assertEqual(fim[0], 1000)
+        self.assertLess(fim[-1], 10)
+        self.assertEqual(f.alvo, m.FILA_ALVO + 2)
         self.assertEqual(f.tirar(960), bytes(960))
+
+    def test_fila_seca_sem_degrau_numa_onda(self):
+        f = m.Fila()
+        for i in range(m.FILA_ALVO):
+            f.por(tom(8000, i * 480, hz=130))
+        s = amostras(f.tirar(960 * (m.FILA_ALVO + 1)))[480:]
+        self.assertLess(max(abs(b - a) for a, b in zip(s, s[1:])), 300)  # a onda sozinha anda até ~136
+
+    def test_fila_esvaziar_descarta_a_sobra(self):
+        f = m.Fila()
+        for _ in range(m.FILA_ALVO - 1):
+            f.por(bloco(1000))
+        f.esvaziar()
+        for _ in range(m.FILA_ALVO - 1):
+            f.por(bloco(2000))
+        self.assertEqual(f.tirar(960), bytes(960))
+        f.por(bloco(2000))
+        f.tirar(960)
+        f.esvaziar()  # tocando: não mexe
+        self.assertEqual(f.tirar(960), bloco(2000))
+
+    def test_fila_atraso_nao_cresce(self):
+        f = m.Fila()
+        for _ in range(m.FILA_ALVO + 8):
+            f.por(bloco(1000))
+        for _ in range(m.FILA_REVISAO * 10):
+            f.por(bloco(1000))
+            f.tirar(960)
+        self.assertLessEqual(len(f.blocos), m.FILA_ALVO + 1)
 
     def test_pico(self):
         self.assertEqual(m.pico(bytes(960)), 0.0)
@@ -114,6 +171,90 @@ class Leve(unittest.TestCase):
         self.assertIsNone(m._receptor)
         m.desligar()
         self.assertEqual(m.estado()["estado"], "desligado")
+
+
+class VozTratada(unittest.TestCase):
+    """app/voz.py: fala simulada (tom que liga e desliga) com ruído de fundo."""
+
+    @staticmethod
+    def _passar(fala: int, ruido: int, segundos: int = 6):
+        import numpy as np
+
+        import voz
+
+        n = 48000 * segundos
+        t = np.arange(n) / 48000
+        ligada = (t % 1) < 0.6
+        sinal = fala * np.sin(2 * np.pi * 300 * t) * ligada + np.random.default_rng(1).normal(0, ruido, n)
+        x = np.clip(sinal, -32768, 32767).astype("<i2")
+        v = voz.Voz()
+        y = np.frombuffer(b"".join(v.processar(x[i:i + 480].tobytes()) for i in range(0, n, 480)), "<i2")
+        x, y, ligada = x[:-480], y[480:], ligada[:-480]  # 10 ms de atraso
+
+        def db(s, onde):
+            onde = onde & (np.arange(len(s)) > n - 96000)  # 2 s finais: ganho já assentado
+            return 20 * np.log10(max(np.sqrt((s[onde].astype(float) ** 2).mean()), 1e-3) / 32768)
+
+        pausa = ((np.arange(len(x)) / 48000) % 1) > 0.75
+        return db(x, ligada), db(x, pausa), db(y, ligada), db(y, pausa), int(np.abs(y.astype(int)).max())
+
+    def test_voz_baixa_sobe_e_ruido_cai(self):
+        fala_x, ruido_x, fala_y, ruido_y, pico = self._passar(fala=260, ruido=30)  # ~ -45 dBFS
+        self.assertLess(fala_x, -40)
+        self.assertAlmostEqual(fala_y, -20, delta=3)
+        self.assertGreater((fala_y - ruido_y) - (fala_x - ruido_x), 6)  # mais voz sobre o ruído
+        self.assertLessEqual(pico, 0.9 * 32768)
+
+    def test_voz_alta_nao_estoura(self):
+        _, _, fala_y, _, pico = self._passar(fala=32000, ruido=30)
+        self.assertAlmostEqual(fala_y, -20, delta=3)
+        self.assertLessEqual(pico, 0.9 * 32768)
+
+    def test_voz_que_fica_alta_baixa_logo(self):
+        import voz
+
+        v = voz.Voz()
+        for i in range(1500):  # 10 s baixinho, 5 s perto do celular
+            pico = 150 if i < 1000 else 16000
+            v.processar(tom(pico if i % 100 < 60 else 0, i * 480))
+        self.assertLess(v.ganho_db, -5)
+
+    def test_so_ruido_nao_aumenta_o_volume(self):
+        import voz
+
+        _, ruido_x, _, ruido_y, _ = self._passar(fala=0, ruido=30)
+        self.assertLess(ruido_y - ruido_x, voz.GANHO_INICIAL)
+
+    def test_ventilador_que_liga_nao_vira_voz(self):
+        import numpy as np
+
+        import voz
+
+        ruido = np.random.default_rng(1).normal(0, 1, 48000 * 12)
+        ruido *= np.where(np.arange(len(ruido)) < 48000 * 5, 30, 150)  # liga aos 5 s
+        x = ruido.astype("<i2")
+        v = voz.Voz()
+        for i in range(0, len(x), 480):
+            v.processar(x[i:i + 480].tobytes())
+        self.assertLess(v.ganho_db, voz.GANHO_INICIAL + 3)
+
+    def test_perda_nao_estala(self):
+        import voz
+
+        for hz in (130, 170, 210):
+            v = voz.Voz()
+            s = amostras(b"".join(v.processar(tom(8000, i * 480, hz=hz)) for i in range(200)))[-9600:]
+            perda = v.perdido() + v.perdido() + b"".join(
+                v.processar(tom(8000, i * 480, hz=hz)) for i in range(202, 205))
+            s += amostras(perda)
+            self.assertLess(max(abs(b - a) for a, b in zip(s, s[1:])), 2000, hz)  # com degrau passa de 20000
+
+    def test_silencio_total(self):
+        import voz
+
+        v = voz.Voz()
+        for _ in range(400):
+            self.assertEqual(v.processar(bytes(960)), bytes(960))
 
 
 @unittest.skipUnless(TEM_CRYPTO, "cryptography não instalado (só Windows)")
@@ -223,8 +364,7 @@ class EnvioLocal(unittest.TestCase):
         self.assertTrue(self._esperar(lambda: self.r.aceitos == 10))
         time.sleep(0.1)
         self.assertEqual(self.r.aceitos, 10)
-        self.assertEqual(len(self.r.fila.blocos), m.FILA_MAX)  # 10 chegaram, ficam os 6 mais novos
-        self.assertEqual(self.r.fila.tirar(960), bytes([4]) * 960)
+        self.assertEqual(len(self.r.fila.blocos), 10)
         self.assertEqual(self.estados, ["aguardando", "recebendo"])
         self.assertTrue(self.saida.abriu)
         with self.assertRaises(socket.timeout):  # no máximo 1 confirmação por segundo
@@ -258,17 +398,29 @@ class EnvioLocal(unittest.TestCase):
         niveis = []
         self.r.ao_nivel = niveis.append
         self.r.escuta = m.Fila()
-        alto = struct.pack("<480h", *([16384] * 480))
+        alto = tom(16384)
         self.assertTrue(self.r.receber(m.cifrar(CHAVE, 9000, 0, alto), self.cel.getsockname(), 100.0))
         self.assertGreater(self.r.desde, 0)
-        self.assertAlmostEqual(self.r.nivel, 0.5)
-        self.assertEqual(niveis, [0.5])  # o 1º já publica; depois, no máximo a cada NIVEL_INTERVALO
-        self.r.receber(m.cifrar(CHAVE, 9000, 1, bytes(960)), self.cel.getsockname(), 100.01)
+        self.assertEqual(niveis, [self.r.nivel])  # o 1º já publica; depois, no máximo a cada NIVEL_INTERVALO
+        for seq in range(1, 4):
+            self.r.receber(m.cifrar(CHAVE, 9000, seq, alto), self.cel.getsockname(), 100.01)
         self.assertEqual(len(niveis), 1)
-        self.assertLess(self.r.nivel, 0.5)  # o pico cai devagar, sem zerar no silêncio
-        self.assertEqual(self.r.escuta.tirar(960), alto)
+        cheio = self.r.nivel
+        self.assertGreater(cheio, 0.3)
+        for seq in range(4, 8):
+            self.r.receber(m.cifrar(CHAVE, 9000, seq, bytes(960)), self.cel.getsockname(), 100.02)
+        self.assertTrue(0 < self.r.nivel < cheio)  # o pico cai devagar, sem zerar no silêncio
+        self.assertEqual(list(self.r.escuta.blocos), list(self.r.fila.blocos))
         self.r.parar()
         self.assertEqual((self.r.desde, self.r.nivel), (0.0, 0.0))
+
+    def test_pacote_perdido_vira_emenda(self):
+        self.cel.bind(("127.0.0.1", 0))
+        for seq in (0, 1, 3):  # o 2 sumiu: entra uma emenda e o tempo da fala não encolhe
+            self.r.receber(m.cifrar(CHAVE, 9100, seq, tom(8000)), self.cel.getsockname(), 100.0)
+        self.assertEqual(len(self.r.fila.blocos), 4)
+        self.r.receber(m.cifrar(CHAVE, 9100, 50, tom(8000)), self.cel.getsockname(), 100.0)
+        self.assertEqual(len(self.r.fila.blocos), 5)  # queda longa: sem emenda
 
     def test_parar_fecha_porta(self):
         porta = self.r.porta

@@ -1,10 +1,10 @@
 """Microfone do celular (só Windows): recebe a voz do RenanTalk Android por UDP e toca no VB-CABLE.
 
 Protocolo em docs/features/microfone-pc/protocolo.md: pacote "RTM1" | sessão u32 | seq u32 | AES-256-GCM(PCM s16le
-mono 48 kHz, 480 amostras) + tag; confirmação "RTMA" no máximo 1 por segundo. O áudio vai para "CABLE Input"; o
-Windows o enxerga como o microfone "CABLE Output".
+mono 48 kHz, 480 amostras) + tag; confirmação "RTMA" no máximo 1 por segundo. A voz é tratada em voz.py (ruído,
+clareza, volume) e vai para "CABLE Input"; o Windows a enxerga como o microfone "CABLE Output".
 
-Desligado = nenhum socket aberto e nada pesado importado: cryptography e sounddevice só entram em `ligar()`.
+Desligado = nenhum socket aberto e nada pesado importado: cryptography, numpy e sounddevice só entram em `ligar()`.
 
 API para a janela de configurações (processo separado, sem importar este módulo):
 - Ligar/desligar: gravar `"microfone_pc": true|false` em `ajustes.json` (PASTA). O ditado (bandeja) confere a cada
@@ -48,7 +48,10 @@ PORTA = 47800
 TAXA = 48000
 AMOSTRAS = 480  # 10 ms por pacote
 BYTES_PCM = AMOSTRAS * 2
-FILA_MAX = 6  # blocos de 10 ms: ~60 ms; cheia, o mais velho sai
+FILA_MAX = 16  # blocos de 10 ms: cheia, o mais velho sai
+FILA_ALVO, FILA_ALVO_MAX = 4, 12  # blocos guardados antes de tocar; sobe quando a rede oscila
+FILA_REVISAO = 300  # blocos tocados (3 s) entre as revisões do atraso
+PERDA_MAX = 3  # pacotes perdidos seguidos que são disfarçados; mais que isso vira pausa
 CABECALHO = struct.Struct(">4sII")
 MAGICO, MAGICO_ACK = b"RTM1", b"RTMA"
 TAG = 16
@@ -194,22 +197,67 @@ def cifrar(chave: bytes, sessao: int, seq: int, pcm: bytes) -> bytes:
 
 # ---------- saída de áudio ----------
 class Fila:
-    """Blocos PCM a tocar; no máximo FILA_MAX (~60 ms). Cheia, descarta o mais velho: latência não cresce."""
+    """Blocos PCM a tocar. Guarda alguns antes de começar, para a oscilação do Wi-Fi não cortar a fala.
+
+    Secou: some com a voz em 10 ms (sem estalo) e junta mais blocos antes de voltar. Sobrou por 3 s: tira um bloco
+    com emenda, então o atraso não cresce."""
 
     def __init__(self, maximo: int = FILA_MAX) -> None:
         self.blocos = collections.deque(maxlen=maximo)
         self.resto = b""
+        self.alvo = FILA_ALVO
+        self.juntando = True
+        self.ultimo = bytes(BYTES_PCM)
+        self.menor, self.tocados = maximo, 0
 
     def por(self, pcm: bytes) -> None:
         self.blocos.append(pcm)
 
+    def esvaziar(self) -> None:
+        """Com o celular parado. Tocando, não mexe: quem tira é a thread do áudio, e ela esvazia sozinha."""
+        if self.juntando:
+            self.blocos.clear()
+
     def tirar(self, n_bytes: int) -> bytes:
-        """Exatamente n_bytes para o dispositivo; completa com silêncio se faltar áudio."""
+        """Exatamente n_bytes para o dispositivo; silêncio se faltar áudio."""
         saida = self.resto
-        while len(saida) < n_bytes and self.blocos:
-            saida += self.blocos.popleft()
+        while len(saida) < n_bytes:
+            saida += self._proximo()
         self.resto = saida[n_bytes:]
-        return saida[:n_bytes].ljust(n_bytes, b"\0")
+        return saida[:n_bytes]
+
+    def _proximo(self) -> bytes:
+        if self.juntando:
+            if len(self.blocos) < self.alvo:
+                return bytes(BYTES_PCM)
+            self.juntando = False
+            self.menor, self.tocados = len(self.blocos), 0
+            self.ultimo = self.blocos.popleft()
+            return _emendar(bytes(BYTES_PCM), self.ultimo)
+        if not self.blocos:
+            self.juntando = True
+            self.alvo = min(self.alvo + 2, FILA_ALVO_MAX)
+            # de trás para a frente: começa na amostra em que o bloco anterior acabou
+            return _emendar(array("h", self.ultimo)[::-1].tobytes(), bytes(BYTES_PCM))
+        self.menor = min(self.menor, len(self.blocos))
+        self.tocados += 1
+        bloco = self.blocos.popleft()
+        if self.tocados >= FILA_REVISAO:
+            if self.menor > self.alvo and self.blocos:
+                bloco = _emendar(bloco, self.blocos.popleft())
+            elif self.alvo > FILA_ALVO:
+                self.alvo -= 1
+            self.menor, self.tocados = len(self.blocos) + 1, 0
+        self.ultimo = bloco
+        return bloco
+
+
+def _emendar(sai: bytes, entra: bytes) -> bytes:
+    """Passa de um bloco para o outro ao longo de 10 ms."""
+    import numpy as np
+
+    peso = np.arange(AMOSTRAS, dtype=np.float32) / AMOSTRAS
+    return (np.frombuffer(sai, "<i2") * (1 - peso) + np.frombuffer(entra, "<i2") * peso).astype("<i2").tobytes()
 
 
 def achar_vbcable(dispositivos=None, hostapis=None) -> int | None:
@@ -323,6 +371,7 @@ class Receptor:
         self.ultima_conf = 0.0
         self.aceitos = 0
         self.estado = "desligado"
+        self.voz = None  # voz.Voz, criada em iniciar()
 
     def _mudar(self, estado: str, detalhe: str = "") -> None:
         if estado != self.estado:
@@ -334,6 +383,9 @@ class Receptor:
             self.ao_estado(estado, detalhe)
 
     def iniciar(self) -> None:
+        from voz import Voz
+
+        self.voz = Voz()
         sessao, seq = ler_sessao()
         # o disco atrasa até ~1 s (100 pacotes): a margem impede repetição depois de uma queda
         self.conferidor = Conferidor(self.chave, sessao, seq + MARGEM_SEQ if sessao else seq)
@@ -372,17 +424,23 @@ class Receptor:
                 self.receber(pacote, origem, agora)
             if self.estado == "recebendo" and agora - self.ultimo_pacote > RECEBENDO_S:
                 self._mudar("aguardando")
+                # sobra da fala antiga não pode tocar quando o celular voltar
+                for fila in (self.fila, self.escuta):
+                    if fila is not None:
+                        fila.esvaziar()
 
     def receber(self, pacote: bytes, origem, agora: float | None = None) -> bool:
-        """Confere, põe na fila e confirma (no máximo 1/s). True se aceito."""
+        """Confere, trata a voz, põe na fila e confirma (no máximo 1/s). True se aceito."""
         agora = time.monotonic() if agora is None else agora
+        sessao, seq = self.conferidor.sessao, self.conferidor.seq
         pcm = self.conferidor.abrir(pacote)
         if pcm is None:
             return False
-        self.fila.por(pcm)
-        escuta = self.escuta
-        if escuta is not None:
-            escuta.por(pcm)
+        faltam = self.conferidor.seq - seq - 1 if self.aceitos and self.conferidor.sessao == sessao else 0
+        for _ in range(faltam if faltam <= PERDA_MAX else 0):
+            self._por(self.voz.perdido())
+        pcm = self.voz.processar(pcm[:BYTES_PCM].ljust(BYTES_PCM, b"\0"))
+        self._por(pcm)
         self.aceitos += 1
         self.ultimo_pacote = agora
         self._mudar("recebendo")
@@ -398,6 +456,12 @@ class Receptor:
             with contextlib.suppress(OSError):
                 self.sock.sendto(self.conferidor.confirmacao(), origem)
         return True
+
+    def _por(self, pcm: bytes) -> None:
+        self.fila.por(pcm)
+        escuta = self.escuta
+        if escuta is not None:
+            escuta.por(pcm)
 
     def _salvar_sessao(self) -> None:
         self.sessao_gravada = self.conferidor.sessao
