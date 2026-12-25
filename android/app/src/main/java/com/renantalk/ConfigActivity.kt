@@ -10,7 +10,6 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.drawable.InsetDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -230,7 +229,7 @@ class ConfigActivity : Activity() {
     }
 
     /** Passo que falta; o primeiro da lista leva o botão azul (ação principal da tela). */
-    private fun passo(rotulo: String, acao: String, dica: String? = null, aoClicar: () -> Unit) {
+    private fun passo(rotulo: String, acao: String, dica: String? = null, aoClicar: (View) -> Unit) {
         val linha = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = px(56)
@@ -259,13 +258,10 @@ class ConfigActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
-        val pilula = tecla("Ditar") {
-            campo.requestFocus()
-            getSystemService(InputMethodManager::class.java).showSoftInput(campo, 0)
-        }.apply {
+        val pilula = tecla("Ditar") { digitar(campo) }.apply {
             textSize = 15f
             typeface = resources.getFont(R.font.geist_semibold)
-            background = InsetDrawable(toque(forma(22, R.color.superficie2, R.color.contorno), 22), 0, px(2), 0, px(2))
+            background = tocavel(forma(22, R.color.superficie2, R.color.contorno), 22, 2)
             val microfone = getDrawable(R.drawable.ic_mic)!!.mutate()
             microfone.setTint(getColor(R.color.azul))
             microfone.setBounds(0, 0, px(18), px(18))
@@ -307,8 +303,12 @@ class ConfigActivity : Activity() {
 
     private fun abrirChave() {
         abrirNoTopo(linhaChave)
-        chaveCampo.requestFocus()
-        getSystemService(InputMethodManager::class.java).showSoftInput(chaveCampo, 0)
+        digitar(chaveCampo)
+    }
+
+    private fun digitar(campo: EditText) {
+        campo.requestFocus()
+        getSystemService(InputMethodManager::class.java).showSoftInput(campo, 0)
     }
 
     private fun acessibilidadeLigada(): Boolean {
@@ -374,17 +374,16 @@ class ConfigActivity : Activity() {
             typeface = resources.getFont(R.font.geist_regular) // senha usa fonte monoespaçada por padrão
             setSingleLine()
         }
-        lateinit var salvar: Button
-        salvar = tecla("Validar e salvar") {
+        val salvar = tecla("Validar e salvar") { botao ->
             val chave = chaveCampo.text.toString().trim()
             if (chave.isEmpty()) return@tecla
-            salvar.isEnabled = false
+            botao.isEnabled = false
             avisoChave("Validando na Groq…", R.color.apagado)
             fundo.execute {
                 val erro = Groq.validar(chave)
                 if (erro == null) cofre.salvar(chave)
                 principal.post {
-                    salvar.isEnabled = true
+                    botao.isEnabled = true
                     if (erro == null) {
                         chaveCampo.text.clear()
                         chaveStatus.visibility = View.GONE
@@ -451,8 +450,7 @@ class ConfigActivity : Activity() {
         termos.forEachIndexed { i, termo ->
             listaVocab.addView(texto("$termo  ✕", 14f).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                val cara = forma(10, R.color.superficie2, R.color.contorno)
-                background = InsetDrawable(toque(cara, 10), 0, px(4), 0, px(4))
+                background = tocavel(forma(10, R.color.superficie2, R.color.contorno), 10, 4)
                 setPadding(px(12), px(10), px(12), px(10))
                 minHeight = px(48)
                 minWidth = px(48)
@@ -481,8 +479,8 @@ class ConfigActivity : Activity() {
             }
         }
         linha.cabeca.addView(micSwitch, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(10) })
-        linha.bloco.addView(apoio("No PC, abra Ajustes › Celular e leia o QR. Ligado, a voz vai cifrada pelo Wi-Fi, " +
-            "mesmo com a tela apagada."))
+        linha.bloco.addView(apoio("No PC, abra Ajustes › Celular e leia o QR. Ligado, a voz vai cifrada " +
+            "pelo Wi-Fi, mesmo com a tela apagada."))
         val botoes = Fluxo(this, px(8), entre = 0)
         botoes.addView(tecla("Ler QR do PC") { lerQr() })
         botoes.addView(tecla("Colar código") { colarCodigo() })
@@ -550,7 +548,10 @@ class ConfigActivity : Activity() {
         parear(uri)
     }
 
-    /** Leitor do Google (Play Services): não pede permissão de câmera. A câmera do celular nem sempre abre o link. */
+    /**
+     * Leitor do Google (Play Services): não pede permissão de câmera.
+     * A câmera do celular nem sempre abre o link.
+     */
     private fun lerQr() {
         val opcoes = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
         GmsBarcodeScanning.getClient(this, opcoes).startScan()
@@ -622,10 +623,11 @@ class ConfigActivity : Activity() {
                 resultado.onSuccess { nova ->
                     getSharedPreferences("atualizacao", MODE_PRIVATE).edit().putString("nova", nova?.versao).apply()
                     novidade = nova
-                    linhaAtualizacao.valor.text = if (nova == null) "Em dia" else "v${nova.versao} disponível"
                     if (nova == null) {
+                        linhaAtualizacao.valor.text = "Em dia"
                         atualizacaoStatus.text = "Você já está na mais recente (v${BuildConfig.VERSION_NAME})."
                     } else {
+                        linhaAtualizacao.valor.text = "v${nova.versao} disponível"
                         atualizacaoStatus.text = "Nova versão disponível: v${nova.versao}"
                         atualizacaoBotao.text = "Baixar e instalar v${nova.versao}"
                     }

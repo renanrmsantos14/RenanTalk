@@ -53,7 +53,6 @@ class BolhaService : AccessibilityService() {
     private val principal = Handler(Looper.getMainLooper())
     private val fundo = Executors.newCachedThreadPool() // envio cancelado não segura o seguinte
     private val dp get() = resources.displayMetrics.density
-    private fun px(v: Int) = (v * dp).toInt()
     private lateinit var wm: WindowManager
 
     // aba: a pílula/ilha, o único ponto de toque
@@ -566,7 +565,8 @@ class BolhaService : AccessibilityService() {
         legenda.text = texto
         // só o erro ganha cor: "Cancelado." e as dicas são recado, não alerta
         legenda.setTextColor(getColor(if (erro) R.color.erro else R.color.texto))
-        val traco = if (erro) getColor(R.color.erro) and 0x00FFFFFF or 0x80000000.toInt() else getColor(R.color.contorno)
+        val traco =
+            if (erro) getColor(R.color.erro) and 0x00FFFFFF or 0x80000000.toInt() else getColor(R.color.contorno)
         (legenda.background as GradientDrawable).setStroke(px(1), traco)
         ofertaNaTela = reenvio
         // só a oferta de reenvio recebe toque; os outros avisos deixam o toque passar

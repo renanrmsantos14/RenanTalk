@@ -104,7 +104,7 @@ class ContornoView(contexto: Context) : View(contexto) {
         val funda = misturar(luz, context.getColor(R.color.fundo), 0.3f)
         val erro = context.getColor(R.color.erro)
         azul = arrayOf(gradiente(w, h, luz, funda), gradiente(w, h, luz, luz), gradiente(w, h, funda, funda))
-        gradiente(w, h, erro, erro).let { vermelho = arrayOf(it, it, it) }
+        vermelho = gradiente(w, h, erro, erro).let { arrayOf(it, it, it) }
     }
 
     /**

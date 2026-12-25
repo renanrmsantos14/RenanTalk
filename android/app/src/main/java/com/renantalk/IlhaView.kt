@@ -11,7 +11,6 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.View
 import kotlin.math.abs
@@ -37,7 +36,6 @@ class IlhaView(contexto: Context) : View(contexto) {
     var ancora = 0f
 
     private val dp = resources.displayMetrics.density
-    private val fonte: Typeface = resources.getFont(R.font.geist_semibold)
     var modo = Modo.DITAR
         private set
     private var anterior = Modo.DITAR
@@ -58,21 +56,21 @@ class IlhaView(contexto: Context) : View(contexto) {
     /** 0 = contorno neutro, 1 = contorno e halo azuis (gravando). */
     private var aceso = 0f
 
-    private val corSuperficie = contexto.getColor(R.color.superficie)
     private val corSuperficie2 = contexto.getColor(R.color.superficie2)
     private val corContorno = contexto.getColor(R.color.contorno)
-    private val corFundo = contexto.getColor(R.color.fundo)
     private val corTexto = contexto.getColor(R.color.texto)
     private val corAzul = contexto.getColor(R.color.azul)
     private val corSobreAzul = contexto.getColor(R.color.sobre_azul)
     private val corCerto = contexto.getColor(R.color.certo)
 
     private val icone = contexto.getDrawable(R.drawable.ic_mic)!!.mutate()
-    private val corpo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = corSuperficie }
+    private val corpo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = contexto.getColor(R.color.superficie) }
     private val rotulo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = fonte; textSize = 15 * resources.displayMetrics.scaledDensity; color = corTexto
+        typeface = resources.getFont(R.font.geist_semibold); color = corTexto
+        textSize = 15 * resources.displayMetrics.scaledDensity
     }
-    private val larguraRotulo = rotulo.measureText(ROTULO)
+    /** Pílula parada: 15 + microfone 18 + 9 + "Ditar" + 20. */
+    private val larguraDitar = 62 * dp + rotulo.measureText(ROTULO)
     private val sombra: Bitmap
     private val halo: Bitmap
     private val pintaSombra = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -100,8 +98,8 @@ class IlhaView(contexto: Context) : View(contexto) {
 
     val margem = (14 * dp).toInt() // espaço da sombra e do halo em volta da cápsula
     val altura = (44 * dp).toInt()
-    /** Largura da janela com a pílula parada: 15 + microfone 18 + 9 + "Ditar" + 20. */
-    val pilulaL = margem * 2 + (62 * dp + larguraRotulo).toInt()
+    /** Largura da janela com a pílula parada. */
+    val pilulaL = margem * 2 + larguraDitar.toInt()
     /** Largura da janela com a ilha aberta. */
     val abertaL = margem * 2 + (268 * dp).toInt()
     val janelaA = altura + margem * 2
@@ -109,7 +107,7 @@ class IlhaView(contexto: Context) : View(contexto) {
     init {
         contentDescription = DESCRICAO_DITAR
         icone.setTint(corAzul)
-        sombra = assarSombra(10 * dp, 4 * dp, 2 * dp, comAlfa(corFundo, 0.8f))
+        sombra = assarSombra(10 * dp, 4 * dp, 2 * dp, comAlfa(contexto.getColor(R.color.fundo), 0.8f))
         halo = assarSombra(12 * dp, 0f, 2 * dp, comAlfa(corAzul, 0.5f))
     }
 
@@ -252,9 +250,8 @@ class IlhaView(contexto: Context) : View(contexto) {
         val aparece = entrada(t)
 
         val topo = margem.toFloat()
-        val base = topo + altura
         val raio = altura / 2f
-        rect.set(esq, topo, maxOf(dir, esq + altura), base)
+        rect.set(esq, topo, maxOf(dir, esq + altura), topo + altura)
         capsula.reset()
         capsula.addRoundRect(rect, raio, raio, Path.Direction.CW)
         desenharSombra(canvas, sombra, 255)
@@ -276,21 +273,18 @@ class IlhaView(contexto: Context) : View(contexto) {
         canvas.save()
         canvas.clipPath(capsula)
         if (sai > 0f && anterior != modo) {
-            val escala = 0.82f + 0.18f * visAnterior
-            desenharConteudo(canvas, anterior, sai * visAnterior, escala, tAnterior + t, topo, base, agora)
+            desenharConteudo(canvas, anterior, sai * visAnterior, 0.82f + 0.18f * visAnterior, tAnterior + t, agora)
         }
-        desenharConteudo(canvas, modo, aparece, 0.82f + 0.18f * aparece, t, topo, base, agora)
+        desenharConteudo(canvas, modo, aparece, 0.82f + 0.18f * aparece, t, agora)
         canvas.restore()
         if (!repousou || modo != Modo.DITAR || aparece < 1f || aceso > 0f) postInvalidateOnAnimation()
     }
 
     /** Desenha o conteúdo de um modo com opacidade [vis] e escala [escala] em volta do centro da cápsula. */
-    private fun desenharConteudo(
-        c: Canvas, m: Modo, vis: Float, escala: Float, t: Float, topo: Float, base: Float, agora: Long,
-    ) {
+    private fun desenharConteudo(c: Canvas, m: Modo, vis: Float, escala: Float, t: Float, agora: Long) {
         val alfa = (vis * 255).toInt()
         if (alfa <= 0) return
-        if (m == Modo.GRAVANDO) { desenharGravando(c, alfa, topo, base, agora); return }
+        if (m == Modo.GRAVANDO) { desenharGravando(c, alfa, agora); return }
         c.save()
         c.scale(escala, escala, rect.centerX(), rect.centerY())
         when (m) {
@@ -303,7 +297,7 @@ class IlhaView(contexto: Context) : View(contexto) {
 
     private fun desenharDitar(c: Canvas, alfa: Int) {
         // centrado na cápsula: enquanto ela ainda abre ou fecha, o corte pega os dois lados por igual
-        val x = rect.centerX() - (62 * dp + larguraRotulo) / 2 + 15 * dp; val cy = rect.centerY()
+        val x = rect.centerX() - larguraDitar / 2 + 15 * dp; val cy = rect.centerY()
         icone.alpha = alfa
         icone.setBounds(x.toInt(), (cy - 9 * dp).toInt(), (x + 18 * dp).toInt(), (cy + 9 * dp).toInt())
         icone.draw(c)
@@ -311,8 +305,8 @@ class IlhaView(contexto: Context) : View(contexto) {
         c.drawText(ROTULO, x + 27 * dp, cy - (rotulo.ascent() + rotulo.descent()) / 2, rotulo)
     }
 
-    private fun desenharGravando(c: Canvas, alfa: Int, topo: Float, base: Float, agora: Long) {
-        val cy = (topo + base) / 2
+    private fun desenharGravando(c: Canvas, alfa: Int, agora: Long) {
+        val cy = rect.centerY()
         val r = 17 * dp
         // ✕ cancelar
         val xc = margem + 5 * dp + r

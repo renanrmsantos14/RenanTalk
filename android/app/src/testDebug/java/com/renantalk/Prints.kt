@@ -41,19 +41,19 @@ fun View.rodar(ms: Int, antes: (quadro: Int) -> Unit = {}) {
  * Cena das Views que flutuam sobre outros apps: a mesma coisa sobre fundo escuro (em cima) e claro
  * (embaixo). Os blocos imitam teclas, para a transparência aparecer.
  */
-fun salvarSobreApps(nome: String, altura: Int, largura: Int = LARGURA, desenhar: (Canvas) -> Unit) {
-    val imagem = Bitmap.createBitmap(largura, altura * 2, Bitmap.Config.ARGB_8888)
+fun salvarSobreApps(nome: String, altura: Int, desenhar: (Canvas) -> Unit) {
+    val imagem = Bitmap.createBitmap(LARGURA, altura * 2, Bitmap.Config.ARGB_8888)
     val tela = Canvas(imagem)
     val tinta = Paint(Paint.ANTI_ALIAS_FLAG)
     listOf(0xFF101114.toInt() to 0xFF2B2D31.toInt(), 0xFFF4F5F7.toInt() to 0xFFCBD0D8.toInt())
         .forEachIndexed { i, (fundo, tecla) ->
             tela.save()
             tela.translate(0f, (i * altura).toFloat())
-            tela.clipRect(0, 0, largura, altura)
+            tela.clipRect(0, 0, LARGURA, altura)
             tela.drawColor(fundo)
             tinta.color = tecla
             var x = 18f
-            while (x < largura) {
+            while (x < LARGURA) {
                 tela.drawRoundRect(x, altura - minOf(altura * 0.38f, 320f), x + 88f, altura + 20f, 14f, 14f, tinta)
                 x += 106f
             }

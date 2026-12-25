@@ -50,6 +50,10 @@ fun Context.forma(raio: Int, cor: Int? = null, contorno: Int? = null) = Gradient
 fun Context.toque(fundo: Drawable?, raio: Int) = RippleDrawable(
     ColorStateList.valueOf(getColor(R.color.contorno)), fundo, forma(raio, R.color.texto))
 
+/** Fundo de botão: [folga] em cima e embaixo deixa o toque maior que o desenho. */
+fun Context.tocavel(cara: Drawable, raio: Int, folga: Int) =
+    InsetDrawable(toque(cara, raio), 0, px(folga), 0, px(folga))
+
 /** Aperta para 0,97; a escala de animação do sistema ("remover animações") vale sozinha. */
 fun View.apertar() {
     stateListAnimator = StateListAnimator().apply {
@@ -70,21 +74,21 @@ fun View.surgir() {
 }
 
 /** Botão é tecla; azul só na ação principal da tela. 48 dp de toque, 40 visíveis. */
-fun Context.tecla(rotulo: String, principal: Boolean = false, aoClicar: () -> Unit) = Button(this).apply {
+fun Context.tecla(rotulo: String, principal: Boolean = false, aoClicar: (View) -> Unit) = Button(this).apply {
     text = rotulo
     isAllCaps = false
     textSize = 14f
     typeface = resources.getFont(R.font.geist_medium)
     setTextColor(getColor(if (principal) R.color.sobre_azul else R.color.texto))
     val cara = if (principal) forma(10, R.color.azul) else forma(10, R.color.superficie2, R.color.contorno)
-    background = InsetDrawable(toque(cara, 10), 0, px(4), 0, px(4))
+    background = tocavel(cara, 10, 4)
     minWidth = 0
     minimumWidth = 0
     minHeight = px(48)
     minimumHeight = px(48)
     setPadding(px(16), px(8), px(16), px(8))
     apertar()
-    setOnClickListener { aoClicar() }
+    setOnClickListener(aoClicar)
 }
 
 fun Context.campo(dica: String) = EditText(this).apply {
@@ -98,26 +102,24 @@ fun Context.campo(dica: String) = EditText(this).apply {
     setPadding(px(12), px(10), px(12), px(10))
 }
 
-fun Context.comFoco(raio: Int, cor: Int, contorno: Int) = StateListDrawable().apply {
-    addState(intArrayOf(android.R.attr.state_focused), forma(raio, cor, R.color.azul))
-    addState(intArrayOf(), forma(raio, cor, contorno))
+private fun porEstado(estado: Int, com: Drawable, sem: Drawable) = StateListDrawable().apply {
+    addState(intArrayOf(estado), com)
+    addState(intArrayOf(), sem)
 }
+
+fun Context.comFoco(raio: Int, cor: Int, contorno: Int) =
+    porEstado(android.R.attr.state_focused, forma(raio, cor, R.color.azul), forma(raio, cor, contorno))
 
 @SuppressLint("UseSwitchCompatOrMaterialCode") // sem AndroidX de UI no app
 fun Context.interruptor(descricao: String) = Switch(this).apply {
     contentDescription = descricao
     showText = false
-    val ligado = intArrayOf(android.R.attr.state_checked)
-    thumbDrawable = StateListDrawable().apply {
-        // folga por contorno transparente: com InsetDrawable o Switch encolhe o trilho junto
-        fun bola(cor: Int) = forma(13, cor).apply { setSize(px(26), px(26)); setStroke(px(6), Color.TRANSPARENT) }
-        addState(ligado, bola(R.color.texto))
-        addState(intArrayOf(), bola(R.color.apagado))
-    }
-    trackDrawable = StateListDrawable().apply {
-        addState(ligado, forma(13, R.color.azul).apply { setSize(px(44), px(26)) })
-        addState(intArrayOf(), forma(13, R.color.superficie2, R.color.contorno).apply { setSize(px(44), px(26)) })
-    }
+    val ligado = android.R.attr.state_checked
+    // folga por contorno transparente: com InsetDrawable o Switch encolhe o trilho junto
+    fun bola(cor: Int) = forma(13, cor).apply { setSize(px(26), px(26)); setStroke(px(6), Color.TRANSPARENT) }
+    fun trilho(cor: Int, contorno: Int? = null) = forma(13, cor, contorno).apply { setSize(px(44), px(26)) }
+    thumbDrawable = porEstado(ligado, bola(R.color.texto), bola(R.color.apagado))
+    trackDrawable = porEstado(ligado, trilho(R.color.azul), trilho(R.color.superficie2, R.color.contorno))
     switchMinWidth = px(44)
     minHeight = px(48)
     minimumWidth = px(48)
@@ -199,29 +201,32 @@ class Linha(contexto: Context, nome: String, aoTocar: (Linha) -> Unit) : LinearL
 @SuppressLint("ViewConstructor")
 class Fluxo(contexto: Context, private val espaco: Int, private val entre: Int = espaco) : ViewGroup(contexto) {
     override fun onMeasure(largura: Int, altura: Int) {
-        val max = MeasureSpec.getSize(largura) - paddingLeft - paddingRight
-        var x = 0; var y = 0; var linha = 0
-        for (i in 0 until childCount) {
-            val f = getChildAt(i)
-            f.measure(MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST), MeasureSpec.UNSPECIFIED)
-            if (x > 0 && x + f.measuredWidth > max) { x = 0; y += linha + entre; linha = 0 }
-            x += f.measuredWidth + espaco
-            linha = maxOf(linha, f.measuredHeight)
-        }
-        setMeasuredDimension(MeasureSpec.getSize(largura), y + linha + paddingTop + paddingBottom)
+        val total = MeasureSpec.getSize(largura)
+        val max = MeasureSpec.makeMeasureSpec(total - paddingLeft - paddingRight, MeasureSpec.AT_MOST)
+        for (i in 0 until childCount) getChildAt(i).measure(max, MeasureSpec.UNSPECIFIED)
+        val usada = dispor(total) { _, _, _ -> }
+        setMeasuredDimension(total, usada + paddingTop + paddingBottom)
     }
 
     override fun onLayout(mudou: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val max = r - l - paddingLeft - paddingRight
+        dispor(r - l) { f, x, y ->
+            val esquerda = paddingLeft + x
+            val topo = paddingTop + y
+            f.layout(esquerda, topo, esquerda + f.measuredWidth, topo + f.measuredHeight)
+        }
+    }
+
+    /** Posiciona os filhos já medidos, quebrando a linha quando não cabem; devolve a altura usada. */
+    private inline fun dispor(largura: Int, colocar: (View, Int, Int) -> Unit): Int {
+        val max = largura - paddingLeft - paddingRight
         var x = 0; var y = 0; var linha = 0
         for (i in 0 until childCount) {
             val f = getChildAt(i)
             if (x > 0 && x + f.measuredWidth > max) { x = 0; y += linha + entre; linha = 0 }
-            val esquerda = paddingLeft + x
-            val topo = paddingTop + y
-            f.layout(esquerda, topo, esquerda + f.measuredWidth, topo + f.measuredHeight)
+            colocar(f, x, y)
             x += f.measuredWidth + espaco
             linha = maxOf(linha, f.measuredHeight)
         }
+        return y + linha
     }
 }

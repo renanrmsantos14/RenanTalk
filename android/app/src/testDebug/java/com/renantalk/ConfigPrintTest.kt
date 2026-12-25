@@ -5,7 +5,6 @@ import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.provider.Settings
-import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import org.junit.Test
@@ -52,7 +51,7 @@ class ConfigPrintTest {
         val imagem = Bitmap.createBitmap(LARGURA, altura, Bitmap.Config.ARGB_8888)
         val pintura = Canvas(imagem)
         pintura.drawColor(tela.getColor(R.color.fundo))
-        (raiz as View).draw(pintura)
+        raiz.draw(pintura)
         salvarPrint("tela-$nome", imagem)
     }
 }
