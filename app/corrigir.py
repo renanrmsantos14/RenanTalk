@@ -22,6 +22,7 @@ class Trecho:
     quando: float
     id: int | None = None
     colou: bool = True  # False: o texto não chegou à área de transferência (o Ctrl+V pode ter colado outra coisa)
+    colado_em: float = 0.0  # instante do Ctrl+V (linha de tempos); 0 sem ele
 
 
 def bloqueio(trecho: Trecho | None, app: str, agora: float) -> str | None:

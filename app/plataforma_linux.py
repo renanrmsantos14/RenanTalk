@@ -198,9 +198,13 @@ def _teclar(*keysyms: int) -> None:
     _xd.sync()
 
 
+colado_em = 0.0  # time.time() do último Ctrl+V, para a linha de tempos
+
+
 def colar(texto: str) -> bool:
     """Chamado fora da thread do GTK: agenda tudo no GTK e espera terminar. False se o texto não chegou à área de
     transferência a tempo (o Ctrl+V pode ter colado outra coisa)."""
+    global colado_em
     pronto = threading.Event()
     estado = {}
 
@@ -220,6 +224,7 @@ def colar(texto: str) -> bool:
         _teclar(XK.XK_Control_L, XK.XK_Shift_L, XK.XK_v)
     else:
         _teclar(XK.XK_Control_L, XK.XK_v)
+    colado_em = time.time()
     time.sleep(0.3)
     def devolver():  # o que estava antes; se estava vazia, volta vazia (o ditado não fica nela)
         clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)

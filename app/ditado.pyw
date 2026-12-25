@@ -283,6 +283,8 @@ def fatiar(f: pedacos.Fatiador, comecou: float) -> None:
     """Enquanto este ditado grava, manda os trechos prontos de um ditado longo para o Whisper."""
     while gravando and inicio == comecou:
         time.sleep(1)
+        if gravando and inicio == comecou:
+            rede.aquecer()  # ditado longo sem pedaço enviado: a conexão do começo já teria vencido
         try:
             f.verificar(b"".join(list(quadros)))
         except Exception as e:  # noqa: BLE001 - sem pedaços o ditado segue inteiro no fim, como antes
@@ -310,15 +312,20 @@ def esquecer() -> None:
 def colar(texto: str, app: str, enter: bool = False) -> corrigir.Trecho:
     """Cola (e manda Enter, se pedido) e guarda o trecho para corrigir falando."""
     global ultimo
+    colado_em = 0.0
 
     def acao() -> bool:
+        nonlocal colado_em
+        antes = time.time()
         colou = plat.colar(texto)
+        if plat.colado_em >= antes:  # o Ctrl+V saiu: daqui até a volta é só devolver a área de transferência
+            colado_em = plat.colado_em
         if colou and enter:  # colagem falha não manda Enter: enviaria o que já estava no campo
             plat.enter()
         return bool(colou)
 
     colou = teclar(acao)
-    trecho = corrigir.Trecho(texto, app, time.time(), colou=bool(colou))
+    trecho = corrigir.Trecho(texto, app, time.time(), colou=bool(colou), colado_em=colado_em)
     ultimo = trecho if colou else None  # não colou: Shift+← apagaria texto do usuário
     return trecho
 
@@ -398,6 +405,8 @@ def parar(sessao_presa: float | None = None, motivo: str = "") -> None:
     """Atalho solto: transcreve e cola, ou trava no mãos livres. Com `sessao_presa` (vigiar), encerra só aquela
     gravação e não cola."""
     global gravando, travado, ultimo_toque, limite_travado
+    soltou = time.time()  # antes de parar o microfone: essa espera também é de quem soltou o atalho
+    marcas: dict = {}
     with trava:
         if not gravando or (sessao_presa is not None and (inicio != sessao_presa or travado)):
             return
@@ -426,6 +435,7 @@ def parar(sessao_presa: float | None = None, motivo: str = "") -> None:
                     fluxo.stop()  # sempre ligado: o fluxo segue rodando, só para de guardar (gravando = False)
                 except Exception as e:  # noqa: BLE001 - microfone desconectado no meio: o que já foi gravado segue
                     log(f"microfone não parou ({type(e).__name__})")
+            marcas["parar_fluxo"] = time.time()
             fila_volume.submit(restaurar_volume)
     if travou:  # segue gravando; o próximo toque no atalho encerra
         log("mãos livres: travado")
@@ -434,7 +444,6 @@ def parar(sessao_presa: float | None = None, motivo: str = "") -> None:
         limite_travado.daemon = True
         limite_travado.start()
         return
-    soltou = time.time()
     duracao = soltou - comecou
     log(f"gravou {duracao:.1f}s, outra_tecla={cancelado}")
     if cancelado or duracao < MINIMO_S:
@@ -452,20 +461,22 @@ def parar(sessao_presa: float | None = None, motivo: str = "") -> None:
             vezes.sair(vez)
         return
     # VAD e espera do fatiador fora da thread do teclado: no Windows, o gancho de teclado travado atrasa todas as teclas
-    threading.Thread(target=processar, args=(gravado, f, tipo_atual, comecou, soltou, duracao, vez),
+    threading.Thread(target=processar, args=(gravado, f, tipo_atual, comecou, soltou, duracao, vez, marcas),
                      daemon=True).start()
 
 
-def processar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float, duracao: float, vez: object) -> None:
+def processar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float, duracao: float, vez: object,
+              marcas: dict) -> None:
     try:
-        encaminhar(gravado, f, tipo_atual, comecou, soltou, duracao, vez)
+        encaminhar(gravado, f, tipo_atual, comecou, soltou, duracao, vez, marcas)
     except Exception as e:  # noqa: BLE001 - falha antes de transcrever (VAD, corte): avisa e guarda o áudio
         nao_transcrito(e, gravado if tipo_atual != "corrigir" else b"", duracao, tipo_atual == "traduzir")
     finally:
         vezes.sair(vez)
 
 
-def encaminhar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float, duracao: float, vez: object) -> None:
+def encaminhar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float, duracao: float, vez: object,
+               marcas: dict) -> None:
     if f:
         f.fechar()  # espera um corte em andamento; depois disso o fatiador não corta mais
     resto = f.resto(gravado) if f else gravado
@@ -480,7 +491,7 @@ def encaminhar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float
     if tipo_atual == "corrigir":
         alvo, args = corrigir_falando, (som.aparar(gravado, trechos), comecou, vez)
     else:
-        alvo, args = transcrever_e_colar, (gravado, duracao, tipo_atual == "traduzir", f, trechos, soltou, vez)
+        alvo, args = transcrever_e_colar, (gravado, duracao, tipo_atual == "traduzir", f, trechos, soltou, vez, False, marcas)
     alvo(*args)
 
 
@@ -571,11 +582,11 @@ def nao_transcrito(e: Exception, audio: bytes, duracao: float, em_ingles: bool, 
 
 def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = False,
                         f: pedacos.Fatiador | None = None, trechos=None, soltou: float | None = None,
-                        vez: object | None = None, reenvio: bool = False) -> None:
+                        vez: object | None = None, reenvio: bool = False, marcas: dict | None = None) -> None:
     soltou = soltou or time.time()
     vez = vez or vezes.entrar()
     info: dict = {}
-    marcas = {}
+    marcas = {} if marcas is None else marcas  # parar() já marcou a parada do microfone
     entregue = False  # já mexeu no campo: reenviar colaria duas vezes
     try:
         if f:
@@ -602,7 +613,10 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
             if final.strip():
                 colado = colar(final if enter else final + " ", app, enter)  # com Enter, sem o espaço no fim da mensagem
                 entregue = True
-            marcas["colar"] = time.time()
+            if colado and colado.colado_em:
+                marcas.update(colar=colado.colado_em, devolver=time.time())
+            else:
+                marcas["colar"] = time.time()
             if enter and not resto.strip():  # só "aperta enter": manda o Enter sozinho
                 teclar(plat.enter)
             if modo != pedido and pedido in escrita.INSTRUCOES:  # a IA falhou: bipe grave
@@ -624,14 +638,17 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
 
 
 def linha_tempos(duracao: float, soltou: float, marcas: dict, info: dict) -> str:
-    """`tempos: gravar=4.2s whisper=610ms ia=380ms colar=45ms total=1040ms formato=flac bytes=81234`: a espera
-    depois de soltar o atalho, etapa por etapa, para comparar versões pelo log."""
+    """`tempos: gravar=4.2s parar_fluxo=20ms whisper=610ms ia=380ms colar=45ms total=1055ms devolver=300ms
+    formato=flac bytes=81234`: a espera depois de soltar o atalho, etapa por etapa, para comparar versões pelo log.
+    `total` vai até o texto colar; `devolver` (a área de transferência volta ao que era) vem depois e fica de fora."""
     partes, antes = [f"gravar={duracao:.1f}s"], soltou
-    for etapa in ("whisper", "ia", "colar"):
+    for etapa in ("parar_fluxo", "whisper", "ia", "colar"):
         if etapa in marcas:
             partes.append(f"{etapa}={(marcas[etapa] - antes) * 1000:.0f}ms")
             antes = marcas[etapa]
     partes.append(f"total={(antes - soltou) * 1000:.0f}ms")
+    if "devolver" in marcas:
+        partes.append(f"devolver={(marcas['devolver'] - antes) * 1000:.0f}ms")
     partes += [f"{k}={v}" for k, v in info.items() if v not in (None, False)]
     return "tempos: " + " ".join(partes)
 

@@ -392,6 +392,10 @@ class Ditado(unittest.TestCase):
                                 "formato=flac bytes=81234")
         self.assertEqual(self.d.linha_tempos(1, 5.0, {}, {"erro": "URLError"}),
                          "tempos: gravar=1.0s total=0ms erro=URLError")
+        # total= vai até o Ctrl+V; a devolução da área de transferência fica de fora
+        marcas = {"parar_fluxo": 100.02, "whisper": 100.62, "ia": 101.0, "colar": 101.05, "devolver": 101.35}
+        self.assertEqual(self.d.linha_tempos(4.25, 100.0, marcas, {}), "tempos: gravar=4.2s parar_fluxo=20ms "
+                         "whisper=600ms ia=380ms colar=50ms total=1050ms devolver=300ms")
 
     def colar_ultimo(self, itens, gravando=False):
         d = self.d

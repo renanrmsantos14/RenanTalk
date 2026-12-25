@@ -37,20 +37,20 @@ class Modo(unittest.TestCase):
 
 
 def resposta(conteudo):
-    return io.BytesIO(json.dumps({"choices": [{"message": {"content": conteudo}}]}).encode())
+    return json.dumps({"choices": [{"message": {"content": conteudo}}]}).encode()
 
 
 class Aplicar(unittest.TestCase):
     def test_literal_nao_chama_a_ia(self):
-        with mock.patch("urllib.request.urlopen") as u:
+        with mock.patch.object(escrita.rede, "post") as u:
             self.assertEqual(escrita.aplicar("oi", "literal"), ("oi", "literal"))
         u.assert_not_called()
 
     def test_reescreve_com_o_modo_e_tira_as_marcacoes(self):
         longo = "ola tudo bem a reunião fica para amanhã às dez horas"
-        with mock.patch("urllib.request.urlopen", return_value=resposta(" <ditado>Olá, às 10 h?</ditado> ")) as u:
+        with mock.patch.object(escrita.rede, "post", return_value=resposta(" <ditado>Olá, às 10 h?</ditado> ")) as u:
             self.assertEqual(escrita.aplicar(longo, "revisado"), ("Olá, às 10 h?", "revisado"))
-        corpo = json.loads(u.call_args.args[0].data)
+        corpo = json.loads(u.call_args.args[1])
         self.assertEqual(corpo["model"], escrita.MODELO_RAPIDO)
         self.assertEqual((corpo["reasoning_effort"], corpo["include_reasoning"]), ("low", False))
         self.assertIn(f"<ditado>{longo}</ditado>", corpo["messages"][1]["content"])
@@ -59,25 +59,25 @@ class Aplicar(unittest.TestCase):
     def test_modelo_pelo_modo(self):
         for modo, modelo in (("revisado", escrita.MODELO_RAPIDO), ("whatsapp", escrita.MODELO_RAPIDO),
                              ("formal", escrita.MODELO), ("ingles", escrita.MODELO)):
-            with self.subTest(modo=modo), mock.patch("urllib.request.urlopen", return_value=resposta("ok")) as u:
+            with self.subTest(modo=modo), mock.patch.object(escrita.rede, "post", return_value=resposta("ok")) as u:
                 escrita.aplicar("um texto qualquer com bem mais de sete palavras aqui", modo)
-                self.assertEqual(json.loads(u.call_args.args[0].data)["model"], modelo)
+                self.assertEqual(json.loads(u.call_args.args[1])["model"], modelo)
 
     def test_curto_e_limpo_pula_a_ia_so_no_revisado(self):
-        with mock.patch("urllib.request.urlopen") as u:
+        with mock.patch.object(escrita.rede, "post") as u:
             self.assertEqual(escrita.aplicar("hã ok pode mandar", "revisado"), ("Ok pode mandar.", "revisado"))
             self.assertEqual(escrita.aplicar("tudo certo?", "revisado"), ("Tudo certo?", "revisado"))
         u.assert_not_called()
         self.assertFalse(escrita.curto_e_limpo("na verdade é amanhã"))  # autocorreção falada: precisa da IA
         self.assertFalse(escrita.curto_e_limpo("um pão dois leites"))  # lista falada
         self.assertFalse(escrita.curto_e_limpo("uma frase com oito palavras inteiras aqui sim"))
-        with mock.patch("urllib.request.urlopen", return_value=resposta("Ok.")) as u:
+        with mock.patch.object(escrita.rede, "post", return_value=resposta("Ok.")) as u:
             escrita.aplicar("ok pode mandar", "formal")  # formal sempre passa pela IA
         u.assert_called_once()
 
     def test_falha_ou_resposta_vazia_cola_o_literal(self):
         for efeito in (OSError("sem rede"), None):
-            with self.subTest(efeito=efeito), mock.patch("urllib.request.urlopen", side_effect=efeito,
+            with self.subTest(efeito=efeito), mock.patch.object(escrita.rede, "post", side_effect=efeito,
                                                          return_value=resposta("  ")), \
                     mock.patch.object(escrita, "log") as log:
                 self.assertEqual(escrita.aplicar("texto cru", "formal"), ("texto cru", "literal"))
@@ -88,7 +88,7 @@ class Aplicar(unittest.TestCase):
             time.sleep(0.5)
             return resposta("tarde demais")
 
-        with mock.patch.object(escrita, "LIMITE_S", 0.1), mock.patch("urllib.request.urlopen", side_effect=lenta):
+        with mock.patch.object(escrita, "LIMITE_S", 0.1), mock.patch.object(escrita.rede, "post", side_effect=lenta):
             inicio = time.time()
             self.assertEqual(escrita.aplicar("rápido", "whatsapp"), ("rápido", "literal"))
             self.assertLess(time.time() - inicio, 0.4)
@@ -142,7 +142,7 @@ class Fluxo(unittest.TestCase):
                 mock.patch.object(d.plat, "bipe") as self.bipe, \
                 mock.patch.object(d.historico, "gravar") as gravar, \
                 mock.patch.object(d.ajustes, "ler", return_value=ajustes.normalizar({"comandos": comandos or {}})), \
-                mock.patch("urllib.request.urlopen", **ia) as u:
+                mock.patch.object(escrita.rede, "post", **ia) as u:
             d.transcrever_e_colar(b"", 1.0, em_ingles)
         if not colar.called:
             gravar.assert_not_called()
@@ -186,7 +186,7 @@ class Fluxo(unittest.TestCase):
     def test_traduzir_ignora_o_modo_do_app(self):
         colado, modo, u = self.rodar("code", em_ingles=True, ia={"return_value": resposta("Hi, how are you?")})
         self.assertEqual((colado, modo), ("Hi, how are you? ", "ingles"))
-        self.assertIn("inglês", json.loads(u.call_args.args[0].data)["messages"][0]["content"])
+        self.assertIn("inglês", json.loads(u.call_args.args[1])["messages"][0]["content"])
 
     def test_ia_fora_do_ar_cola_o_literal(self):
         colado, modo, _ = self.rodar("whatsapp", ia={"side_effect": OSError("sem rede")})
@@ -218,7 +218,7 @@ class ConferirModelos(unittest.TestCase):
 
 class CorrigirFalha(unittest.TestCase):
     def test_falha_devolve_none_sem_logar_conteudo(self):
-        with mock.patch("urllib.request.urlopen", side_effect=OSError("x")), mock.patch.object(escrita, "log") as log:
+        with mock.patch.object(escrita.rede, "post", side_effect=OSError("x")), mock.patch.object(escrita, "log") as log:
             self.assertIsNone(escrita.corrigir("segredo", "deixa formal"))
         self.assertNotIn("segredo", log.call_args.args[0])
 
