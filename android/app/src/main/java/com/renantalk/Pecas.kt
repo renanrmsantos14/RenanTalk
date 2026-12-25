@@ -6,6 +6,7 @@ import android.animation.StateListAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
@@ -108,7 +109,8 @@ fun Context.interruptor(descricao: String) = Switch(this).apply {
     showText = false
     val ligado = intArrayOf(android.R.attr.state_checked)
     thumbDrawable = StateListDrawable().apply {
-        fun bola(cor: Int) = InsetDrawable(forma(10, cor).apply { setSize(px(20), px(20)) }, px(3))
+        // folga por contorno transparente: com InsetDrawable o Switch encolhe o trilho junto
+        fun bola(cor: Int) = forma(13, cor).apply { setSize(px(26), px(26)); setStroke(px(6), Color.TRANSPARENT) }
         addState(ligado, bola(R.color.texto))
         addState(intArrayOf(), bola(R.color.apagado))
     }
@@ -138,7 +140,7 @@ class Linha(contexto: Context, nome: String, aoTocar: (Linha) -> Unit) : LinearL
     }
     private val seta = contexto.texto("›", 16f, R.color.apagado).apply {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        setPadding(contexto.px(8), 0, contexto.px(2), 0)
+        gravity = Gravity.CENTER
     }
     val cabeca = LinearLayout(contexto).apply {
         gravity = Gravity.CENTER_VERTICAL
@@ -184,7 +186,8 @@ class Linha(contexto: Context, nome: String, aoTocar: (Linha) -> Unit) : LinearL
         nomes.addView(apoio)
         cabeca.addView(nomes, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         cabeca.addView(valor)
-        cabeca.addView(seta)
+        // caixa quadrada: girada, a seta não encosta no valor
+        cabeca.addView(seta, LayoutParams(contexto.px(20), contexto.px(20)).apply { marginStart = contexto.px(4) })
         addView(cabeca)
         addView(bloco, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
             .apply { bottomMargin = contexto.px(12) })
@@ -194,14 +197,14 @@ class Linha(contexto: Context, nome: String, aoTocar: (Linha) -> Unit) : LinearL
 
 /** Quebra os filhos em linhas (chips), sem depender de bibliotecas. Só criado por código, nunca por XML. */
 @SuppressLint("ViewConstructor")
-class Fluxo(contexto: Context, private val espaco: Int) : ViewGroup(contexto) {
+class Fluxo(contexto: Context, private val espaco: Int, private val entre: Int = espaco) : ViewGroup(contexto) {
     override fun onMeasure(largura: Int, altura: Int) {
         val max = MeasureSpec.getSize(largura) - paddingLeft - paddingRight
         var x = 0; var y = 0; var linha = 0
         for (i in 0 until childCount) {
             val f = getChildAt(i)
             f.measure(MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST), MeasureSpec.UNSPECIFIED)
-            if (x > 0 && x + f.measuredWidth > max) { x = 0; y += linha + espaco; linha = 0 }
+            if (x > 0 && x + f.measuredWidth > max) { x = 0; y += linha + entre; linha = 0 }
             x += f.measuredWidth + espaco
             linha = maxOf(linha, f.measuredHeight)
         }
@@ -213,7 +216,7 @@ class Fluxo(contexto: Context, private val espaco: Int) : ViewGroup(contexto) {
         var x = 0; var y = 0; var linha = 0
         for (i in 0 until childCount) {
             val f = getChildAt(i)
-            if (x > 0 && x + f.measuredWidth > max) { x = 0; y += linha + espaco; linha = 0 }
+            if (x > 0 && x + f.measuredWidth > max) { x = 0; y += linha + entre; linha = 0 }
             val esquerda = paddingLeft + x
             val topo = paddingTop + y
             f.layout(esquerda, topo, esquerda + f.measuredWidth, topo + f.measuredHeight)

@@ -82,11 +82,16 @@ class ConfigActivity : Activity() {
         }
         montarEstado(coluna)
         coluna.addView(campoDeTeste())
-        linhaMic = Linha(this, "Microfone do PC", ::alternar).also { montarMicrofonePc(it) }
-        linhaVocab = Linha(this, "Vocabulário", ::alternar).also { montarVocabulario(it) }
-        linhaChave = Linha(this, "Chave Groq", ::alternar).also { montarChave(it) }
-        linhaAcess = Linha(this, "Acessibilidade", ::alternar).also { montarAcessibilidade(it) }
-        linhaAtualizacao = Linha(this, "Atualização", ::alternar).also { montarAtualizacao(it) }
+        linhaMic = Linha(this, "Microfone do PC", ::alternar)
+        montarMicrofonePc(linhaMic)
+        linhaVocab = Linha(this, "Vocabulário", ::alternar)
+        montarVocabulario(linhaVocab)
+        linhaChave = Linha(this, "Chave Groq", ::alternar)
+        montarChave(linhaChave)
+        linhaAcess = Linha(this, "Acessibilidade", ::alternar)
+        montarAcessibilidade(linhaAcess)
+        linhaAtualizacao = Linha(this, "Atualização", ::alternar)
+        montarAtualizacao(linhaAtualizacao)
         linhas = listOf(linhaMic, linhaVocab, linhaChave, linhaAcess, linhaAtualizacao)
         coluna.addView(filete().apply { (layoutParams as LinearLayout.LayoutParams).topMargin = px(20) })
         linhas.forEach { coluna.addView(it) }
@@ -229,7 +234,7 @@ class ConfigActivity : Activity() {
         val linha = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = px(56)
-            setPadding(0, px(4), 0, px(4))
+            setPadding(0, px(8), 0, px(8))
         }
         val textos = coluna()
         textos.addView(texto(rotulo, 15f, fonte = R.font.geist_semibold))
@@ -339,8 +344,8 @@ class ConfigActivity : Activity() {
     private fun explicarAcessibilidade() {
         AlertDialog.Builder(this)
             .setTitle("Ligar a acessibilidade")
-            .setMessage("O RenanTalk usa o serviço de acessibilidade para mostrar a aba em cima do teclado e escrever " +
-                "o texto ditado no campo. Ele fica ligado até você desligar.\n\n" +
+            .setMessage("O RenanTalk usa o serviço de acessibilidade para mostrar a aba em cima do teclado e " +
+                "escrever o texto ditado no campo. Ele fica ligado até você desligar.\n\n" +
                 "Nas configurações, abra Apps baixados › RenanTalk e ligue.")
             .setPositiveButton("Abrir configurações") { _, _ ->
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -427,7 +432,7 @@ class ConfigActivity : Activity() {
         linha.bloco.addView(entrada)
         contador = texto("", 12f, R.color.apagado).apply { setPadding(0, px(6), 0, px(2)) }
         linha.bloco.addView(contador)
-        listaVocab = Fluxo(this, px(6))
+        listaVocab = Fluxo(this, px(8), entre = 0) // a folga vertical já vem do toque de 48 dp
         linha.bloco.addView(listaVocab)
         mostrarVocabulario()
     }
@@ -478,7 +483,7 @@ class ConfigActivity : Activity() {
         linha.cabeca.addView(micSwitch, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(10) })
         linha.bloco.addView(apoio("No PC, abra Ajustes › Celular e leia o QR. Ligado, a voz vai cifrada pelo Wi-Fi, " +
             "mesmo com a tela apagada."))
-        val botoes = Fluxo(this, px(8))
+        val botoes = Fluxo(this, px(8), entre = 0)
         botoes.addView(tecla("Ler QR do PC") { lerQr() })
         botoes.addView(tecla("Colar código") { colarCodigo() })
         linha.bloco.addView(botoes)
