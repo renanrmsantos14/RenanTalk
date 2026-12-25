@@ -4,19 +4,15 @@
 <meta charset="utf-8">
 <title>RenanTalk</title>
 <meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20
-64%2064%22%3E%20%3Cdefs%3E%20%3ClinearGradient%20id%3D%22fundo%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2
-%3D%221%22%3E%20%3Cstop%20offset%3D%220%22%20stop-color%3D%22%231e3a8a%22/%3E%20%3Cstop%20offset%3D%221%22%20stop-c
-olor%3D%22%230b1530%22/%3E%20%3C/linearGradient%3E%20%3ClinearGradient%20id%3D%22luz%22%20x1%3D%220%22%20x2%3D%221%
-22%3E%20%3Cstop%20offset%3D%220%22%20stop-color%3D%22%233b82f6%22%20stop-opacity%3D%220%22/%3E%20%3Cstop%20offset%3
-D%22.5%22%20stop-color%3D%22%23dbeafe%22/%3E%20%3Cstop%20offset%3D%221%22%20stop-color%3D%22%233b82f6%22%20stop-opa
-city%3D%220%22/%3E%20%3C/linearGradient%3E%20%3C/defs%3E%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2
-215%22%20fill%3D%22url%28%23fundo%29%22/%3E%20%3Crect%20x%3D%2224%22%20y%3D%229%22%20width%3D%2216%22%20height%3D%2
-228%22%20rx%3D%228%22%20fill%3D%22%23fff%22/%3E%20%3Cpath%20d%3D%22M16.5%2029.5a15.5%2015.5%200%200%200%2031%200%22
-%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%225%22%20stroke-linecap%3D%22round%22/%3E%20%3Crect%
-20x%3D%2229.5%22%20y%3D%2244%22%20width%3D%225%22%20height%3D%226%22%20fill%3D%22%23fff%22/%3E%20%3Crect%20x%3D%226
-%22%20y%3D%2252%22%20width%3D%2252%22%20height%3D%225.5%22%20rx%3D%222.75%22%20fill%3D%22url%28%23luz%29%22/%3E%20%
-3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%20
+0%2064%2064%22%3E%20%3Cdefs%3E%20%3ClinearGradient%20id%3D%22fundo%22%20x1%3D%220%22%20y1%3D%220%22%20
+x2%3D%220%22%20y2%3D%221%22%3E%20%3Cstop%20offset%3D%220%22%20stop-color%3D%22%234c8df7%22/%3E%20%3Cstop%20
+offset%3D%221%22%20stop-color%3D%22%231d4ed8%22/%3E%20%3C/linearGradient%3E%20%3C/defs%3E%20%3Crect%20
+width%3D%2264%22%20height%3D%2264%22%20rx%3D%2215%22%20fill%3D%22url%28%23fundo%29%22/%3E%20%3Crect%20
+x%3D%2223%22%20y%3D%228%22%20width%3D%2218%22%20height%3D%2229%22%20rx%3D%229%22%20fill%3D%22%23fff%22/%3E%20
+%3Cg%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%225%22%20stroke-linecap%3D%22round%22%3E%20
+%3Cpath%20d%3D%22M16%2027.5a16%2016%200%200%200%2032%200%22/%3E%20%3Cpath%20d%3D%22M32%2044v8%22/%3E%20%3Cpath%20
+d%3D%22M23.5%2053.5h17%22/%3E%20%3C/g%3E%20%3C/svg%3E">
 <style>
 /* ---------- fontes (no modo antigo não são servidas: vale a pilha de reserva) ---------- */
 @font-face{font-family:'Geist';src:url(fontes/geist-latin.woff2) format('woff2');font-weight:100 900;font-display:block}
@@ -95,9 +91,12 @@ nav button[aria-current=page] svg{color:var(--azul)}
   background:radial-gradient(closest-side,color-mix(in srgb,var(--azul) 40%,var(--texto)),var(--azul) 55%,transparent);
   box-shadow:0 0 22px 3px color-mix(in srgb,var(--azul) 45%,transparent);
 }
-main{min-width:0;min-height:0;overflow:hidden}
+main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+#alerta{margin:16px 36px 0;padding:10px 12px;border-radius:10px;background:var(--sup);box-shadow:inset 0 0 0 1px var(--aviso);user-select:text}
+#naofechou{position:fixed;right:18px;bottom:16px;z-index:5;max-width:440px;padding:10px 14px;border-radius:10px;background:var(--sup2);box-shadow:inset 0 0 0 1px var(--erro);color:var(--erro);pointer-events:none}
+#alerta[hidden],#naofechou[hidden]{display:none}
 /* toda seção rola: `main` corta o que passar (tests/test_ui.py confere) */
-.pane{display:none;height:100%;overflow:auto;padding:34px 36px 28px}
+.pane{display:none;flex:1;min-height:0;overflow:auto;padding:34px 36px 28px}
 .pane.on{display:block}
 .titulo{font:600 28px/1 var(--fonte);letter-spacing:-.035em}
 
@@ -533,6 +532,7 @@ nav .cel-vivo{
 </aside>
 
 <main>
+  <div id="alerta" role="alert" hidden></div>
   <section class="pane" id="inicio">
     <div class="topo">
       <div>
@@ -893,6 +893,7 @@ nav .cel-vivo{
     </div>
   </section>
 </main>
+<div id="naofechou" role="alert" hidden></div>
 <div class="luz-pe" aria-hidden="true"></div>
 
 <script>
@@ -927,7 +928,7 @@ let est = null;          // resposta de `estado`
 let aj = {};             // ajustes.json, lido uma vez (ver lerAjustes)
 let gravado = {};        // o que se sabe que está no arquivo: `aj` muda antes de a gravação responder
 let dispositivos = [];   // microfones, da mesma leitura
-let termos = [], limite = 850;  // vocabulário
+let termos = [], limite = 850, vocabFalhou = false;  // vocabulário
 
 const pad = n => String(n).padStart(2, '0');
 const chaveDia = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -1008,13 +1009,33 @@ function juntando(espera, gravar) {
   };
 }
 let saida;  // Esc de novo, com a gravação ainda no ar, espera a mesma resposta
-async function fechar() {
+async function fechar(conferir) {
   if (esperando.size) {
-    const gravacoes = Promise.allSettled([...esperando].map(despachar => despachar()));
-    saida = Promise.race([gravacoes, new Promise(ok => setTimeout(ok, 1000))]);  // a janela nunca fica presa
+    const gravacoes = Promise.all([...esperando].map(despachar => despachar())).catch(() => []);
+    saida = Promise.race([gravacoes, new Promise(ok => setTimeout(ok, 1000, []))]);  // a janela nunca fica presa
   }
-  await saida;
+  const feitas = await saida || [];
+  if (conferir === true && (vocabFalhou || feitas.some(r => r === false || r?.ok === false))) {
+    saida = undefined;
+    naoFechou('não consegui salvar a última mudança');
+    return;
+  }
   TAURI ? TAURI.invoke('fechar') : window.close();
+}
+function naoFechou(motivo) {
+  const a = $('naofechou');
+  a.textContent = 'Esc não fechou: ' + motivo + '.';
+  a.hidden = false;
+  clearTimeout(a.t);
+  a.t = setTimeout(() => { a.hidden = true; }, 5000);
+}
+// o que se perderia ao fechar: nada disso se grava sozinho
+function pendencia() {
+  if (Object.keys(hRascunho).length) return 'há uma correção não salva no Histórico';
+  if (vocabFalhou) return 'o vocabulário não foi gravado';
+  const campo = [['novo', 'em Palavras'], ['rq', 'em Palavras'], ['re', 'em Palavras'], ['esc-app', 'em Escrita'],
+    ['aju-nova', 'em Ajustes, Chave']].find(([id]) => $(id)?.value.trim());
+  return campo ? 'há texto digitado e não salvo ' + campo[1] : '';
 }
 // recusado: relê o arquivo e repinta, para a tela não mostrar o que não valeu
 async function gravarAjustes(valores, salvo, msg, repintar) {
@@ -1143,7 +1164,10 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !e.repeat) {  // segurar a tecla não passa do campo para a janela
     const campo = e.target.closest('input:not([type]), input[type=password], textarea, select');
-    if (!campo) fechar();
+    if (!campo) {
+      const motivo = pendencia();
+      if (motivo) naoFechou(motivo); else fechar(true);
+    }
     else if (campo.id === 'hbusca' && campo.value) {
       campo.value = '';
       campo.dispatchEvent(new Event('input'));
@@ -1309,10 +1333,40 @@ function criarAtalho([chave, nome, apoio, curto]) {
 }
 // Mostra o que está em `aj` na linha: teclas, modificadores marcados e tecla extra.
 function preencherAtalho(linha) {
-  const partes = aj[linha.dataset.chave].split('+');
-  desenharTeclas(linha.querySelector('.teclas'), aj[linha.dataset.chave]);
+  const valor = aj[linha.dataset.chave], partes = valor ? valor.split('+') : [];
+  if (valor) desenharTeclas(linha.querySelector('.teclas'), valor);
+  else linha.querySelector('.teclas').replaceChildren(el('em', '', 'Desligado'));
   linha.querySelectorAll('.mod').forEach(b => b.setAttribute('aria-pressed', partes.includes(b.dataset.m)));
   linha.querySelector('select').value = partes.find(p => !NOMES_MOD[p]) || '';
+  if (!valor) avisarDesligado(linha);
+}
+// Mesmos padrões de config/src/main.rs (ATALHOS). Atalho contido em outro se confunde com ele e fica desligado ("").
+const ATALHO_PADRAO = {atalho_ditar: 'ctrl+win', atalho_colar: 'alt+win+v', atalho_traduzir: 'shift+win', atalho_corrigir: 'alt+win+c'};
+const conflitam = (a, b) => {
+  const ca = a.split('+'), cb = b.split('+');
+  return ca.every(x => cb.includes(x)) || cb.every(x => ca.includes(x));
+};
+// Diz com qual atalho o desligado se confundia e oferece uma combinação livre: o padrão com Alt e Ctrl trocados,
+// ou Ctrl + Alt + a tecla extra do padrão.
+function avisarDesligado(linha) {
+  const chave = linha.dataset.chave, padrao = ATALHO_PADRAO[chave], msg = linha.querySelector('.msg');
+  const outros = ATALHOS.filter(([c]) => c !== chave && aj[c]);
+  const culpado = outros.find(([c]) => conflitam(padrao, aj[c]));
+  const tecla = padrao.split('+').find(p => !NOMES_MOD[p]);
+  const trocado = Object.keys(NOMES_MOD)
+    .filter(m => padrao.split('+').includes(m === 'alt' ? 'ctrl' : m === 'ctrl' ? 'alt' : m))
+    .concat(tecla ? [tecla] : []).join('+');
+  const sugestao = [trocado, tecla ? 'ctrl+alt+' + tecla : '']
+    .find(s => s && s !== padrao && !outros.some(([c]) => conflitam(s, aj[c])));
+  msg.textContent = 'Desligado: se confundia com o atalho de '
+    + (culpado ? `${culpado[3]} (${rotuloAtalho(aj[culpado[0]])})` : 'outro') + '. ';
+  if (!sugestao) { msg.append('Escolha outra combinação em Alterar.'); return; }
+  msg.append(novoBotao('btn leve', 'Usar ' + rotuloAtalho(sugestao), () => {
+    aj[chave] = sugestao;
+    msg.textContent = '';
+    preencherAtalhos();
+    salvarAtalho({[chave]: sugestao}, linha);
+  }));
 }
 function preencherAtalhos() {
   document.querySelectorAll('.atalho').forEach(preencherAtalho);
@@ -1589,13 +1643,14 @@ function desenharVocab(novo) {
 }
 const salvarVocab = juntando(300, async () => {
   const r = await api('vocab', {termos});
+  vocabFalhou = !r.ok;
   $('vmsg').textContent = r.ok ? '' : r.erro || 'Não consegui salvar o vocabulário.';
   if (r.ok) selo($('vsalvo'));
   return r;
 });
 // também usado pela "Troca" do Histórico
 function addTermo(v) {
-  if (!v || termos.some(t => t.toLowerCase() === v.toLowerCase())) return;
+  if (!v || v.startsWith('#') || termos.some(t => t.toLowerCase() === v.toLowerCase())) return;
   termos.push(v);
   desenharVocab(v);
   return salvarVocab();
@@ -1656,7 +1711,7 @@ function desenharRegras() {
 }
 async function lerRegras() {
   const r = await api('subLer');
-  if (!r.regras) throw new Error('sem regras');
+  if (!r.regras) throw new Error(r.erro || 'Não consegui ler suas regras.');
   regras = r.regras;
   desenharRegras();
   $('g-regras').querySelector('.padd').hidden = false;  // sem a lista, adicionar gravaria por cima das que existem
@@ -1697,7 +1752,7 @@ async function carregarPalavras() {
   if (!TAURI) { $('g-cmd').hidden = $('g-regras').hidden = true; return; }
   await Promise.all([
     ajustesProntos.then(desenharComandos, () => { $('cmsg').textContent = 'Não consegui ler os comandos falados.'; }),
-    lerRegras().catch(() => { $('rmsg').textContent = 'Não consegui ler suas regras.'; }),
+    lerRegras().catch(e => { $('rmsg').textContent = e.message; }),
   ]);
 }
 const focarTermo = () => $('novo').focus({preventScroll: true});
@@ -2102,7 +2157,7 @@ SECOES.pal = {
     const r = await api('chave', {chave});
     validando = false;
     m.className = 'msg ' + (r.ok ? 'ok' : 'err');
-    m.textContent = r.ok ? 'Chave salva. Já está em uso.' : r.erro || 'Não consegui validar agora.';
+    m.textContent = r.ok ? `Chave salva. Agora segure ${rotuloAtalho(aj.atalho_ditar || 'ctrl+win')}, fale e solte.` : r.erro || 'Não consegui validar agora.';
     if (r.ok) $('aju-nova').value = '';
     podeSalvar();
     if (!r.ok) return;
@@ -2195,6 +2250,11 @@ async function partir() {
     if (!Array.isArray(est.vocab)) throw new Error('sem estado');
     termos = est.vocab;
     limite = est.limite;
+    if (est.ilegiveis?.length) {
+      $('alerta').hidden = false;
+      $('alerta').textContent = est.ilegiveis.map(([nome, copia]) => nome + ' está ilegível' + (copia ? ` (cópia em ${nome}.bak)` : ''))
+        .join('; ') + '. Não vou gravar por cima: corrija o arquivo e reabra a janela.';
+    }
     mostrarEstado();
     ir(est.aba || 'voc');  // a janela Tauri recebe 'inicio' por padrão; se demorar, a seção se preenche à vista
     let mexeu = false;  // carga lenta: quem já clicou, rolou ou digitou fica onde está

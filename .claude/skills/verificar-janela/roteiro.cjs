@@ -208,6 +208,13 @@ const escEmCampo = () => na({aba: 'hist'}, async ({pagina, corpos, gravou, texto
     assert.equal(await foco(), 'BODY', campo);
   }
   assert.equal(await fechou(), 0, 'fechou com o foco em campo');
+  passo('Esc com correção não salva não fecha e avisa');
+  await pagina.keyboard.press('Escape');
+  assert.match(await texto('#naofechou'), /correção não salva/);
+  assert.equal(await fechou(), 0, 'fechou com rascunho');
+  await pagina.click('nav button[data-p=hist]');
+  await pagina.fill('#htexto', await pagina.evaluate(() => document.querySelector('#htexto').defaultValue || hItens.find(x => x.id === hSel).texto));
+  await pagina.evaluate(() => document.activeElement.blur());
   passo('Esc fora de campo fecha, nas 6 seções');
   for (const [i, secao] of ['inicio', 'hist', 'pal', 'esc', 'ata', 'aju'].entries()) {
     await pagina.click(`nav button[data-p=${secao}]`);

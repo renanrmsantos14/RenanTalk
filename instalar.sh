@@ -50,7 +50,7 @@ Type=Application
 Name=RenanTalk
 Comment=Ditado por voz (segure Ctrl+Super)
 Exec=python3 $APP/ditado.pyw
-Icon=$HOME/.config/RenanTalk/renantalk.png
+Icon=$APP/icones/renantalk.png
 X-GNOME-Autostart-enabled=true
 NoDisplay=false
 EOF

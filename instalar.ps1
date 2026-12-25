@@ -47,7 +47,7 @@ $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $startup 
 $lnk.TargetPath = $pythonw
 $lnk.Arguments = '"' + (Join-Path $app 'ditado.pyw') + '"'
 $lnk.WorkingDirectory = $app
-$lnk.IconLocation = Join-Path $env:APPDATA 'RenanTalk\renantalk.ico'
+$lnk.IconLocation = Join-Path $app 'icones\renantalk.ico'
 $lnk.Description = 'RenanTalk - ditado por voz (Ctrl+Win)'
 $lnk.Save()
 

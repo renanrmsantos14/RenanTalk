@@ -55,7 +55,7 @@ Clique no ícone do RenanTalk (na área de notificação ou na setinha `^`):
   - **Sobre**: versão, memória em uso, ditados do dia, atualização e log.
 - **Procurar atualização**: verifica agora em vez de esperar o ciclo automático.
 
-A janela de configurações roda num processo à parte (janela de aplicativo do Edge + servidor local em `127.0.0.1` com token). Ela usa cerca de 500 MB **só enquanto está aberta**; ao fechar, tudo encerra e o RenanTalk volta aos ~30 MB.
+A janela de configurações roda num processo à parte, escrito em Rust/Tauri (WebView2 no Windows, WebKitGTK no Linux), e só consome memória enquanto está aberta. Se o executável dela não existir, abre a versão antiga (servidor local em `127.0.0.1` com token, no navegador). O Esc sai do campo e só fecha a janela quando não há nada por salvar. Se `ajustes.json`, `vocabulario.txt` ou `substituicoes.txt` estiverem ilegíveis, ela avisa, copia o arquivo para `.bak` e não grava por cima até ser corrigido e a janela reaberta.
 - **Ver log** e **Sair**.
 
 ## Atualização automática
@@ -82,10 +82,12 @@ app/
   ditado.pyw      atalho, gravação, envio à Groq, colagem e ciclo de atualização
   luz.py          linha de luz (janela em camadas, transparente e sem foco)
   bandeja.py      ícone, menu, notificações, chave e vocabulário
-  configuracoes.py  janela de configurações (servidor local + Edge em modo app)
-  ui.html         interface da janela de configurações
+  configuracoes.py  versão antiga da janela (servidor local + navegador), usada sem o executável Rust
+  ui/index.html   interface da janela de configurações
   atualizador.py  leitura do último release e troca dos arquivos
   VERSION         preenchido pelo workflow de release ("dev" localmente)
+config/           janela de configurações em Rust/Tauri
+android/          app Android
 .github/workflows/release.yml
 instalar.ps1
 ```

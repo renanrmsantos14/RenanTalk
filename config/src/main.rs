@@ -62,19 +62,85 @@ fn mascarar(chave: &str) -> String {
     }
 }
 
+/// Arquivos que se mostraram ilegíveis nesta execução (nome → a cópia .bak foi feita). Seguem travados até reabrir a
+/// janela, mesmo que consertados: a tela ficou sem o conteúdo deles e gravaria uma lista vazia por cima.
+type Travas = std::collections::BTreeMap<String, bool>;
+static TRAVAS: std::sync::Mutex<Travas> = std::sync::Mutex::new(Travas::new());
+const ARQ_VOCAB: &str = "vocabulario.txt";
+const ARQ_AJUSTES: &str = "ajustes.json";
+const ARQ_SUBST: &str = "substituicoes.txt";
+
+/// Conteúdo sem o BOM; ausente é "" (primeira vez). Erro passageiro de leitura tem mais duas chances.
+fn ler_texto(arq: &std::path::Path) -> std::io::Result<String> {
+    use std::io::ErrorKind::{InvalidData, NotFound};
+    let mut tentativa = 0;
+    loop {
+        match fs::read_to_string(arq) {
+            Ok(t) => return Ok(t.trim_start_matches('\u{feff}').to_string()),
+            Err(e) if e.kind() == NotFound => return Ok(String::new()),
+            Err(e) if e.kind() == InvalidData || tentativa == 2 => return Err(e),
+            Err(_) => {
+                tentativa += 1;
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+        }
+    }
+}
+
+/// `None` se o arquivo está ilegível: na primeira vez copia para `.bak` e trava. O original não é tocado.
+fn abrir_texto(travas: &mut Travas, arq: &std::path::Path, valido: fn(&str) -> bool) -> Option<String> {
+    let nome = arq.file_name()?.to_string_lossy().into_owned();
+    if travas.contains_key(&nome) {
+        return None;
+    }
+    match ler_texto(arq) {
+        Ok(t) if valido(&t) => Some(t),
+        _ => {
+            let mut copia = arq.as_os_str().to_owned();
+            copia.push(".bak");
+            travas.insert(nome, fs::copy(arq, copia).is_ok());
+            None
+        }
+    }
+}
+
+fn abrir_da_pasta(nome: &str, valido: fn(&str) -> bool) -> Option<String> {
+    let mut travas = TRAVAS.lock().unwrap_or_else(|e| e.into_inner());
+    abrir_texto(&mut travas, &pasta().join(nome), valido)
+}
+
+fn recusa_ilegivel(nome: &str) -> Value {
+    json!({ "ok": false, "erro": format!("{nome} está ilegível: não gravei por cima. Corrija o arquivo e reabra a janela.") })
+}
+
+fn termos_de(texto: &str) -> Vec<String> {
+    texto.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect()
+}
+
+/// Vocabulário novo sobre o arquivo antigo: comentários e linhas vazias ficam onde estão, termo removido sai e
+/// termo novo vai para o fim.
+fn mesclar_vocab(antigo: &str, termos: &[String]) -> String {
+    let mut faltam: Vec<&str> = termos.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect();
+    let mut linhas: Vec<&str> = Vec::new();
+    for linha in antigo.lines() {
+        let l = linha.trim();
+        if l.is_empty() || l.starts_with('#') {
+            linhas.push(linha);
+        } else if let Some(i) = faltam.iter().position(|t| *t == l) {
+            linhas.push(faltam.remove(i));
+        }
+    }
+    linhas.extend(faltam);
+    linhas.join("\n") + "\n"
+}
+
 fn ler_vocabulario() -> Vec<String> {
     let arq = pasta().join("vocabulario.txt");
     if !arq.exists() {
         let _ = fs::create_dir_all(pasta());
         let _ = fs::write(&arq, VOCAB_PADRAO.join("\n") + "\n");
     }
-    fs::read_to_string(arq)
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(String::from)
-        .collect()
+    termos_de(&abrir_da_pasta(ARQ_VOCAB, |_| true).unwrap_or_default())
 }
 
 #[cfg(windows)]
@@ -122,6 +188,8 @@ struct Estado {
     ditados_hoje: usize,
     verificacao: String,
     aba: String,
+    /// (arquivo ilegível, cópia .bak feita)
+    ilegiveis: Vec<(String, bool)>,
 }
 
 #[tauri::command]
@@ -141,9 +209,14 @@ fn estado() -> Estado {
             }
         }
     }
+    let vocab = ler_vocabulario();
+    ler_ajustes_arquivo();
+    abrir_da_pasta(ARQ_SUBST, |_| true);
+    let ilegiveis = TRAVAS.lock().unwrap_or_else(|e| e.into_inner()).clone().into_iter().collect();
     Estado {
+        ilegiveis,
         versao: fs::read_to_string(c.app.join("VERSION")).map(|v| v.trim().to_string()).unwrap_or_else(|_| "0.0.0 · dev".into()),
-        vocab: ler_vocabulario(),
+        vocab,
         limite: LIMITE_VOCAB,
         chave: mascarar(&ler_chave()),
         memoria: if c.pid > 0 { memoria_mb(c.pid) } else { None },
@@ -219,12 +292,17 @@ fn gravar_atomico(arq: &std::path::Path, texto: &str) -> bool {
         })
 }
 
-fn ler_ajustes_arquivo() -> serde_json::Map<String, Value> {
-    fs::read_to_string(pasta().join("ajustes.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+/// Arquivo vazio vale como sem ajustes; `None` é texto que não é um objeto JSON.
+fn objeto_de(texto: &str) -> Option<serde_json::Map<String, Value>> {
+    if texto.trim().is_empty() {
+        return Some(serde_json::Map::new());
+    }
+    serde_json::from_str::<Value>(texto).ok()?.as_object().cloned()
+}
+
+/// `None`: ajustes.json ilegível (não gravar por cima).
+fn ler_ajustes_arquivo() -> Option<serde_json::Map<String, Value>> {
+    objeto_de(&abrir_da_pasta(ARQ_AJUSTES, |t| objeto_de(t).is_some())?)
 }
 
 const CORES_LUZ: [&str; 4] = ["azul", "verde", "roxo", "ambar"];
@@ -286,7 +364,7 @@ fn modos_apps_normalizados(bruto: Option<&Value>) -> serde_json::Map<String, Val
 /// Ajustes (padrões onde faltar ou for inválido) e a lista de microfones gravada pelo Python.
 #[tauri::command]
 fn ajustes() -> Value {
-    let mut a = ler_ajustes_arquivo();
+    let mut a = ler_ajustes_arquivo().unwrap_or_default();
     for (chave, padrao) in [("volume", 60), ("volume_outros", 30)] {
         let v = a.get(chave).and_then(Value::as_f64).map_or(padrao, |v| v.clamp(0.0, 100.0) as i64);
         a.insert(chave.into(), json!(v));
@@ -337,7 +415,7 @@ fn ajustes() -> Value {
 /// Escrita atômica: arquivo temporário e rename.
 #[tauri::command]
 fn salvar_ajustes(valores: serde_json::Map<String, Value>) -> Value {
-    let mut a = ler_ajustes_arquivo();
+    let Some(mut a) = ler_ajustes_arquivo() else { return recusa_ilegivel(ARQ_AJUSTES) };
     for chave in ["volume", "volume_outros"] {
         if let Some(v) = valores.get(chave).and_then(Value::as_f64) {
             a.insert(chave.into(), json!(v.clamp(0.0, 100.0).round() as i64));
@@ -524,8 +602,12 @@ fn historico_apagar_tudo() -> Value {
 
 #[tauri::command]
 fn salvar_vocab(termos: Vec<String>) -> Value {
-    let termos: Vec<String> = termos.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
-    json!({ "ok": gravar_atomico(&pasta().join("vocabulario.txt"), &(termos.join("\n") + "\n")) })
+    let Some(antigo) = abrir_da_pasta(ARQ_VOCAB, |_| true) else { return recusa_ilegivel(ARQ_VOCAB) };
+    if gravar_atomico(&pasta().join(ARQ_VOCAB), &mesclar_vocab(&antigo, &termos)) {
+        json!({ "ok": true })
+    } else {
+        json!({ "ok": false, "erro": "Não consegui gravar o vocabulário." })
+    }
 }
 
 // ---------- Início (resumo dos ditados e sugestões de termos) ----------
@@ -588,8 +670,8 @@ fn sugestao_resolver(termo: String, acao: String) -> Value {
     }
     let aceitar = acao == "aceitar";
     if aceitar && !ler_vocabulario().iter().any(|t| t.to_lowercase() == termo.to_lowercase()) {
-        let arq = pasta().join("vocabulario.txt");
-        let mut texto = fs::read_to_string(&arq).unwrap_or_default();
+        let arq = pasta().join(ARQ_VOCAB);
+        let Some(mut texto) = abrir_da_pasta(ARQ_VOCAB, |_| true) else { return recusa_ilegivel(ARQ_VOCAB) };
         if !texto.is_empty() && !texto.ends_with('\n') {
             texto.push('\n');
         }
@@ -637,8 +719,8 @@ fn parse_regras(texto: &str) -> Vec<Regra> {
 
 #[tauri::command]
 fn substituicoes_ler() -> Value {
-    let regras = parse_regras(&fs::read_to_string(pasta().join("substituicoes.txt")).unwrap_or_default());
-    json!({ "ok": true, "regras": regras })
+    let Some(texto) = abrir_da_pasta(ARQ_SUBST, |_| true) else { return recusa_ilegivel(ARQ_SUBST) };
+    json!({ "ok": true, "regras": parse_regras(&texto) })
 }
 
 /// Reescreve o arquivo inteiro com as regras recebidas (comentários do arquivo não são mantidos).
@@ -661,7 +743,10 @@ fn substituicoes_salvar(regras: Vec<Regra>) -> Value {
         vistas.push(chave);
         texto.push_str(&format!("{q} => {e}\n"));
     }
-    if gravar_atomico(&pasta().join("substituicoes.txt"), &texto) {
+    if abrir_da_pasta(ARQ_SUBST, |_| true).is_none() {
+        return recusa_ilegivel(ARQ_SUBST);
+    }
+    if gravar_atomico(&pasta().join(ARQ_SUBST), &texto) {
         json!({ "ok": true })
     } else {
         json!({ "ok": false, "erro": "Não consegui salvar as regras." })
@@ -744,7 +829,7 @@ fn mic_estado() -> Value {
     let pid: Option<u32> = ler("ditado.pid").trim().parse().ok();
     let rodando = pid.map_or(false, |p| memoria_mb(p).is_some() && v["pid"].as_u64() == Some(u64::from(p)));
     let texto = |chave: &str| if rodando { v[chave].as_str().unwrap_or_default() } else { "" };
-    let aj = ler_ajustes_arquivo();
+    let aj = ler_ajustes_arquivo().unwrap_or_default();
     let ligado = |chave: &str| aj.get(chave).and_then(Value::as_bool).unwrap_or(false);
     let estado = if rodando { texto("estado") } else { "parado" };
     let numero = |chave: &str| if rodando { v[chave].as_f64().unwrap_or(0.0) } else { 0.0 };
@@ -1051,6 +1136,63 @@ mod testes {
                 assert!(!atalhos_conflitam(a, b), "{a} x {b}");
             }
         }
+    }
+
+    /// Pasta temporária própria de cada teste.
+    fn pasta_teste(nome: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("renantalk-{nome}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn ajustes_ilegivel_vira_bak_e_trava_sem_tocar_no_original() {
+        let d = pasta_teste("ilegivel");
+        let arq = d.join("ajustes.json");
+        fs::write(&arq, "{\"volume\": 10,}").unwrap();
+        let valido: fn(&str) -> bool = |t| objeto_de(t).is_some();
+        let mut travas = Travas::new();
+        assert!(abrir_texto(&mut travas, &arq, valido).is_none());
+        assert_eq!(fs::read_to_string(&arq).unwrap(), "{\"volume\": 10,}");
+        assert_eq!(fs::read_to_string(d.join("ajustes.json.bak")).unwrap(), "{\"volume\": 10,}");
+        assert_eq!(travas.get("ajustes.json"), Some(&true));
+        fs::write(&arq, "{}").unwrap(); // consertado com a janela aberta: segue travado
+        assert!(abrir_texto(&mut travas, &arq, valido).is_none());
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn ausente_vazio_e_bom_sao_legiveis() {
+        let d = pasta_teste("legivel");
+        let mut travas = Travas::new();
+        assert_eq!(abrir_texto(&mut travas, &d.join("nao-existe.json"), |t| objeto_de(t).is_some()).as_deref(), Some(""));
+        let arq = d.join("ajustes.json");
+        fs::write(&arq, "\u{feff}{\"volume\": 10}").unwrap();
+        let t = abrir_texto(&mut travas, &arq, |t| objeto_de(t).is_some()).unwrap();
+        assert_eq!(objeto_de(&t).unwrap()["volume"], 10);
+        assert!(travas.is_empty() && !d.join("ajustes.json.bak").exists());
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn texto_fora_de_utf8_trava() {
+        let d = pasta_teste("ansi");
+        let arq = d.join("vocabulario.txt");
+        fs::write(&arq, b"Jo\xe3o\n").unwrap(); // salvo em ANSI
+        let mut travas = Travas::new();
+        assert!(abrir_texto(&mut travas, &arq, |_| true).is_none());
+        assert_eq!(fs::read(d.join("vocabulario.txt.bak")).unwrap(), b"Jo\xe3o\n");
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn vocabulario_mantem_comentarios() {
+        let termos = |v: &[&str]| v.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        let antigo = "# clientes\nAna\nBruno\n\n# frota\nSprinter\n";
+        assert_eq!(mesclar_vocab(antigo, &termos(&["Ana", "Sprinter", "Galeão"])), "# clientes\nAna\n\n# frota\nSprinter\nGaleão\n");
+        assert_eq!(mesclar_vocab("", &termos(&["Ana"])), "Ana\n");
+        assert_eq!(mesclar_vocab("# só nota\nAna\n", &[]), "# só nota\n");
     }
 
     #[test]
