@@ -50,10 +50,14 @@ description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, 
 - `tests/test_nao_perder.py`: o `Casador` real com o Ctrl+V do próprio app passando por ele, Groq simulada pela conexão falsa de `test_performance.py` (503, 401, tempo esgotado, sem rede), notificações e reenvio pelo "Colar último ditado".
 - E2E (Xvfb próprio): como em "Corrigir falando", com `d.transcrever` demorando 1,5 s. Ditar, segurar o atalho de novo antes de o primeiro colar e soltar 2 s depois → os dois textos no editor, na ordem, e nenhum "outra tecla" no log.
 
+- Gravação esquecida: o limite de 10 min e a falta do modificador físico (`PRESO_S`) encerram sem colar e guardam o áudio.
+- Atualização: `tests/test_atualizador.py` (pip antes do código, `VERSION` por último) e, em `test_nao_perder.py`, reinício só depois de colar, pela bandeja e pela janela (`reiniciar.pedido`).
+
 ## Não dá para provar aqui
 - IA real (modelo `openai/gpt-oss-120b` em `/openai/v1/models` (o llama-3.3-70b foi desligado em 16/08/2026; teste só com mock não pega modelo removido), cada modo, chave inválida → literal): não há chave no Linux; provar no Windows.
 - Ditado real (microfone + Groq): Xvfb não tem áudio. Provar numa máquina com microfone e chave.
 - Corrigir falando no Windows: `keybd_event` com Shift+← (KEYEVENTF_EXTENDEDKEY), espera dos modificadores por `GetAsyncKeyState`, se Win+Alt+C não colide com atalho do sistema/Copilot, e se o Ctrl+V do próprio app chega ao hook depois de `teclando=False` (apagaria o trecho). Word, Outlook, navegador e WhatsApp: Shift+← por caractere em cada um.
+- Atalho preso no Windows: ditar, Win+L segurando o atalho, desbloquear → log "encerrado", nada colado e "Colar último ditado" transcreve.
 - Windows (`keyboard` + Casador, `winsound`, bandeja Win32, abaixar outros sons via pycaw): delegar ao notebook `Betinhos-Renan`.
 
 ## Evidências

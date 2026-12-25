@@ -187,7 +187,7 @@ def definir_inicio_automatico(ligar: bool) -> None:
 # ---------- chave e vocabulário ----------
 def ler_chave() -> str:
     try:
-        with open(ARQ_CHAVE, encoding="utf-8") as f:
+        with open(ARQ_CHAVE, encoding="utf-8-sig") as f:
             return f.read().strip()
     except FileNotFoundError:
         return ""
@@ -226,7 +226,7 @@ def ler_vocabulario() -> list[str]:
     if not os.path.exists(ARQ_VOCAB):
         with open(ARQ_VOCAB, "w", encoding="utf-8") as f:
             f.write("\n".join(VOCAB_PADRAO) + "\n")
-    with open(ARQ_VOCAB, encoding="utf-8") as f:
+    with open(ARQ_VOCAB, encoding="utf-8-sig") as f:
         return [l.strip() for l in f if l.strip() and not l.lstrip().startswith("#")]
 
 

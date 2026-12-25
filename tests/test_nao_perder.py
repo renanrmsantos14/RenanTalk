@@ -81,7 +81,7 @@ class Fluxo(unittest.TestCase):
     def setUp(self):
         d = self.d
         d.ultimo, d.pendente, d.reenviando, d.fim_teclas = None, None, False, 0.0
-        d.gravando = d.travado = d.teclando = d.outra_tecla = False
+        d.gravando = d.travado = d.teclando = d.outra_tecla = d.reiniciando = False
         d.vezes = fila.Fila()
         d.avisados.clear()
         rede._livres.clear()
@@ -326,6 +326,96 @@ class Fluxo(unittest.TestCase):
         self.ditar()
         self.ocioso()
         self.assertEqual(self.campo, ["oi "])
+
+    # ---- P5: gravação esquecida
+    def test_atalho_preso_sem_tecla_fisica_encerra_guarda_e_nao_cola(self):
+        with mock.patch.object(self.d, "PRESO_S", 0):
+            self.segurar()
+            self.d.quadros.append(AUDIO)
+            self.apertados.clear()  # Win+L: o Windows não entrega o key-up
+            self.assertTrue(ate(lambda: not self.d.gravando))
+            self.ocioso()
+        self.assertEqual(self.campo, [])
+        self.assertIn("O atalho ficou preso", self.avisos()[0])
+        self.groq(Resposta())
+        self.d.colar_ultimo()
+        self.assertTrue(ate(lambda: self.campo))
+        self.assertEqual(self.campo, ["oi "])
+
+    def test_gravacao_segurada_demais_encerra_guarda_e_nao_cola(self):
+        with mock.patch.object(self.d, "LIMITE_TRAVADO_S", 0.3):
+            self.segurar()
+            self.d.quadros.append(AUDIO)
+            self.assertTrue(ate(lambda: not self.d.gravando))
+            self.ocioso()
+        self.assertEqual((self.campo, self.d.pendente.audio), ([], AUDIO))
+        self.largar()  # soltar depois não faz nada
+        self.assertEqual(self.campo, [])
+
+    def test_atalho_segurado_de_verdade_nao_encerra(self):
+        with mock.patch.object(self.d, "PRESO_S", 0):
+            self.segurar()
+            time.sleep(0.6)
+            self.assertTrue(self.d.gravando)
+
+    def test_atalho_preso_sem_voz_nao_avisa(self):
+        with mock.patch.object(self.d, "PRESO_S", 0):
+            self.segurar()
+            self.d.quadros.append(bytes(len(AUDIO)))
+            self.apertados.clear()
+            self.assertTrue(ate(lambda: not self.d.gravando))
+            self.ocioso()
+        self.assertEqual((self.avisos(), self.d.pendente), ([], None))
+
+    # ---- P4: atualização
+    def test_reinicia_so_depois_de_colar(self):
+        d, liberar, ordem = self.d, threading.Event(), []
+        with mock.patch.object(d, "transcrever", side_effect=lambda *a, **k: liberar.wait(5) and "texto"), \
+                mock.patch.object(d.atualizador, "verificar_e_aplicar", return_value=("atualizado", "v9")), \
+                mock.patch.object(d.atualizador, "ultimo_popup", mock.MagicMock(aberto=True)), \
+                mock.patch.object(d, "reiniciar", side_effect=lambda: ordem.append(list(self.campo))):
+            self.ditar()
+            t = threading.Thread(target=d.atualizar, daemon=True)
+            t.start()
+            time.sleep(0.3)
+            self.assertEqual(ordem, [])
+            liberar.set()
+            t.join(5)
+        self.assertEqual(ordem, [["texto "]])
+        self.segurar()  # reiniciando: não começa um ditado que se perderia
+        self.assertFalse(d.gravando)
+
+    def test_ditado_guardado_adia_a_atualizacao_automatica(self):
+        d = self.d
+        d.guardar(AUDIO, 1.0, False)
+        with mock.patch.object(d.atualizador, "verificar_e_aplicar", return_value=("em_dia", "")) as v:
+            d.atualizar()
+            v.assert_not_called()
+            d.atualizar(manual=True)
+            v.assert_called_once()
+
+    def test_pedido_da_janela_fecha_so_depois_de_colar(self):
+        d, liberar, saiu = self.d, threading.Event(), []
+
+        def sair():
+            saiu.append(list(self.campo))
+            raise SystemExit  # encerra a thread, como o os._exit encerraria o processo
+
+        with tempfile.TemporaryDirectory() as pasta, \
+                mock.patch.object(d.atualizador, "PEDIDO", os.path.join(pasta, "pedido")), \
+                mock.patch.object(d, "sair", side_effect=sair), \
+                mock.patch.object(d, "transcrever", side_effect=lambda *a, **k: liberar.wait(5) and "texto"):
+            with open(d.atualizador.PEDIDO, "w") as f:
+                f.write(str(os.getpid()))
+            self.ditar()
+            t = threading.Thread(target=d.acompanhar_pedido, daemon=True)
+            t.start()
+            self.assertTrue(ate(lambda: not os.path.exists(d.atualizador.PEDIDO)))
+            time.sleep(0.3)
+            self.assertEqual(saiu, [])
+            liberar.set()
+            t.join(5)
+        self.assertEqual(saiu, [["texto "]])
 
     def test_erro_nao_leva_conteudo_ao_log(self):
         self.groq(Resposta(400, b'{"error":"segredo"}'))

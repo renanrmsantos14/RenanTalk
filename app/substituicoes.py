@@ -41,7 +41,7 @@ def separar_enter(texto: str) -> tuple[str, bool]:
 def ler_regras(arquivo: str | None = None) -> list[tuple[str, str]]:
     """Pares (quando, escreva) do arquivo; ausente ou linha sem `=>` é ignorado."""
     try:
-        with open(arquivo or ARQ_SUBST, encoding="utf-8") as f:
+        with open(arquivo or ARQ_SUBST, encoding="utf-8-sig") as f:
             linhas = f.read().splitlines()
     except OSError:
         return []

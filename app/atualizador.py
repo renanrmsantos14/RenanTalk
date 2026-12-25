@@ -61,6 +61,7 @@ PACOTE = "RenanTalk.zip" if sys.platform == "win32" else "RenanTalk-linux.zip"
 EXE_JANELA = os.path.join(APP, "renantalk-config.exe" if sys.platform == "win32" else "renantalk-config")
 _PASTA_DADOS = (os.path.join(os.environ.get("APPDATA", ""), "RenanTalk") if sys.platform == "win32" else
                 os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "RenanTalk"))
+PEDIDO = os.path.join(_PASTA_DADOS, "reiniciar.pedido")  # a janela pede e o ditado fecha quando estiver livre
 SINAL = os.path.join(_PASTA_DADOS, "atualizado.sinal")  # o ditado novo cria quando está pronto; o popup então fecha
 
 
@@ -139,6 +140,37 @@ def _liberar_executaveis(novos: str) -> None:
             pass
 
 
+def _instalar_dependencias(req: str) -> None:
+    """pip install do requirements.txt novo; levanta se falhar."""
+    if sys.platform == "win32":
+        python = os.path.join(os.path.dirname(sys.executable), "python.exe")  # pythonw não roda pip
+        comando, opcoes = [python, "-m", "pip", "install", "--user", "-q", "-r", req], {"creationflags": SEM_JANELA}
+    else:
+        comando, opcoes = [sys.executable, "-m", "pip", "install", "--user", "--break-system-packages", "-q",
+                           "-r", req], {}
+    codigo = subprocess.run(comando, timeout=600, **opcoes).returncode
+    if codigo:
+        raise RuntimeError(f"pip terminou com erro {codigo}: dependências não instaladas")
+
+
+def _trocar_arquivos(novos: str) -> None:
+    """Põe a versão nova no lugar. Copia tudo para uma pasta ao lado antes de trocar o primeiro arquivo (disco cheio não
+    deixa o app pela metade) e troca o VERSION por último: parou no meio, a próxima checagem refaz."""
+    preparo = os.path.join(APP, ".nova")
+    shutil.rmtree(preparo, ignore_errors=True)
+    try:
+        shutil.copytree(novos, preparo)
+        _liberar_executaveis(novos)
+        arquivos = [os.path.relpath(os.path.join(pasta, nome), preparo)
+                    for pasta, _, nomes in os.walk(preparo) for nome in nomes]
+        for nome in sorted(arquivos, key=lambda n: n == "VERSION"):
+            destino = os.path.join(APP, nome)
+            os.makedirs(os.path.dirname(destino), exist_ok=True)
+            os.replace(os.path.join(preparo, nome), destino)
+    finally:
+        shutil.rmtree(preparo, ignore_errors=True)
+
+
 def limpar_antigos() -> None:
     """Apaga os .exe.old deixados por uma atualização anterior (chamado ao iniciar)."""
     for nome in os.listdir(APP):
@@ -174,29 +206,21 @@ def verificar_e_aplicar(popup: bool = False, antes_do_popup=None) -> tuple[str, 
             janela = ultimo_popup = Popup(nova)
         janela.fase("baixando", 0.0)
         pacote = _baixar(asset["browser_download_url"], lambda f: janela.fase("baixando", round(f, 3)))
-        janela.fase("instalando")
-        req_antes = _ler(os.path.join(APP, "requirements.txt"))
         with tempfile.TemporaryDirectory() as tmp:
             zipfile.ZipFile(io.BytesIO(pacote)).extractall(tmp)
             if not os.path.exists(os.path.join(tmp, "ditado.pyw")):
                 janela.erro()
                 return "erro", "pacote do release sem ditado.pyw"
-            _liberar_executaveis(tmp)
-            shutil.copytree(tmp, APP, dirs_exist_ok=True)  # .py não fica travado no Windows: dá para sobrescrever
+            req = os.path.join(tmp, "requirements.txt")
+            if (novo := _ler(req)) and novo != _ler(os.path.join(APP, "requirements.txt")):
+                janela.fase("dependencias")
+                _instalar_dependencias(req)  # antes do código: se falhar, o app segue inteiro na versão atual
+            janela.fase("instalando")
+            _trocar_arquivos(tmp)
         if sys.platform != "win32":
             bin_cfg = os.path.join(APP, "renantalk-config")
             if os.path.exists(bin_cfg):
                 os.chmod(bin_cfg, 0o755)  # o zip não guarda a permissão de execução
-        if _ler(os.path.join(APP, "requirements.txt")) != req_antes:
-            janela.fase("dependencias")
-            req = os.path.join(APP, "requirements.txt")
-            if sys.platform == "win32":
-                python = os.path.join(os.path.dirname(sys.executable), "python.exe")  # pythonw não roda pip
-                subprocess.run([python, "-m", "pip", "install", "--user", "-q", "-r", req],
-                               timeout=600, creationflags=SEM_JANELA)
-            else:
-                subprocess.run([sys.executable, "-m", "pip", "install", "--user", "--break-system-packages", "-q",
-                                "-r", req], timeout=600)
         janela.fase("reiniciando")
         return "atualizado", f"v{nova}"
     except Exception as e:  # noqa: BLE001 - sem internet, GitHub fora etc.: tenta de novo mais tarde
