@@ -26,6 +26,7 @@ TAMANHO_PARAKEET_MB = 488
 ARQS_PARAKEET = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
 MARGEM_INI = int(0.25 * TAXA)  # amostras mantidas antes da primeira fala e depois da última
 MARGEM_FIM = int(0.4 * TAXA)
+SILENCIO_LONGO = 2 * TAXA  # silêncio entre falas maior que isso é encurtado antes do envio
 PAUSA_MIN = int(0.3 * TAXA)  # silêncio entre falas que conta como pausa para cortar o pedaço
 
 _sherpa = None
@@ -116,13 +117,20 @@ def tem_voz(pcm: bytes, trechos: list[tuple[int, int]] | None) -> bool:
 
 
 def aparar(pcm: bytes, trechos: list[tuple[int, int]] | None) -> bytes:
-    """Corta o silêncio antes da primeira fala e depois da última (menos bytes para subir, menos alucinação)."""
+    """Corta o silêncio antes da primeira fala e depois da última e encurta os longos do meio (menos bytes para subir,
+    menos alucinação). Cada fala fica com a margem de antes e de depois."""
     if not trechos:
         return pcm
     n = len(pcm) // 2
-    ini = max(0, trechos[0][0] - MARGEM_INI)
-    fim = min(n, trechos[-1][1] + MARGEM_FIM)
-    return pcm[2 * ini:2 * fim]
+    partes = [[max(0, trechos[0][0] - MARGEM_INI), trechos[0][1]]]
+    for ini, fim in trechos[1:]:
+        if ini - partes[-1][1] > SILENCIO_LONGO:
+            partes[-1][1] += MARGEM_FIM
+            partes.append([ini - MARGEM_INI, fim])
+        else:
+            partes[-1][1] = fim
+    partes[-1][1] = min(n, partes[-1][1] + MARGEM_FIM)
+    return b"".join(pcm[2 * ini:2 * fim] for ini, fim in partes)
 
 
 def _trechos_energia(pcm: bytes) -> list[tuple[int, int]]:

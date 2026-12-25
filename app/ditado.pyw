@@ -51,6 +51,7 @@ MINIMO_S = 0.4  # gravações mais curtas são ignoradas (toque acidental)
 # Mãos livres: dois toques rápidos no atalho de ditar (ou traduzir) travam a gravação; o próximo toque encerra
 TOQUE_S = 0.3  # apertou e soltou em menos que isso: é um toque, não um ditado
 DOIS_TOQUES_S = 0.7  # o segundo toque começou até esse tempo depois do primeiro
+SEM_FALA = 0.8  # no_speech_prob acima disso: o segmento não é colado
 LIMITE_TRAVADO_S = 600  # esqueceu travado: encerra sozinho em 10 min
 TECLAS_S = 10  # teclas do atalho apertadas por mais que isso depois da gravação: desiste de colar e avisa
 ECO_S = 0.15  # o Ctrl+V do próprio app ainda chega ao listener até esse tempo depois de mandado
@@ -375,15 +376,6 @@ def soltar() -> None:
     threading.Thread(target=conferir, daemon=True).start()
 
 
-def executar_comando(instrucao: str) -> str | None:
-    """"Ei Renan, <instrução>": copia a seleção do app em foco e devolve o texto da IA (None se não deu)."""
-    selecao = teclar(plat.copiar_selecao)
-    if selecao is None:  # sem saber o que está selecionado, colar poderia apagar a seleção
-        return None
-    log(f"comando: {len(selecao)} caracteres selecionados")
-    return escrita.comandar(instrucao, selecao)
-
-
 def parar_travado(sessao: float) -> None:
     """Limite do mãos livres: encerra o ditado travado que começou em `sessao`, se ainda for ele."""
     if travado and inicio == sessao:
@@ -521,7 +513,7 @@ def transcrever(pcm: bytes, contexto: str = "", info: dict | None = None) -> str
     info = {} if info is None else info
     arquivo, nome, mime = som.codificar(pcm)  # FLAC: ~40% menos bytes para subir
     info.update(formato=nome.rpartition(".")[2], bytes=info.get("bytes", 0) + len(arquivo))
-    campos = {"model": MODELO, "temperature": "0", "response_format": "json"}
+    campos = {"model": MODELO, "temperature": "0", "response_format": "verbose_json"}  # traz os segmentos
     if (idioma := ajustes.ler()["idioma"]) != "auto":  # automático: sem `language`, o Whisper detecta
         campos["language"] = idioma
     if texto_prompt := prompt(contexto):
@@ -545,7 +537,17 @@ def transcrever(pcm: bytes, contexto: str = "", info: dict | None = None) -> str
             log(f"{rede.motivo(e)}: transcrevendo offline")
             info["offline"] = True
             return som.transcrever_offline(pcm)
-    return json.loads(resposta)["text"].strip()
+    return texto_ouvido(json.loads(resposta))
+
+
+def texto_ouvido(resposta: dict) -> str:
+    """O texto sem os segmentos que o próprio Whisper marca como provável silêncio (é onde ele inventa frases)."""
+    segmentos = resposta.get("segments") or []
+    ficam = [s for s in segmentos if s.get("no_speech_prob", 0) <= SEM_FALA]
+    if len(ficam) == len(segmentos):  # nada a descartar (ou resposta sem segmentos): o texto como veio
+        return resposta["text"].strip()
+    log(f"descartado(s) {len(segmentos) - len(ficam)} de {len(segmentos)} segmento(s) sem fala")
+    return "".join(s["text"] for s in ficam).strip()
 
 
 def guardar(audio: bytes, duracao: float, em_ingles: bool, reenvio: bool = False) -> None:
@@ -588,22 +590,14 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
         if texto:
             a = ajustes.ler()
             app = plat.app_ativo()  # com o foco na janela de destino: escolhe o modo; nunca levanta
-            resto, enter = substituicoes.separar_enter(texto)  # "…, aperta enter": cola e manda Enter
-            if instrucao := escrita.separar_comando(resto):  # "Ei Renan, deixa formal": sobre a seleção ou no cursor
-                pedido = "comando"
-                final = executar_comando(instrucao)
-                modo = pedido if final is not None else "literal"
-                if final is None:
-                    avisar("O comando “Ei Renan” não rodou", "Nada foi alterado no campo.")
-                final = final or ""  # a IA falhou: não cola a instrução falada
-            else:
-                try:
-                    final = substituicoes.aplicar(resto, a["comandos"])
-                except Exception as e:  # noqa: BLE001 - regra ou comando com defeito não pode perder o ditado: cola como veio
-                    log(f"substituições falharam ({type(e).__name__})")
-                    final = resto
-                pedido = "ingles" if em_ingles else escrita.modo_para(app, a)
-                final, modo = escrita.aplicar(final, pedido) if final.strip() else (final, pedido)  # nunca levanta
+            resto, enter = substituicoes.separar_enter(texto, a["comandos"])  # "…, aperta enter": cola e manda Enter
+            try:
+                final = substituicoes.aplicar(resto, a["comandos"])
+            except Exception as e:  # noqa: BLE001 - regra ou comando com defeito não pode perder o ditado: cola como veio
+                log(f"substituições falharam ({type(e).__name__})")
+                final = resto
+            pedido = "ingles" if em_ingles else escrita.modo_para(app, a)
+            final, modo = escrita.aplicar(final, pedido) if final.strip() else (final, pedido)  # nunca levanta
             marcas["ia"] = time.time()
             if final.strip():
                 colado = colar(final if enter else final + " ", app, enter)  # com Enter, sem o espaço no fim da mensagem
@@ -611,7 +605,7 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
             marcas["colar"] = time.time()
             if enter and not resto.strip():  # só "aperta enter": manda o Enter sozinho
                 teclar(plat.enter)
-            if modo != pedido and (pedido in escrita.INSTRUCOES or pedido == "comando"):  # a IA falhou: bipe grave
+            if modo != pedido and pedido in escrita.INSTRUCOES:  # a IA falhou: bipe grave
                 plat.bipe(300, 150)
         if colado and not colado.colou:
             falhar("não colou: teclas do atalho apertadas ou área de transferência ocupada")

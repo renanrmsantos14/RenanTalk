@@ -158,32 +158,6 @@ def enter() -> None:
     keyboard.send("enter")
 
 
-def copiar_selecao() -> str:
-    """Texto selecionado no app em foco (Ctrl+C), ou vazio. A área de transferência volta como estava.
-
-    Quem chama espera os modificadores soltarem antes: Ctrl+C com o Win ou o Alt apertados vira outro atalho."""
-    if not _abrir_area():
-        return ""
-    try:
-        anterior = _ler_area()
-        _u32.EmptyClipboard()  # vazia: se o Ctrl+C não copiar nada (sem seleção), continua vazia
-    finally:
-        _u32.CloseClipboard()
-    # No terminal, Ctrl+C sem seleção interrompe o processo: Ctrl+Shift+C copia (como no Linux)
-    terminal = any(t in app_ativo().casefold() for t in TERMINAIS)
-    keyboard.send("ctrl+shift+c" if terminal else "ctrl+c")
-    time.sleep(0.2)
-    texto = ""
-    if _abrir_area():
-        try:
-            dados = dict(_ler_area()).get(CF_UNICODETEXT, b"")
-            texto = dados.decode("utf-16-le", "ignore").split("\0", 1)[0]
-            _gravar_area([*anterior, *_SEM_HISTORICO] if anterior else [])
-        finally:
-            _u32.CloseClipboard()
-    return texto
-
-
 _VK_SHIFT, _VK_LEFT = 0x10, 0x25
 _MODIFICADORES_VK = (_VK_SHIFT, 0x11, 0x12, 0x5B, 0x5C)  # Shift, Ctrl, Alt, Win esquerdo e direito
 

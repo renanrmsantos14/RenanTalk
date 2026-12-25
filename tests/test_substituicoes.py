@@ -42,7 +42,7 @@ class Comandos(unittest.TestCase):
         self.assertEqual(ap("oi vírgula tudo", {c: False for c in ajustes.COMANDOS}), "oi vírgula tudo")
 
     def test_comandos_seguidos(self):
-        self.assertEqual(ap("a ponto final nova linha b"), "a.\nB")
+        self.assertEqual(ap("x ponto final nova linha y"), "x.\nY")
 
 
 class Regras(unittest.TestCase):
@@ -69,22 +69,43 @@ class Regras(unittest.TestCase):
 
 
 class Enter(unittest.TestCase):
+    def separar(self, texto, ligado=True):
+        return substituicoes.separar_enter(texto, {"enter": ligado})
+
     def test_separar_enter(self):
-        self.assertEqual(substituicoes.separar_enter("Chego já, aperta enter."), ("Chego já", True))
-        self.assertEqual(substituicoes.separar_enter("ok. Pressione Enter!"), ("ok", True))
-        self.assertEqual(substituicoes.separar_enter("aperta enter"), ("", True))
-        self.assertEqual(substituicoes.separar_enter("aperta enter e espera"), ("aperta enter e espera", False))
-        self.assertEqual(substituicoes.separar_enter("o enter quebrou"), ("o enter quebrou", False))
+        self.assertEqual(self.separar("Chego já, aperta enter."), ("Chego já", True))
+        self.assertEqual(self.separar("ok. Pressione Enter!"), ("ok", True))
+        self.assertEqual(self.separar("Vai agora? Aperta enter."), ("Vai agora?", True))
+        self.assertEqual(self.separar("aperta enter"), ("", True))  # ditado só com o comando
+        for texto in ("aperta enter e espera", "o enter quebrou", "Digita o comando no terminal e aperta enter.",
+                      "Para confirmar, o cliente precisa apertar enter"):
+            self.assertEqual(self.separar(texto), (texto, False))
+
+    def test_desligado_nunca_manda(self):
+        self.assertEqual(self.separar("Pode mandar. Aperta enter.", False), ("Pode mandar. Aperta enter.", False))
+        self.assertEqual(substituicoes.separar_enter("aperta enter", {}), ("aperta enter", False))
+
+
+class FraseComum(unittest.TestCase):
+    def test_palavra_vizinha_segura_o_comando(self):
+        for texto in ("Faltou uma vírgula depois do nome.", "Abre uma nova linha de crédito para o cliente.",
+                      "Criamos nova linha de produtos.", "Colocou um ponto final na discussão.",
+                      "Ficou a interrogação no ar."):
+            self.assertEqual(substituicoes.aplicar(texto, {}, []), texto)
+
+    def test_comando_isolado_continua_valendo(self):
+        self.assertEqual(substituicoes.aplicar("Bom dia vírgula tudo bem", {}, []), "Bom dia, tudo bem")
+        self.assertEqual(substituicoes.aplicar("Segue a lista. Nova linha. De manhã", {}, []), "Segue a lista.\nDe manhã")
 
 
 class AjusteComandos(unittest.TestCase):
-    def test_padrao_todos_ligados(self):
-        self.assertEqual(ajustes.normalizar({})["comandos"], LIGADOS)
+    def test_padrao_todos_ligados_menos_o_enter(self):
+        self.assertEqual(ajustes.normalizar({})["comandos"], {**LIGADOS, "enter": False})
 
     def test_invalido_volta_a_ligado_e_valido_fica(self):
         a = ajustes.normalizar({"comandos": {"nova_linha": False, "virgula": "não", "extra": 1}})["comandos"]
         self.assertEqual((a["nova_linha"], a["virgula"], a["ponto_final"], a["extra"]), (False, True, True, 1))
-        self.assertEqual(ajustes.normalizar({"comandos": "x"})["comandos"], LIGADOS)
+        self.assertEqual(ajustes.normalizar({"comandos": "x"})["comandos"], {**LIGADOS, "enter": False})
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ VOCAB_PADRAO = ["Betinhos", "Betinhos Executive Service", "Dataverse", "Power Ap
 # trecho do nome do app (minúsculas) que indica terminal: no Linux cola com Ctrl+Shift+V; corrigir falando recusa
 TERMINAIS = ("terminal", "xterm", "urxvt", "kitty", "alacritty", "konsole", "tilix", "terminator", "wezterm", "foot",
              "cmd", "powershell", "pwsh", "conhost", "mintty")
-LIMITE_VOCAB = 850  # caracteres; o Whisper só aproveita ~224 tokens de contexto
+LIMITE_VOCAB = 600  # caracteres; o Whisper só aproveita ~224 tokens de contexto
 
 os.makedirs(PASTA, exist_ok=True)
 if ANTIGA and not os.path.exists(ARQ_CHAVE) and os.path.exists(os.path.join(ANTIGA, "chave.txt")):
