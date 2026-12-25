@@ -3,21 +3,24 @@ import re
 import unittest
 
 UI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "ui", "index.html")
-# rolam por dentro (lista ou chips com overflow próprio) ou cabem sempre na janela
-SEM_ROLAGEM_PROPRIA = {"hist", "voc", "key", "sob"}
+# rolam por dentro (lista própria): podem trocar o overflow da seção
+ROLAM_POR_DENTRO = {"hist"}
 
 
 class Abas(unittest.TestCase):
     def test_toda_aba_rola(self):
-        """`main` tem overflow:hidden: aba nova fora da regra .pane#x{overflow:auto} fica cortada (aconteceu 2x)."""
+        """`main` tem overflow:hidden: seção sem rolagem fica cortada (aconteceu 2x com as abas)."""
         with open(UI, encoding="utf-8") as f:
             html = f.read()
-        abas = set(re.findall(r'<section[^>]*\bclass="pane\b[^>]*\bid="(\w+)"', html))
-        regra = re.search(r"((?:\.pane#\w+,?)+)\{overflow:auto", html)
-        self.assertTrue(abas and regra, "formato do index.html mudou: ajuste este teste")
-        rolam = set(re.findall(r"#(\w+)", regra.group(1)))
-        self.assertEqual(abas - rolam - SEM_ROLAGEM_PROPRIA, set(),
-                         "aba sem rolagem: inclua em .pane#...{overflow:auto} ou em SEM_ROLAGEM_PROPRIA")
+        secoes = set(re.findall(r'<section[^>]*\bclass="pane\b[^>]*\bid="(\w+)"', html))
+        base = re.search(r"^\.pane\{([^}]*)\}", html, re.M)
+        self.assertTrue(secoes and base, "formato do index.html mudou: ajuste este teste")
+        self.assertIn("overflow:auto", base.group(1))
+        css = re.search(r"<style>(.*?)</style>", html, re.S).group(1)
+        regras = re.findall(r"([^{}]*)\{([^{}]*overflow(?:-y)?:(?:hidden|visible|clip)[^{}]*)\}", css)
+        cortadas = {s for s in secoes for seletor, _ in regras if re.search(rf"#{s}(\.\w+|:\w+)*\s*(,|$)", seletor)}
+        self.assertEqual(cortadas - ROLAM_POR_DENTRO, set(),
+                         "seção sem rolagem: tire o overflow dela ou inclua em ROLAM_POR_DENTRO")
 
 
 if __name__ == "__main__":
