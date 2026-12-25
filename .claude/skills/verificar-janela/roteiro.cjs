@@ -401,16 +401,18 @@ async function backendCaido() {
 }
 
 // ---------- carga lenta, gravação que falha, fechar com pendência, Troca e Copiar ----------
-// Abre sem esperar a carga terminar, com alguns comandos segurados.
-async function carregando(opcoes, roteiro) {
-  const tela = await abrir({tema: 'escuro', esperar: false, ...opcoes});
+// Como `na`, para quem escolhe as opções de `abrir` e mexe na tela inteira.
+async function comTela(opcoes, roteiro) {
+  const tela = await abrir({tema: 'escuro', ...opcoes});
   try {
-    await roteiro(tela.pagina);
+    await roteiro(tela);
     assert.deepEqual(tela.erros, [], 'erros de console');
   } finally {
     await tela.navegador.close();
   }
 }
+// Abre sem esperar a carga terminar, com alguns comandos segurados.
+const carregando = (opcoes, roteiro) => comTela({esperar: false, ...opcoes}, tela => roteiro(tela.pagina));
 const secaoAberta = pagina => pagina.evaluate(() => [
   document.querySelector('.pane.on')?.id, document.querySelector('nav [aria-current=page]')?.dataset.p,
 ]);
@@ -437,6 +439,17 @@ async function cargaLenta() {
     await pagina.click('nav button[data-p=aju]');
     await carregou(pagina);
     assert.deepEqual(await secaoAberta(pagina), ['aju', 'aju']);
+  });
+  await carregando({atrasos: {historico_listar: 2500}, dados: {aba: 'som'}}, async pagina => {
+    passo('carga lenta: quem já rolou a seção de chegada não volta ao topo');
+    await pausa(800);
+    await pagina.mouse.move(500, 300);
+    await pagina.mouse.wheel(0, 600);
+    await pausa(200);
+    const rolado = await pagina.$eval('#aju', s => s.scrollTop);
+    assert.ok(rolado > 300, 'a seção não rolou: ' + rolado);
+    await carregou(pagina);
+    assert.equal(await pagina.$eval('#aju', s => s.scrollTop), rolado);
   });
   await carregando({atrasos: {substituicoes_ler: 2500}, dados: {aba: 'sub'}}, async pagina => {
     passo('carga lenta em "sub": sem formulário antes da lista; no fim as regras estão à vista');
@@ -489,22 +502,17 @@ const gravarEReler = () => na({aba: 'esc'}, async ({pagina, texto}) => {
 
 async function fecharComPendencia() {
   const vol = pagina => pagina.$eval('#aju-vol', e => { e.value = '80'; e.dispatchEvent(new Event('change')); });
-  const ordem = async corpos => (await corpos.chamadas())
+  const ordem = async tela => (await tela.chamadas())
     .filter(c => /^(salvar_|fechar)/.test(c.comando)).map(c => c.comando);
   // Esc fora de campo, 50 ms depois de `agir`; devolve a tela para conferir o que saiu
-  const escDepois = async (opcoes, agir, conferir) => {
-    const tela = await abrir({tema: 'escuro', ...opcoes});
-    try {
-      await agir(tela.pagina);
-      await tela.pagina.evaluate(() => document.activeElement.blur());
-      await pausa(50);
-      await tela.pagina.keyboard.press('Escape');
-      await conferir(tela.pagina, () => ordem(tela));
-      assert.deepEqual(tela.erros, [], 'erros de console');
-    } finally {
-      await tela.navegador.close();
-    }
-  };
+  const escDepois = (opcoes, agir, conferir) => comTela(opcoes, async tela => {
+    await agir(tela.pagina);
+    await tela.pagina.evaluate(() => document.activeElement.blur());
+    await pausa(50);
+    assert.deepEqual(await ordem(tela), [], 'a gravação saiu antes do Esc: o passo não testou o fechamento');
+    await tela.pagina.keyboard.press('Escape');
+    await conferir(tela.pagina, () => ordem(tela));
+  });
   passo('fechar logo depois de mudar: grava antes, e só fecha com a resposta');
   await escDepois({dados: {aba: 'som'}, atrasos: {salvar_ajustes: 500}}, vol, async (pagina, saiu) => {
     await pausa(200);

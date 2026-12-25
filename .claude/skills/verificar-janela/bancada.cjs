@@ -7,8 +7,7 @@
 // Forçar situações: abrir({dados: {chave: ''}}) troca dados fictícios (memoria, historico, aba...);
 // abrir({respostas: {salvar_ajustes: {ok: false, erro: '...'}}}) troca a resposta de um comando.
 // A resposta 'rejeitar' faz o comando falhar (backend caído); window.__forcadas muda isso com a tela aberta.
-// abrir({atrasos: {inicio: 2500}}) segura a resposta (window.__atrasos com a tela aberta); `esperar: false`
-// devolve a tela ainda carregando.
+// abrir({atrasos: {inicio: 2500}}) segura a resposta; `esperar: false` devolve a tela ainda carregando.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -200,7 +199,6 @@ function simulacao({dados, forcadas, atrasos}) {
 
   window.__chamadas = [];
   window.__forcadas = forcadas;
-  window.__atrasos = atrasos;
   window.__TAURI__ = {core: {invoke: async (comando, corpo) => {
     window.__chamadas.push({comando, corpo: copia(corpo || {})});
     if (comando in atrasos) await new Promise(ok => setTimeout(ok, atrasos[comando]));

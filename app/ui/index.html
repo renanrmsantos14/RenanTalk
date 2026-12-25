@@ -1048,6 +1048,14 @@ async function copiar(texto) {
   }
 }
 
+// Mensagem de resultado: o erro fica; o resto some sozinho.
+function avisar(m, texto, erro) {
+  m.className = 'msg ' + (erro ? 'err' : 'ok');
+  m.textContent = texto;
+  clearTimeout(m.t);
+  if (!erro) m.t = setTimeout(() => { m.textContent = ''; }, 2500);
+}
+
 // Selo SALVO: aparece ao gravar e some sozinho. O elemento é um <span class="salvo" role="status">.
 function selo(alvo) {
   clearTimeout(alvo.t);
@@ -1189,11 +1197,8 @@ function desenharUltimo(u) {
   $('iultimo-texto').textContent = u.texto;
 }
 $('icopiar').onclick = async () => {
-  const copiou = await copiar($('iultimo-texto').textContent), m = $('icopiado');
-  clearTimeout(m.t);
-  m.className = 'msg ' + (copiou ? 'ok' : 'err');
-  m.textContent = copiou ? 'Copiado.' : 'Não consegui copiar.';
-  if (copiou) m.t = setTimeout(() => { m.textContent = ''; }, 2500);
+  const copiou = await copiar($('iultimo-texto').textContent);
+  avisar($('icopiado'), copiou ? 'Copiado.' : 'Não consegui copiar.', !copiou);
 };
 $('ichave').onclick = () => ir('key');
 
@@ -1448,8 +1453,8 @@ function desenharDetalhe() {
   texto.oninput = mudou;
 
   const copiarB = novoBotao('btn', 'Copiar', async () => {
-    if (await copiar(texto.value)) avisoHist('Copiado.');
-    else avisoHist('Não consegui copiar.', true);
+    const copiou = await copiar(texto.value);
+    avisoHist(copiou ? 'Copiado.' : 'Não consegui copiar.', !copiou);
   });
   copiarB.id = 'hcopiar';
   const excluir = novoBotao('btn perigo', 'Excluir');
@@ -1477,11 +1482,7 @@ function desenharDetalhe() {
 const focarDetalhe = () => $('hcopiar')?.focus({preventScroll: true});
 function avisoHist(texto, erro) {
   const m = $('hmsg');
-  if (!m) return;
-  m.className = 'msg ' + (erro ? 'err' : 'ok');
-  m.textContent = texto;
-  clearTimeout(m.t);
-  if (!erro) m.t = setTimeout(() => { m.textContent = ''; }, 2500);
+  if (m) avisar(m, texto, erro);
 }
 function desenharTroca(caixa) {
   const {de, para, feito, nova} = hTroca;
@@ -1496,7 +1497,7 @@ function desenharTroca(caixa) {
     const adicionar = novoBotao('btn', 'Adicionar ao vocabulário', async () => {
       const troca = hTroca;
       adicionar.disabled = true;
-      const r = await addTermo(para);
+      const r = await addTermo(para) || {ok: true};  // já estava na lista
       if (r.ok) troca.feito = true;
       else {  // recusado: o termo sai da lista, para a tela não mostrar o que não valeu
         termos = termos.filter(t => t !== para);
@@ -2196,17 +2197,13 @@ async function partir() {
     limite = est.limite;
     mostrarEstado();
     ir(est.aba || 'voc');  // a janela Tauri recebe 'inicio' por padrão; se demorar, a seção se preenche à vista
-    const chegada = document.querySelector('.pane.on');
-    let caiu = false;  // a seção de chegada falhou com a pessoa ainda nela
+    let mexeu = false;  // carga lenta: quem já clicou, rolou ou digitou fica onde está
+    ['pointerdown', 'keydown', 'wheel'].forEach(e => addEventListener(e, () => { mexeu = true; }, {once: true}));
     await Promise.all(Object.entries(SECOES)
       .filter(([p]) => !botao(p).hidden)
-      .map(([p, s]) => s.carregar().catch(() => {
-        caiu ||= p === chegada.id && chegada.classList.contains('on');
-        esconderSecao(p);
-      })));
+      .map(([p, s]) => s.carregar().catch(() => esconderSecao(p))));
     await Promise.race([fontes, new Promise(ok => setTimeout(ok, 300))]);
-    // de novo, com tudo desenhado; quem já clicou em outra seção fica nela
-    if (chegada.classList.contains('on') || caiu) ir(est.aba || 'voc');
+    if (!mexeu) ir(est.aba || 'voc');  // de novo, com tudo desenhado
   } catch (_) {
     semResposta();  // a casca continua de pé e diz o que houve
   } finally {
