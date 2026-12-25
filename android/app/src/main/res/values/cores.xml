@@ -1,10 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="fundo">#0B1220</color>
-    <color name="superficie">#131C2E</color>
-    <color name="texto">#E2E8F0</color>
-    <color name="texto_fraco">#94A3B8</color>
-    <color name="azul">#3B82F6</color>
+    <!-- Console: a tabela de cores do DESIGN.md (tema escuro). Cor só por estes nomes. -->
+    <color name="fundo">#0A0B0D</color>
+    <color name="superficie">#15161A</color>
+    <color name="superficie2">#1F2126</color>
+    <color name="linha">#25272D</color>
+    <color name="contorno">#30333A</color>
+    <color name="texto">#F2F3F5</color>
+    <color name="apagado">#8D929B</color>
+    <color name="azul">#5AA2FF</color>
+    <color name="sobre_azul">#05101F</color>
+    <color name="certo">#4ADE80</color>
+    <color name="aviso">#F5B94A</color>
+    <color name="erro">#FF5A66</color>
+    <!-- Azul dos atalhos de segurar o ícone: acompanha o ícone do app, que não mudou. -->
+    <color name="azul_atalho">#3B82F6</color>
+    <!-- Nomes da tela antiga; saem quando a ConfigActivity for refeita. -->
+    <color name="texto_fraco">#8D929B</color>
     <color name="azul_escuro">#1E3A8A</color>
-    <color name="erro">#F87171</color>
 </resources>
