@@ -171,7 +171,7 @@ teclado_e_bolha() {
 diagnostico() {
   adb shell dumpsys input_method | grep -o "mInputShown=[a-z]*"
   adb shell dumpsys accessibility | grep -E "Bound services|Enabled services|Crashed services|Binding services"
-  adb shell dumpsys window windows | grep -E "Window #|ty=|mHasSurface| frame=|mFrame="| grep -A4 -E "renantalk|InputMethod"
+  adb shell dumpsys window windows | grep -E "Window #|ty=|fl=|mHasSurface| frame=" | grep -A5 -E "renantalk|InputMethod"
   adb logcat -d -s RenanTalk:V AndroidRuntime:E | tail -n 30
 }
 

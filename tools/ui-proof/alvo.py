@@ -30,7 +30,9 @@ def janelas(arquivo, pacote):
     with open(arquivo, encoding="utf-8", errors="replace") as f:
         blocos = re.split(r"\n\s*Window #\d+ ", f.read())
     for bloco in blocos:
-        if "ty=ACCESSIBILITY_OVERLAY" not in bloco or pacote not in bloco or "mHasSurface=true" not in bloco:
+        # 2032 = TYPE_ACCESSIBILITY_OVERLAY: o dumpsys do Android 14 não dá nome a esse tipo
+        sobreposta = re.search(r"\bty=(2032|ACCESSIBILITY_OVERLAY)\b", bloco)
+        if not sobreposta or pacote not in bloco or "mHasSurface=true" not in bloco:
             continue
         quadro = re.search(r"\b(?:frame|mFrame)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", bloco)
         if quadro:
