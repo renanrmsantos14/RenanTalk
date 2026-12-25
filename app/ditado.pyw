@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 
 import numpy as np
 import sounddevice as sd
@@ -27,6 +28,7 @@ import atualizador
 import audio as som
 import corrigir
 import escrita
+import fila
 import historico
 import pedacos
 import rede
@@ -50,6 +52,11 @@ MINIMO_S = 0.4  # gravações mais curtas são ignoradas (toque acidental)
 TOQUE_S = 0.3  # apertou e soltou em menos que isso: é um toque, não um ditado
 DOIS_TOQUES_S = 0.7  # o segundo toque começou até esse tempo depois do primeiro
 LIMITE_TRAVADO_S = 600  # esqueceu travado: encerra sozinho em 10 min
+TECLAS_S = 10  # teclas do atalho apertadas por mais que isso depois da gravação: desiste de colar e avisa
+ECO_S = 0.15  # o Ctrl+V do próprio app ainda chega ao listener até esse tempo depois de mandado
+VEZ_S = LIMITE_TRAVADO_S + 180  # ditado anterior travado: o seguinte cola mesmo assim
+REPETIR_S = 1  # espera antes de tentar a Groq de novo
+AVISO_S = 300  # a mesma notificação de erro aparece no máximo uma vez nesse tempo
 
 bandeja = None
 gravando = False
@@ -63,12 +70,29 @@ travado = False  # mãos livres: grava sem segurar o atalho
 ultimo_toque = 0.0  # início do último toque curto, para reconhecer o segundo
 limite_travado: threading.Timer | None = None  # encerra o mãos livres esquecido
 trava = threading.Lock()
+trava_teclas = threading.Lock()  # colar, Enter, copiar a seleção e trocar o trecho: um de cada vez
+trava_teclado = threading.Lock()  # a leitura dos modificadores no Linux usa uma conexão X que não é thread-safe
+fim_teclas = 0.0  # monotonic do fim da última ação que mandou teclas
+vezes = fila.Fila()  # os textos saem na ordem em que foram ditados
+avisados: dict[str, float] = {}  # motivo do erro -> monotonic da última notificação
 # Uma thread só para abaixar e restaurar o volume dos outros apps: mantém a ordem, não segura o hook do teclado
 # e, no Windows, as sessões de áudio (COM) são usadas na mesma thread em que foram lidas.
 fila_volume = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 abaixados: list = []
 fila_whisper = concurrent.futures.ThreadPoolExecutor(max_workers=4)  # pedaços do ditado longo, em paralelo
 fatiador: pedacos.Fatiador | None = None
+
+
+@dataclass
+class Pendente:
+    """Ditado que a Groq não transcreveu, para reenviar sem falar de novo. Só em memória, nunca em disco."""
+    audio: bytes
+    duracao: float
+    em_ingles: bool
+
+
+pendente: Pendente | None = None  # só o último que falhou
+reenviando = False
 
 
 def abaixar_volume() -> None:
@@ -182,6 +206,24 @@ def falhar(mensagem: str) -> None:
     plat.bipe(300, 250)
 
 
+def avisar(motivo: str, detalhe: str = "", sempre: bool = False) -> None:
+    """Notificação com o motivo do erro: uma por motivo a cada AVISO_S, para não virar uma por ditado."""
+    agora = time.monotonic()
+    if bandeja is None or (not sempre and agora - avisados.get(motivo, -AVISO_S) < AVISO_S):
+        return
+    avisados[motivo] = agora
+    try:
+        bandeja.notificar(f"{motivo}. {detalhe}".strip())
+    except Exception as e:  # noqa: BLE001 - sem notificação ficam a luz, o bipe e o log
+        log(f"notificação falhou ({type(e).__name__})")
+
+
+def luz_pronta() -> None:
+    """Terminou: apaga a luz, a não ser que outro ditado esteja gravando ou na fila (a luz já é dele)."""
+    if not gravando and len(vezes) <= 1:
+        LUZ.definir("done")
+
+
 def recusar(motivo: str) -> None:
     falhar(f"corrigir: não trocou ({motivo})")
 
@@ -203,6 +245,7 @@ def comecar(tipo_novo: str = "iniciar") -> None:
             iniciar_fluxo()  # com microfone_pronto ligado já está ouvindo e volta na hora
         except Exception as e:  # noqa: BLE001 - sem microfone nenhum: avisa em vez de falhar calado
             falhar(f"erro: nenhum microfone abriu ({e!r})")
+            avisar("Nenhum microfone abriu", "Confira o microfone nas configurações.")
             return
         gravando = True
         fatiador = pedacos.Fatiador(transcrever, fila_whisper) if tipo_novo != "corrigir" else None
@@ -227,6 +270,8 @@ def fatiar(f: pedacos.Fatiador, comecou: float) -> None:
 
 def marcar_outra_tecla(qual: str) -> None:
     global outra_tecla
+    if teclas_do_app():  # eco do nosso Ctrl+V: não cancela o ditado que acabou de começar
+        return
     if not outra_tecla:
         log(f"outra tecla: {qual}")
     outra_tecla = True  # Ctrl+Win+outra tecla = atalho do sistema, não ditado
@@ -240,29 +285,85 @@ def esquecer() -> None:
         ultimo = None
 
 
-def colar(texto: str, app: str) -> corrigir.Trecho:
-    """Cola e guarda o trecho para corrigir falando."""
+def colar(texto: str, app: str, enter: bool = False) -> corrigir.Trecho:
+    """Cola (e manda Enter, se pedido) e guarda o trecho para corrigir falando."""
     global ultimo
-    colou = teclar(lambda: plat.colar(texto))
+
+    def acao() -> bool:
+        colou = plat.colar(texto)
+        if colou and enter:  # colagem falha não manda Enter: enviaria o que já estava no campo
+            plat.enter()
+        return bool(colou)
+
+    colou = teclar(acao)
     trecho = corrigir.Trecho(texto, app, time.time(), colou=bool(colou))
     ultimo = trecho if colou else None  # não colou: Shift+← apagaria texto do usuário
     return trecho
 
 
+def modificadores() -> bool:
+    with trava_teclado:
+        return plat.modificador_apertado()
+
+
+def esperar_livre() -> bool:
+    """Espera não haver atalho segurado: as nossas teclas cancelariam o ditado novo e, com Win ou Alt apertados, o
+    Ctrl+V vira outro atalho. No mãos livres as teclas não cancelam: basta soltar os modificadores.
+    False se eles seguirem apertados TECLAS_S depois da gravação."""
+    fim = time.monotonic() + TECLAS_S
+    while True:
+        if gravando and not travado:
+            fim = time.monotonic() + TECLAS_S
+        elif not modificadores():
+            return True
+        elif time.monotonic() > fim:
+            log("teclas do atalho continuaram apertadas")
+            return False
+        time.sleep(0.02)
+
+
 def teclar(acao):
-    """Roda uma ação que manda teclas (Ctrl+C, Enter) sem que o esquecer() as tome por digitação do usuário."""
-    global teclando
-    teclando = True
-    try:
-        return acao()
-    finally:
-        teclando = False
+    """Roda uma ação que manda teclas (Ctrl+V, Ctrl+C, Enter), uma por vez e sem atalho segurado, sem que o esquecer()
+    as tome por digitação do usuário. None se os modificadores não soltaram (a ação não rodou)."""
+    global teclando, fim_teclas
+    with trava_teclas:
+        if not esperar_livre():
+            return None
+        teclando = True
+        try:
+            return acao()
+        finally:
+            fim_teclas = time.monotonic()
+            teclando = False
+
+
+def teclas_do_app() -> bool:
+    return teclando or time.monotonic() - fim_teclas < ECO_S
+
+
+def soltar() -> None:
+    """Atalho solto. O fim do nosso próprio Ctrl+V também chega como "ctrl solto": se o ditado começou bem no meio da
+    colagem, só encerra quando a pessoa soltar de verdade."""
+    if not (gravando and teclas_do_app()):
+        parar()
+        return
+
+    sessao = inicio
+
+    def conferir() -> None:
+        esperar(lambda: not teclando, 5)
+        esperar(lambda: not modificadores(), LIMITE_TRAVADO_S)
+        if inicio == sessao:
+            parar()
+
+    threading.Thread(target=conferir, daemon=True).start()
 
 
 def executar_comando(instrucao: str) -> str | None:
-    """"Ei Renan, <instrução>": copia a seleção do app em foco e devolve o texto da IA (None se a IA falhou)."""
-    esperar(lambda: not plat.modificador_apertado(), 2)  # Ctrl+Win ainda apertados viram outro atalho com o Ctrl+C
+    """"Ei Renan, <instrução>": copia a seleção do app em foco e devolve o texto da IA (None se não deu)."""
     selecao = teclar(plat.copiar_selecao)
+    if selecao is None:  # sem saber o que está selecionado, colar poderia apagar a seleção
+        return None
     log(f"comando: {len(selecao)} caracteres selecionados")
     return escrita.comandar(instrucao, selecao)
 
@@ -296,9 +397,14 @@ def parar() -> None:
         else:
             gravando = False
             tipo_atual, comecou = tipo, inicio  # lidos na trava: um comecar() logo depois não troca este ditado
-            f = fatiador
+            f, cancelado = fatiador, outra_tecla
+            gravado = b"".join(quadros)
+            vez = vezes.entrar()
             if not ajustes.ler()["microfone_pronto"]:
-                fluxo.stop()  # sempre ligado: o fluxo segue rodando, só para de guardar (gravando = False)
+                try:
+                    fluxo.stop()  # sempre ligado: o fluxo segue rodando, só para de guardar (gravando = False)
+                except Exception as e:  # noqa: BLE001 - microfone desconectado no meio: o que já foi gravado segue
+                    log(f"microfone não parou ({type(e).__name__})")
             fila_volume.submit(restaurar_volume)
     if travou:  # segue gravando; o próximo toque no atalho encerra
         log("mãos livres: travado")
@@ -309,32 +415,43 @@ def parar() -> None:
         return
     soltou = time.time()
     duracao = soltou - comecou
-    log(f"gravou {duracao:.1f}s, outra_tecla={outra_tecla}")
-    if outra_tecla or duracao < MINIMO_S:
+    log(f"gravou {duracao:.1f}s, outra_tecla={cancelado}")
+    if cancelado or duracao < MINIMO_S:
+        vezes.sair(vez)
         if f:
             f.cancelar()
         LUZ.definir("done")
         return
-    gravado = b"".join(quadros)
     # VAD e espera do fatiador fora da thread do teclado: no Windows, o gancho de teclado travado atrasa todas as teclas
-    threading.Thread(target=processar, args=(gravado, f, tipo_atual, comecou, soltou, duracao), daemon=True).start()
+    threading.Thread(target=processar, args=(gravado, f, tipo_atual, comecou, soltou, duracao, vez),
+                     daemon=True).start()
 
 
-def processar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float, duracao: float) -> None:
+def processar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float, duracao: float, vez: object) -> None:
+    try:
+        encaminhar(gravado, f, tipo_atual, comecou, soltou, duracao, vez)
+    except Exception as e:  # noqa: BLE001 - falha antes de transcrever (VAD, corte): avisa e guarda o áudio
+        nao_transcrito(e, gravado if tipo_atual != "corrigir" else b"", duracao, tipo_atual == "traduzir")
+    finally:
+        vezes.sair(vez)
+
+
+def encaminhar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float, duracao: float, vez: object) -> None:
     if f:
         f.fechar()  # espera um corte em andamento; depois disso o fatiador não corta mais
     resto = f.resto(gravado) if f else gravado
     trechos = som.trechos_de_fala(resto)
     if not (f and f.pedacos) and not som.tem_voz(resto, trechos):
         log("ignorado: sem voz")  # o Whisper inventa texto quando recebe silêncio
-        LUZ.definir("done")
+        luz_pronta()
         return
-    LUZ.definir("proc")
+    if not gravando:  # já começou outro ditado: a luz é dele
+        LUZ.definir("proc")
     plat.bipe(660, 60)
     if tipo_atual == "corrigir":
-        alvo, args = corrigir_falando, (som.aparar(gravado, trechos), comecou)
+        alvo, args = corrigir_falando, (som.aparar(gravado, trechos), comecou, vez)
     else:
-        alvo, args = transcrever_e_colar, (gravado, duracao, tipo_atual == "traduzir", f, trechos, soltou)
+        alvo, args = transcrever_e_colar, (gravado, duracao, tipo_atual == "traduzir", f, trechos, soltou, vez)
     alvo(*args)
 
 
@@ -362,8 +479,8 @@ def prompt(contexto: str = "") -> str:
 
 
 def transcrever(pcm: bytes, contexto: str = "", info: dict | None = None) -> str:
-    """Whisper da Groq; sem rede e com o modelo offline baixado, o Parakeet no próprio PC. `info` recebe
-    formato, bytes e se foi offline, para a linha de tempos."""
+    """Whisper da Groq, com uma nova tentativa em falha passageira; com o modelo offline baixado, o Parakeet no próprio
+    PC. `info` recebe formato, bytes, se tentou de novo e se foi offline, para a linha de tempos."""
     info = {} if info is None else info
     arquivo, nome, mime = som.codificar(pcm)  # FLAC: ~40% menos bytes para subir
     info.update(formato=nome.rpartition(".")[2], bytes=info.get("bytes", 0) + len(arquivo))
@@ -373,22 +490,48 @@ def transcrever(pcm: bytes, contexto: str = "", info: dict | None = None) -> str
     if texto_prompt := prompt(contexto):
         campos["prompt"] = texto_prompt
     corpo, limite = multipart(campos, arquivo, nome, mime)
-    try:
-        resposta = rede.post(CAMINHO, corpo, cabecalhos_groq(f"multipart/form-data; boundary={limite}"))
-    except Exception as e:
-        if not (rede.sem_rede(e) and som.offline_pronto()):
-            raise
-        log(f"sem rede ({type(e).__name__}): transcrevendo offline")
-        info["offline"] = True
-        return som.transcrever_offline(pcm)
+    for tentativa in range(2):
+        try:
+            resposta = rede.post(CAMINHO, corpo, cabecalhos_groq(f"multipart/form-data; boundary={limite}"))
+            break
+        except Exception as e:
+            if not rede.passageira(e):
+                raise  # chave ou cota: repetir não resolve, e não usa o offline
+            offline = som.offline_pronto()
+            if tentativa == 0 and not (offline and rede.sem_rede(e)):  # sem rede e com o offline: não gasta a espera
+                log(f"{rede.motivo(e)}: tentando de novo")
+                info["repetiu"] = True
+                time.sleep(REPETIR_S)
+                continue
+            if not offline:
+                raise
+            log(f"{rede.motivo(e)}: transcrevendo offline")
+            info["offline"] = True
+            return som.transcrever_offline(pcm)
     return json.loads(resposta)["text"].strip()
 
 
+def nao_transcrito(e: Exception, audio: bytes, duracao: float, em_ingles: bool, reenvio: bool = False) -> None:
+    """O ditado não virou texto: guarda o áudio em memória para reenviar e diz o motivo."""
+    global pendente
+    with trava:
+        if audio and not (reenvio and pendente):  # no reenvio, um ditado que falhou depois é o mais recente
+            if pendente:
+                log("ditado pendente anterior descartado: só o último que falhou fica guardado")
+            pendente = Pendente(audio, duracao, em_ingles)
+    falhar(f"erro: {e!r}")
+    avisar(rede.motivo(e), "O último ditado ficou guardado: use “Colar último ditado” para reenviar." if audio else "",
+           sempre=reenvio)
+
+
 def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = False,
-                        f: pedacos.Fatiador | None = None, trechos=None, soltou: float | None = None) -> None:
+                        f: pedacos.Fatiador | None = None, trechos=None, soltou: float | None = None,
+                        vez: object | None = None, reenvio: bool = False) -> None:
     soltou = soltou or time.time()
+    vez = vez or vezes.entrar()
     info: dict = {}
     marcas = {}
+    entregue = False  # já mexeu no campo: reenviar colaria duas vezes
     try:
         if f:
             texto = f.concluir(audio, trechos, info)  # os pedaços já enviados usam este mesmo transcrever()
@@ -396,6 +539,8 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
             texto = transcrever(som.aparar(audio, trechos), info=info)
         marcas["whisper"] = time.time()
         log(f"transcrito {len(texto)} caracteres")
+        if not vezes.esperar(vez, VEZ_S):
+            log("o ditado anterior não terminou: colando fora da ordem")
         colado = None
         if texto:
             a = ajustes.ler()
@@ -405,6 +550,8 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
                 pedido = "comando"
                 final = executar_comando(instrucao)
                 modo = pedido if final is not None else "literal"
+                if final is None:
+                    avisar("O comando “Ei Renan” não rodou", "Nada foi alterado no campo.")
                 final = final or ""  # a IA falhou: não cola a instrução falada
             else:
                 try:
@@ -416,21 +563,26 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
                 final, modo = escrita.aplicar(final, pedido) if final.strip() else (final, pedido)  # nunca levanta
             marcas["ia"] = time.time()
             if final.strip():
-                colado = colar(final if enter else final + " ", app)  # com Enter, sem o espaço no fim da mensagem
+                colado = colar(final if enter else final + " ", app, enter)  # com Enter, sem o espaço no fim da mensagem
+                entregue = True
             marcas["colar"] = time.time()
-            # só "aperta enter": manda o Enter sozinho; colagem falha não manda (enviaria o que já estava no campo)
-            if enter and ((colado and colado.colou) or not resto.strip()):
+            if enter and not resto.strip():  # só "aperta enter": manda o Enter sozinho
                 teclar(plat.enter)
             if modo != pedido and (pedido in escrita.INSTRUCOES or pedido == "comando"):  # a IA falhou: bipe grave
                 plat.bipe(300, 150)
-        LUZ.definir("done")  # antes de gravar: banco travado ou recálculo das sugestões não atrasam o texto nem a luz
+        if colado and not colado.colou:
+            falhar("não colou: teclas do atalho apertadas ou área de transferência ocupada")
+            avisar("Não consegui colar o ditado", "Use “Colar último ditado” para colar de novo.")
+        else:
+            luz_pronta()  # antes de gravar: banco travado ou recálculo das sugestões não atrasam a luz
         if colado:
             colado.id = historico.gravar(final, app=app, modo=modo, idioma=a["idioma"], duracao_s=duracao,
                                          original=texto)  # nunca levanta
-    except Exception as e:  # noqa: BLE001 - qualquer falha vira log, luz vermelha e bipe grave
+    except Exception as e:  # noqa: BLE001 - qualquer falha vira log, luz vermelha, bipe grave e notificação
         info["erro"] = type(e).__name__
-        falhar(f"erro: {e!r}")
+        nao_transcrito(e, b"" if entregue else audio, duracao, em_ingles, reenvio)
     finally:
+        vezes.sair(vez)
         log(linha_tempos(duracao, soltou, marcas, info))
 
 
@@ -447,7 +599,7 @@ def linha_tempos(duracao: float, soltou: float, marcas: dict, info: dict) -> str
     return "tempos: " + " ".join(partes)
 
 
-def trocar_trecho(audio: bytes, quando: float) -> str | None:
+def trocar_trecho(audio: bytes, quando: float, vez: object) -> str | None:
     """Corrigir falando: aplica a instrução falada ao último trecho e o troca no campo. Devolve o motivo de não ter
     trocado (o campo fica intacto) ou None. `quando` é a hora em que o atalho foi apertado."""
     global ultimo
@@ -464,12 +616,22 @@ def trocar_trecho(audio: bytes, quando: float) -> str | None:
         return "a IA falhou"
     if novo == anterior:
         return "a IA devolveu o mesmo texto"
-    if not esperar(lambda: not plat.modificador_apertado(), 2):  # com Win/Shift apertados, Shift+← vira outro atalho
+    vezes.esperar(vez, VEZ_S)
+    if not esperar(lambda: not modificadores(), 2):  # com Win/Shift apertados, Shift+← vira outro atalho
         return "as teclas do atalho continuaram apertadas"
-    if ultimo is not trecho or plat.app_ativo() != trecho.app:  # digitou, colou ou trocou de janela nesse meio-tempo
-        return "o campo mudou durante a correção"
     texto = antes + novo + depois
-    trocou = teclar(lambda: plat.substituir(corrigir.teclas(trecho.texto), texto))
+    mudou = False
+
+    def trocar() -> bool:
+        nonlocal mudou  # conferido já com a trava das teclas: a espera por ela pode ter sido longa
+        mudou = ultimo is not trecho or plat.app_ativo() != trecho.app  # digitou, colou ou trocou de janela
+        return not mudou and plat.substituir(corrigir.teclas(trecho.texto), texto)
+
+    trocou = teclar(trocar)
+    if trocou is None:
+        return "as teclas do atalho continuaram apertadas"
+    if mudou:
+        return "o campo mudou durante a correção"
     if not trocou:
         ultimo = None
         return "área de transferência ocupada (o trecho pode ter ficado selecionado)"
@@ -482,20 +644,44 @@ def trocar_trecho(audio: bytes, quando: float) -> str | None:
     return None
 
 
-def corrigir_falando(audio: bytes, quando: float) -> None:
+def corrigir_falando(audio: bytes, quando: float, vez: object | None = None) -> None:
+    vez = vez or vezes.entrar()
     try:
-        motivo = trocar_trecho(audio, quando)
+        motivo = trocar_trecho(audio, quando, vez)
     except Exception as e:  # noqa: BLE001 - Whisper fora do ar e afins: o campo não foi tocado
         motivo = f"erro {type(e).__name__}"
+        avisar(rede.motivo(e), "A correção não foi aplicada.")
+    finally:
+        vezes.sair(vez)
     if motivo:
         recusar(motivo)
     else:
         log("corrigir: trocado")
-        LUZ.definir("done")
+        luz_pronta()
+
+
+def reenviar() -> bool:
+    """Transcreve e cola o ditado que falhou, sem falar de novo. False se não há nenhum guardado."""
+    global pendente, reenviando
+    with trava:
+        if reenviando:  # segundo aperto enquanto o primeiro ainda transcreve
+            return True
+        p, pendente = pendente, None
+        if p is None:
+            return False
+        reenviando = True
+    try:
+        log(f"reenviando o ditado que falhou ({p.duracao:.1f}s)")
+        LUZ.definir("proc")
+        transcrever_e_colar(p.audio, p.duracao, p.em_ingles, trechos=som.trechos_de_fala(p.audio), reenvio=True)
+    finally:
+        reenviando = False
+    return True
 
 
 def colar_ultimo(atraso: float = 0.0) -> None:
-    """Cola o texto do ditado mais recente (já corrigido). Histórico vazio: bipe grave e nada colado.
+    """Reenvia o ditado que falhou, se houver; senão cola o texto do mais recente (já corrigido). Histórico vazio:
+    bipe grave e nada colado.
 
     `atraso` deixa o menu da bandeja fechar e o foco voltar para a janela anterior antes do Ctrl+V."""
     def fazer() -> None:
@@ -504,13 +690,19 @@ def colar_ultimo(atraso: float = 0.0) -> None:
                 return
             if atraso:
                 time.sleep(atraso)
+            if reenviar():
+                return
             itens = historico.listar(limite=1)
             if not itens:
                 log("colar último: histórico vazio")
                 plat.bipe(300, 150)
                 return
-            colar(itens[0]["texto"] + " ", plat.app_ativo()).id = itens[0].get("id")
-            log("colar último: colado")
+            trecho = colar(itens[0]["texto"] + " ", plat.app_ativo())
+            trecho.id = itens[0].get("id")
+            if trecho.colou:
+                log("colar último: colado")
+            else:
+                falhar("colar último: não colou")
         except Exception as e:  # noqa: BLE001 - nunca derruba o app; o motivo vai ao log
             log(f"colar último: falhou ({type(e).__name__})")
             plat.bipe(300, 150)
@@ -588,5 +780,5 @@ if __name__ == "__main__":
     threading.Thread(target=som.garantir_vad, daemon=True).start()  # 644 KB na 1ª vez; até lá, detecta voz pelo pico
     if WINDOWS:  # microfone do celular: segue o ajuste "microfone_pc" gravado pela janela
         threading.Thread(target=microfone.acompanhar, args=(ajustes.ler,), daemon=True).start()
-    plat.rodar(comecar, parar, marcar_outra_tecla, lambda: gravando, lambda: colar_ultimo(0.1), esquecer,
+    plat.rodar(comecar, soltar, marcar_outra_tecla, lambda: gravando, lambda: colar_ultimo(0.1), esquecer,
                lambda: travado)

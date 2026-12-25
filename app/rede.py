@@ -116,3 +116,38 @@ def sem_rede(e: BaseException) -> bool:
     if isinstance(e, urllib.error.URLError):
         return True
     return isinstance(e, (OSError, socket.timeout, http.client.HTTPException))
+
+
+def _esgotou(e: BaseException) -> bool:
+    return isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
+
+
+def passageira(e: BaseException) -> bool:
+    """Falha que pode sumir sozinha (rede, tempo esgotado, 5xx da Groq): vale tentar de novo e vale o modo offline.
+    Chave recusada e cota não entram."""
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code >= 500
+    return sem_rede(e)
+
+
+def motivo(e: BaseException) -> str:
+    """O erro em uma frase para a notificação. Nunca leva o conteúdo da resposta."""
+    if isinstance(e, urllib.error.HTTPError):
+        if e.code in (401, 403):
+            return "Chave Groq recusada"
+        if e.code == 429:
+            return "Cota da Groq esgotada"
+        if e.code >= 500:
+            return f"Groq fora do ar (erro {e.code})"
+        try:
+            corpo = e.read()
+        except Exception:  # noqa: BLE001 - corpo já lido ou fechado: fica o código
+            corpo = b""
+        if b"model_decommissioned" in corpo or b"model_not_found" in corpo:
+            return "A Groq desligou o modelo de transcrição: atualize o RenanTalk"
+        return f"A Groq recusou o pedido (erro {e.code})"
+    if _esgotou(e):
+        return "A Groq demorou demais para responder"
+    if sem_rede(e):
+        return "Sem internet"
+    return f"Erro inesperado ({type(e).__name__})"
