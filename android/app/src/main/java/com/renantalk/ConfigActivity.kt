@@ -633,12 +633,14 @@ class ConfigActivity : Activity() {
                         atualizacaoStatus.text = "Nova versão disponível: v${nova.versao}"
                         atualizacaoBotao.text = "Baixar e instalar v${nova.versao}"
                     }
-                }.onFailure {
-                    atualizacaoStatus.text = "Não consegui procurar atualização agora."
-                    avisarSeFechada(linhaAtualizacao, atualizacaoStatus.text.toString())
-                }
+                }.onFailure { erroAtualizacao("Não consegui procurar atualização agora.") }
             }
         }
+    }
+
+    private fun erroAtualizacao(erro: String) {
+        atualizacaoStatus.text = erro
+        avisarSeFechada(linhaAtualizacao, erro)
     }
 
     private fun instalar(nova: Atualizador.Novidade) {
@@ -653,10 +655,7 @@ class ConfigActivity : Activity() {
             val resultado = runCatching { Atualizador.instalar(this, nova) }
             principal.post {
                 atualizacaoBotao.isEnabled = true
-                resultado.onFailure {
-                    atualizacaoStatus.text = "Falha ao baixar: ${it.message}"
-                    avisarSeFechada(linhaAtualizacao, atualizacaoStatus.text.toString())
-                }
+                resultado.onFailure { erroAtualizacao("Falha ao baixar: ${it.message}") }
             }
         }
     }
