@@ -30,9 +30,11 @@ description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, 
 Lógica no CI (`RegrasTest.kt`): silêncio por tempo de voz (200 ms) e nova tentativa de envio.
 1. Campo de senha em foco, tocar na bolha → "Campo de senha…", sem vibrar REC nem gravar.
 2. Logcat: a vibração de início e a luz vêm depois de `microfone abriu em N ms`.
-3. Modo avião, ditar → "Toque para reenviar"; religar a rede e tocar no aviso → o texto entra. Sem tocar, o aviso some em 10 s. Fechar e abrir o teclado antes disso traz o aviso de volta.
+3. Modo avião, ditar → "Toque para reenviar"; religar a rede e tocar no aviso → o texto entra. Sem tocar, o aviso some em 10 s. Fechar e abrir o teclado antes disso traz o aviso de volta; depois de 5 min, não traz mais.
+   No WhatsApp (conversa consigo mesmo, sem enviar a ninguém), com o aviso na tela, tocar no campo e no botão de enviar: o aviso não pode engolir o toque nem reenviar sem querer.
 4. Toque na bolha durante o ✓ começa outro ditado; durante "Escrevendo…", depois de 0,6 s, cancela (sem oferta de reenvio).
-5. Deixar gravando 5 min → envia sozinho. Perda do microfone no meio não se provoca com facilidade: só conferir se acontecer.
+5. Dizer "sim" e "ok" baixo → o texto entra (o corte é de 200 ms de voz; "Não ouvi voz" aqui é falha).
+6. Deixar gravando 5 min → envia sozinho. Perda do microfone no meio não se provoca com facilidade: só conferir se acontecer.
 
 ## Microfone do celular (com o PC na mesma rede)
 Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lógica de pacote: `MicProtocoloTest.kt` no CI, com o vetor `docs/features/microfone-pc/vetor.txt` também lido por `tests/test_microfone.py`.

@@ -44,7 +44,11 @@ class BolhaService : AccessibilityService() {
     private enum class Fase { OCIOSA, GRAVANDO, TRANSCREVENDO }
 
     /** Áudio que não chegou à Groq, só em memória, com o aviso que oferece o reenvio. */
-    private class Pendente(val pcm: ByteArray, val gravarMs: Long, val aviso: String)
+    private class Pendente(val pcm: ByteArray, val gravarMs: Long, val aviso: String) {
+        private val criado = SystemClock.elapsedRealtime()
+        /** Com o teclado fechado o áudio espera, mas não para sempre: ditado velho não cai em outro app. */
+        fun venceu() = SystemClock.elapsedRealtime() - criado > VALIDADE_MS
+    }
 
     private val principal = Handler(Looper.getMainLooper())
     private val fundo = Executors.newCachedThreadPool() // envio cancelado não segura o seguinte
@@ -232,7 +236,7 @@ class BolhaService : AccessibilityService() {
             aba.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(suave).start()
         } else wm.updateViewLayout(aba, pAba)
         if (legendaVisivel) posicionarLegenda()
-        else if (fase == Fase.OCIOSA) pendente?.let { avisar(it.aviso, reenvio = true) } // teclado voltou
+        else if (fase == Fase.OCIOSA) pendenteValido()?.let { avisar(it.aviso, reenvio = true) } // teclado voltou
     }
 
     private fun esconderAba() {
@@ -517,9 +521,14 @@ class BolhaService : AccessibilityService() {
         avisar("Cancelado.")
     }
 
+    private fun pendenteValido(): Pendente? {
+        if (pendente?.venceu() == true) pendente = null
+        return pendente
+    }
+
     /** Toque na legenda: manda de novo o mesmo áudio, para o campo que estiver focado agora. */
     private fun reenviar() {
-        val p = pendente ?: return
+        val p = pendenteValido() ?: return esconderLegenda()
         if (fase != Fase.OCIOSA) return
         val foco = focado()
         if (foco?.isPassword == true) return avisar(AVISO_SENHA)
@@ -614,6 +623,7 @@ class BolhaService : AccessibilityService() {
         private const val ESPERA_MS = 120L // tempo para decidir entre arrastar a aba e segurar para falar
         private const val AVISO_MS = 2500L
         private const val REENVIO_MS = 10_000L
+        private const val VALIDADE_MS = 5 * 60_000L // do áudio que espera reenvio
         private const val IGNORAR_MS = 600L // começo do "Escrevendo…" em que o toque não cancela
         private const val PAUSA_MS = 500L // antes da nova tentativa de envio
         private const val AVISO_SENHA = "Campo de senha: o RenanTalk não dita aqui."
