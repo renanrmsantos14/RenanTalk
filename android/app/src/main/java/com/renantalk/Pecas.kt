@@ -118,7 +118,7 @@ fun Context.interruptor(descricao: String) = Switch(this).apply {
     // folga por contorno transparente: com InsetDrawable o Switch encolhe o trilho junto
     fun bola(cor: Int) = forma(13, cor).apply { setSize(px(26), px(26)); setStroke(px(6), Color.TRANSPARENT) }
     fun trilho(cor: Int, contorno: Int? = null) = forma(13, cor, contorno).apply { setSize(px(44), px(26)) }
-    thumbDrawable = porEstado(ligado, bola(R.color.texto), bola(R.color.apagado))
+    thumbDrawable = porEstado(ligado, bola(R.color.bola_ligada), bola(R.color.apagado))
     trackDrawable = porEstado(ligado, trilho(R.color.azul), trilho(R.color.superficie2, R.color.contorno))
     switchMinWidth = px(44)
     minHeight = px(48)

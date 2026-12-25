@@ -31,8 +31,10 @@ Prova o desenho e os textos; fluidez, som e ditado de verdade só no aparelho (r
 
 ## Esperado (v0.0.39+)
 - Nenhuma travada > 50 ms ao abrir ou soltar (antes: ~400 ms e ~140 ms, microfone abrindo/liberando na thread principal).
-- Visual Console (`DESIGN.md`): cápsula sempre escura e opaca, parada sem azul no contorno. Avisos em legenda em pílula: texto claro (recado, como "Cancelado.") ou vermelho (erro), nunca azul.
+- Visual Console (`DESIGN.md`): cápsula opaca, parada sem azul no contorno; escura ou clara conforme o tema do celular (troca sozinha, com a bolha na tela, quando o celular troca; no meio de um ditado, só depois dele). Avisos em legenda em pílula: texto na cor do texto (recado, como "Cancelado.") ou vermelho (erro), nunca azul.
 - Escrevendo e ✓ exigem fala real: peça ao Renan um ditado de verdade.
+- Toque na folga transparente em volta da pílula (a janela dela tem 14 dp a mais de cada lado, para a sombra) não grava nem arrasta: só o toque na pílula conta (`IlhaToqueTest`; no emulador, passo `folga` do roteiro).
+- Tema: prints pela JVM saem nos dois temas (`<nome>.png` escuro, `<nome>-claro.png` claro); no emulador o roteiro roda no escuro e, no fim, troca para o claro com `adb shell cmd uimode night no` (prints `18-claro-…` em diante).
 
 ## Ditado não se perde (aparelho)
 Lógica no CI (`RegrasTest.kt`): silêncio por tempo de voz (200 ms) e nova tentativa de envio.

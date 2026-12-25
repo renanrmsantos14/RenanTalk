@@ -2,6 +2,7 @@ package com.renantalk
 
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
+import android.content.res.Configuration
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.PixelFormat
@@ -104,9 +105,12 @@ class BolhaService : AccessibilityService() {
     private var tocouNoEnvio = false // o DOWN foi durante "Escrevendo…": o UP só pode cancelar
     private var pendente: Pendente? = null
     private var ofertaNaTela = false
+    private var noite = 0 // UI_MODE_NIGHT_* com que as janelas foram montadas
+    private var temaMudou = false
 
     override fun onServiceConnected() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        noite = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         montar()
         ligado = true
         AtalhoActivity.publicar(this)
@@ -114,8 +118,23 @@ class BolhaService : AccessibilityService() {
         TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
     }
 
+    /** O celular trocou entre claro e escuro: as cores das janelas são lidas ao montar, então monta de novo. */
+    override fun onConfigurationChanged(nova: Configuration) {
+        super.onConfigurationChanged(nova)
+        val agora = nova.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (agora == noite) return
+        noite = agora
+        temaMudou = true
+        onAccessibilityEvent(null)
+    }
+
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (fase != Fase.OCIOSA || arrastando) return
+        if (temaMudou && !recolhendo) { // no meio de um ditado espera ele acabar
+            temaMudou = false
+            esconderAba(); esconderLegenda(); esconderContorno()
+            montar()
+        }
         val janela = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         if (janela != null) {
             janela.getBoundsInScreen(teclado)
@@ -330,6 +349,7 @@ class BolhaService : AccessibilityService() {
         if (ev.actionMasked != MotionEvent.ACTION_DOWN && !tocando) return
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (!aba.tocouDentro(ev.x, ev.y)) return // folga transparente da sombra: não é a aba
                 if (recolhendo) { // ✓ ou recolhendo: o toque na cápsula já começa o próximo ditado
                     if (!aba.tocouCapsula(ev.x)) return
                     terminarRecolher()

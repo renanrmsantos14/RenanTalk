@@ -1,18 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Console: a tabela de cores do DESIGN.md (tema escuro). Cor só por estes nomes. -->
-    <color name="fundo">#0A0B0D</color>
-    <color name="superficie">#15161A</color>
-    <color name="superficie2">#1F2126</color>
-    <color name="linha">#25272D</color>
-    <color name="contorno">#30333A</color>
-    <color name="texto">#F2F3F5</color>
-    <color name="apagado">#8D929B</color>
-    <color name="azul">#5AA2FF</color>
-    <color name="sobre_azul">#05101F</color>
-    <color name="certo">#4ADE80</color>
-    <color name="aviso">#F5B94A</color>
-    <color name="erro">#FF5A66</color>
-    <!-- Azul dos atalhos de segurar o ícone: acompanha o ícone do app, que não mudou. -->
+    <!-- Console: a tabela de cores do DESIGN.md no tema claro. O escuro fica em values-night/cores.xml.
+         Cor só por estes nomes. -->
+    <color name="fundo">#F4F5F7</color>
+    <color name="superficie">#FFFFFF</color>
+    <color name="superficie2">#ECEEF1</color>
+    <color name="linha">#DCDFE4</color>
+    <color name="contorno">#C9CDD4</color>
+    <color name="texto">#111317</color>
+    <color name="apagado">#5C626C</color>
+    <color name="azul">#1D64D8</color>
+    <color name="sobre_azul">#FFFFFF</color>
+    <color name="certo">#137A39</color>
+    <color name="aviso">#8A5C00</color>
+    <color name="erro">#B42318</color>
+    <!-- Bola do interruptor ligado e sombra do que flutua sobre outros apps: fora da tabela, mudam com o tema. -->
+    <color name="bola_ligada">#FFFFFF</color>
+    <color name="sombra">#47111317</color>
+    <!-- Azul dos atalhos de segurar o ícone: acompanha o ícone do app, igual nos dois temas. -->
     <color name="azul_atalho">#3B82F6</color>
 </resources>

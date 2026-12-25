@@ -11,7 +11,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [30], qualifiers = CELULAR)
-class ContornoPrintTest {
+open class ContornoPrintTest {
     private val altura = 2340
 
     private fun print(nome: String, estado: ContornoView.Estado, ms: Int, voz: Float = 0f) {
@@ -41,3 +41,7 @@ class ContornoPrintTest {
 
     @Test fun erro() = print("erro", ContornoView.Estado.ERRO, 320)
 }
+
+/** Os mesmos prints com o celular no tema claro (`-claro` no nome). */
+@Config(qualifiers = CELULAR_CLARO)
+class ContornoClaroPrintTest : ContornoPrintTest()
