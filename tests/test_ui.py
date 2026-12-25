@@ -6,8 +6,6 @@ import unittest
 RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 UI = os.path.join(RAIZ, "app", "ui", "index.html")
 RUST = os.path.join(RAIZ, "config", "src", "main.rs")
-# rolam por dentro (lista própria): podem trocar o overflow da seção
-ROLAM_POR_DENTRO = {"hist"}
 # nomes de aba que o ditado, atalhos antigos e a skill passam para a janela
 NOMES_ANTIGOS = {"inicio", "hist", "voc", "sub", "esc", "som", "apar", "cel", "key", "sob"}
 
@@ -38,8 +36,7 @@ class Abas(unittest.TestCase):
         css = bloco(r"<style>(.*?)</style>")
         regras = re.findall(r"([^{}]*)\{([^{}]*overflow(?:-y)?:(?:hidden|visible|clip)[^{}]*)\}", css)
         cortadas = {s for s in SECOES for seletor, _ in regras if re.search(rf"#{s}(\.\w+|:\w+)*\s*(,|$)", seletor)}
-        self.assertEqual(cortadas - ROLAM_POR_DENTRO, set(),
-                         "seção sem rolagem: tire o overflow dela ou inclua em ROLAM_POR_DENTRO")
+        self.assertEqual(cortadas, set(), "seção sem rolagem: tire o overflow dela")
 
     def test_todo_botao_do_trilho_tem_secao(self):
         botoes = re.findall(r'<button[^>]*\bdata-p="(\w+)"', MARCACAO)

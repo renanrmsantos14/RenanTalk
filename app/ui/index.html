@@ -64,6 +64,11 @@ svg{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-
 :focus-visible{outline:2px solid var(--azul);outline-offset:2px}
 ::-webkit-scrollbar{width:10px}
 ::-webkit-scrollbar-thumb{background:var(--contorno);border:3px solid var(--fundo);border-radius:8px}
+/* o que se aperta encolhe um pouco (desativado fica parado: regras :disabled abaixo) */
+nav button,.btn,.opcoes button,.hitem,.tirar,.aju-regua button{transition:transform 140ms var(--curva)}
+nav button:active,.btn:active,.opcoes button:active,.hitem:active,.tirar:active,.aju-regua button:active{
+  transform:scale(.97);
+}
 
 /* ---------- casca: trilho, conteúdo e a linha de luz ---------- */
 .trilho{display:flex;flex-direction:column;min-height:0;padding:24px 12px 18px;border-right:1px solid var(--linha)}
@@ -73,14 +78,12 @@ nav{display:grid;gap:2px;margin-top:28px}
 nav button{
   display:flex;align-items:center;gap:11px;height:36px;padding:0 10px;border:0;border-radius:9px;
   background:none;color:var(--apagado);font-size:13.5px;text-align:left;cursor:pointer;
-  transition:transform 140ms var(--curva);
 }
 nav button svg{width:16px;height:16px}
 nav button[aria-current=page]{
   background:var(--sup);color:var(--texto);font-weight:550;box-shadow:inset 0 0 0 1px var(--linha);
 }
 nav button[aria-current=page] svg{color:var(--azul)}
-nav button:active{transform:scale(.97)}
 .pe{
   display:flex;align-items:center;gap:9px;margin-top:auto;padding:0 10px;min-height:12px;
   font:500 10.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;
@@ -93,7 +96,7 @@ nav button:active{transform:scale(.97)}
   box-shadow:0 0 22px 3px color-mix(in srgb,var(--azul) 45%,transparent);
 }
 main{min-width:0;min-height:0;overflow:hidden}
-/* toda seção rola; quem rolar por dentro (lista própria) entra na lista do tests/test_ui.py */
+/* toda seção rola: `main` corta o que passar (tests/test_ui.py confere) */
 .pane{display:none;height:100%;overflow:auto;padding:34px 36px 28px}
 .pane.on{display:block}
 .titulo{font:600 28px/1 var(--fonte);letter-spacing:-.035em}
@@ -135,9 +138,8 @@ kbd{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:0 15px;
   border:0;border-radius:10px;background:var(--sup2);
   box-shadow:inset 0 0 0 1px var(--contorno),0 2px 0 var(--linha);
-  font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer;transition:transform 140ms var(--curva);
+  font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer;
 }
-.btn:active{transform:scale(.97)}
 .btn:disabled{opacity:.45;cursor:default;transform:none}
 .btn.principal{background:var(--azul);color:var(--sobre-azul);box-shadow:none;font-weight:600}
 .btn.leve{background:none;box-shadow:none;color:var(--apagado);padding:0 10px}
@@ -192,10 +194,8 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .opcoes button{
   min-height:34px;padding:0 13px;border:0;border-radius:9px;background:none;color:var(--apagado);
   box-shadow:inset 0 0 0 1px var(--contorno);font:500 12.5px var(--mono);cursor:pointer;
-  transition:transform 140ms var(--curva);
 }
 .opcoes button[aria-pressed=true]{background:var(--azul);color:var(--sobre-azul);box-shadow:none;font-weight:600}
-.opcoes button:active{transform:scale(.97)}
 .opcoes button:disabled{opacity:.45;cursor:default;transform:none}
 .opcoes i{padding:0 3px;color:var(--apagado);font-style:normal}
 
@@ -292,9 +292,8 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .hlista .rotulo:first-child{padding-top:0}
 .hitem{
   position:relative;display:flex;align-items:center;gap:10px;width:100%;height:34px;padding:0 10px;border:0;
-  border-radius:9px;background:none;text-align:left;cursor:pointer;transition:transform 140ms var(--curva);
+  border-radius:9px;background:none;text-align:left;cursor:pointer;
 }
-.hitem:active{transform:scale(.97)}
 .hitem time{color:var(--apagado);font:500 11.5px var(--mono)}
 .hitem span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .hitem[aria-current=true]{background:var(--sup2)}
@@ -348,9 +347,8 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 #pal .chip.fora span{color:var(--apagado);text-decoration:line-through}
 #pal .tirar{
   display:grid;place-items:center;flex:none;width:26px;height:26px;border:0;border-radius:7px;background:none;
-  color:var(--apagado);font-size:16px;line-height:1;cursor:pointer;transition:transform 140ms var(--curva);
+  color:var(--apagado);font-size:16px;line-height:1;cursor:pointer;
 }
-#pal .tirar:active{transform:scale(.97)}
 #pal .uso{display:flex;align-items:center;gap:14px;margin-top:14px}
 #pal .uso-barra{flex:1;min-width:60px;height:2px;overflow:hidden;background:var(--linha)}
 #pal .uso-barra i{
@@ -406,9 +404,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
   display:inline-flex;align-items:center;min-height:30px;padding:0;border:0;border-radius:6px;background:none;
   color:var(--apagado);
   font:500 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;cursor:pointer;
-  transition:transform 140ms var(--curva);
 }
-.aju-regua button:active{transform:scale(.97)}
 .aju-regua button:not([hidden])~button::before{content:'·';padding:0 12px;color:var(--apagado)}
 @media (hover:hover){.aju-regua button:hover{color:var(--texto)}}
 /* o mesmo vale para o controle focado: sem isso o Tab o deixa debaixo da régua presa */
@@ -473,7 +469,7 @@ nav .cel-vivo{
 
 /* ---------- janela pequena (mínimo 640×480) ---------- */
 @media (max-width:720px){
-  .pane{padding:24px 24px 24px}
+  .pane{padding:24px}
   .estado{font-size:44px}
   .leituras>div{padding-left:14px}
   .leituras b{font-size:24px}
@@ -913,14 +909,14 @@ let termos = [], limite = 850;  // vocabulário
 
 const pad = n => String(n).padStart(2, '0');
 const chaveDia = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const dataDe = iso => new Date(iso);  // ISO local sem fuso: o JS interpreta como hora local
+// as datas do backend são ISO local sem fuso: o JS as interpreta como hora local
 function nomeDia(iso) {
-  const d = dataDe(iso), hoje = new Date(), ontem = new Date(hoje.getTime() - 864e5);
+  const d = new Date(iso), hoje = new Date(), ontem = new Date(hoje.getTime() - 864e5);
   if (chaveDia(d) === chaveDia(hoje)) return 'Hoje';
   if (chaveDia(d) === chaveDia(ontem)) return 'Ontem';
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
-const hora = iso => { const d = dataDe(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const hora = iso => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
 const NOMES_MOD = {ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', win: 'Win'};
 const rotuloTecla = p => NOMES_MOD[p] || (p === 'space' ? 'Espaço' : p.toUpperCase());
@@ -1076,7 +1072,6 @@ function duracaoTxt(s) {
   if (s < 60) return Math.round(s) + ' s';
   return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + pad(m % 60) + ' min';
 }
-// leituras: número grande, unidade pequena ao lado
 function leitura(id, pares) {
   $(id).replaceChildren(...pares.flatMap(([n, unidade]) => [el('b', '', n), el('span', '', unidade)]));
 }
@@ -1100,14 +1095,12 @@ function desenharDias(dias) {
     return col;
   }));
 }
-let ultimo = null;
 function atalhosNoInicio() {
   desenharTeclas($('iteclas'), aj.atalho_ditar);
   $('ivazio-dica').textContent = `Segure ${rotuloAtalho(aj.atalho_ditar)}, fale e solte.`;
   $('icolar').textContent = aj.atalho_colar ? `Colar de novo: ${rotuloAtalho(aj.atalho_colar)}` : '';
 }
 function desenharUltimo(u) {
-  ultimo = u;
   $('iultimo').hidden = !u;
   if (!u) return;
   const dia = nomeDia(u.criado_em);
@@ -1116,7 +1109,7 @@ function desenharUltimo(u) {
   $('iultimo-texto').textContent = u.texto;
 }
 $('icopiar').onclick = async () => {
-  await copiar(ultimo.texto);
+  await copiar($('iultimo-texto').textContent);
   $('icopiado').textContent = 'Copiado.';
   setTimeout(() => { $('icopiado').textContent = ''; }, 2500);
 };
@@ -1235,7 +1228,7 @@ function preencherAtalho(linha) {
   linha.querySelector('select').value = partes.find(p => !NOMES_MOD[p]) || '';
 }
 function preencherAtalhos() {
-  document.querySelectorAll('.atalho[data-chave]').forEach(preencherAtalho);
+  document.querySelectorAll('.atalho').forEach(preencherAtalho);
   const maos = $('maos-teclas');
   desenharTeclas(maos, aj.atalho_ditar);
   maos.append(el('em', '', '×2'));
@@ -1243,7 +1236,7 @@ function preencherAtalhos() {
 }
 // Uma linha aberta por vez; `null` fecha todas.
 function abrirAtalho(linha) {
-  document.querySelectorAll('.atalho[data-chave]').forEach(l => {
+  document.querySelectorAll('.atalho').forEach(l => {
     const aberta = l === linha, alterar = l.querySelector('.alterar');
     if (!aberta && !l.querySelector('.edicao').hidden) {  // fechando: descarta o que não foi gravado
       l.querySelector('.msg').textContent = '';
@@ -1261,9 +1254,10 @@ function trocarAtalho(linha) {
   if (extra) teclas.push(extra);
   if (teclas.length < 2) { msg.textContent = 'O atalho precisa de pelo menos 2 teclas diferentes.'; return; }
   msg.textContent = '';
-  aj[linha.dataset.chave] = teclas.join('+');
+  const chave = linha.dataset.chave, atalho = teclas.join('+');
+  aj[chave] = atalho;
   preencherAtalhos();
-  salvarAtalho({[linha.dataset.chave]: teclas.join('+')}, linha);
+  salvarAtalho({[chave]: atalho}, linha);
 }
 const salvarAtalho = juntando(250, (valores, linha) =>
   gravarAjustes(valores, linha.querySelector('.salvo'), linha.querySelector('.msg'), preencherAtalhos));
@@ -1442,7 +1436,7 @@ async function carregarHist() {
   if (!r.ok) return;
   hItens = r.itens;
   const antes = hSel;
-  if (!hItens.some(x => x.id === hSel)) hSel = hItens.length ? hItens[0].id : null;
+  if (!hItens.some(x => x.id === hSel)) hSel = hItens[0]?.id ?? null;
   if (hSel !== antes) hConfirma = false;  // a confirmação vale só para o item em que foi pedida
   if (!hItens.length) {
     const titulo = el('b', '', busca ? `Nada encontrado para “${busca}”.` : 'Nenhum ditado ainda.');
@@ -1469,7 +1463,7 @@ emDoisCliques($('hlimpar'), 'Confirmar: apagar todos', async () => {
 SECOES.hist = {carregar: carregarHist, abrir: () => carregarHist().catch(() => {})};
 
 // ---------- Palavras: vocabulário, comandos falados e regras ----------
-let tVocab, regras = [];
+let regras = [];
 
 function botaoTirar(rotulo, acao) {
   const b = novoBotao('tirar', '×', acao);
@@ -1504,14 +1498,11 @@ function desenharVocab(novo) {
   $('bar').classList.toggle('cheia', n > limite);
   $('bar').firstElementChild.style.transform = `scaleX(${Math.min(1, n / limite)})`;
 }
-function salvarVocab() {
-  clearTimeout(tVocab);
-  tVocab = setTimeout(async () => {
-    const r = await api('vocab', {termos}).catch(() => ({ok: false}));
-    $('vmsg').textContent = r.ok ? '' : r.erro || 'Não consegui salvar o vocabulário.';
-    if (r.ok) selo($('vsalvo'));
-  }, 300);
-}
+const salvarVocab = juntando(300, async () => {
+  const r = await api('vocab', {termos}).catch(() => ({ok: false}));
+  $('vmsg').textContent = r.ok ? '' : r.erro || 'Não consegui salvar o vocabulário.';
+  if (r.ok) selo($('vsalvo'));
+});
 // também usado pela "Troca" do Histórico
 function addTermo(v) {
   if (!v || termos.some(t => t.toLowerCase() === v.toLowerCase())) return;
@@ -1618,7 +1609,7 @@ async function carregarPalavras() {
     }),
   ]);
 }
-const focarTermo = () => $('novo')?.focus({preventScroll: true});
+const focarTermo = () => $('novo').focus({preventScroll: true});
 SECOES.pal = {
   carregar: carregarPalavras,
   abrir: focarTermo,
@@ -1718,10 +1709,9 @@ SECOES.pal = {
 
 // ---------- Ajustes: som, aparência, celular, chave e sobre ----------
 (() => {
-  const botaoGrupo = g => $('aju-regua').querySelector(`[data-g="${g}"]`);
   function mostrarGrupo(g, sim) {
     $(g).hidden = !sim;
-    botaoGrupo(g).hidden = !sim;
+    $('aju-regua').querySelector(`[data-g="${g}"]`).hidden = !sim;
   }
   $('aju-regua').onclick = e => {
     const g = e.target.closest('button')?.dataset.g;
@@ -1799,7 +1789,7 @@ SECOES.pal = {
   async function offline() {
     clearTimeout(tOffline);
     const b = $('aju-off-baixar'), barra = $('aju-off-barra'), apoio = $('aju-off'), msg = $('aju-off-msg');
-    const r = await api('offline').catch(e => ({erro: String(e)}));
+    const r = await api('offline').catch(() => ({}));
     msg.textContent = '';
     if (r.sem_motor || r.pronto === undefined) {
       b.hidden = barra.hidden = true;
@@ -1876,9 +1866,7 @@ SECOES.pal = {
     $('aju-luz').onchange = () => mudarLuz({ligada: $('aju-luz').checked});
     $('aju-notif').onchange = () => salvarApar({notificacoes: $('aju-notif').checked}, 'aju-msg-apar');
   }
-  let comAjustes = false;
   function pintar() {
-    if (!comAjustes) return;
     pintarSom();
     pintarApar();
   }
@@ -1932,7 +1920,7 @@ SECOES.pal = {
       sel.dataset.k = '';
     }
     if (document.activeElement !== sel) sel.value = r.saida || '';
-    sel.title = sel.selectedOptions[0]?.text || '';
+    sel.title = sel.selectedOptions[0].text;
     $('cel-ouvindo').hidden = !(celVivo && r.ouvindo);
     $('cel-st').dataset.e = e;
     if ($('cel-est').textContent !== titulo) $('cel-est').textContent = titulo;  // role=status: só anuncia a mudança
@@ -2000,6 +1988,7 @@ SECOES.pal = {
   }
   $('aju-salvar').onclick = salvarChave;
   $('aju-nova').onkeydown = e => { if (e.key === 'Enter') salvarChave(); };
+
   // ----- sobre -----
   function pintarSobre() {
     $('aju-versao').textContent = 'v' + est.versao;
@@ -2031,7 +2020,7 @@ SECOES.pal = {
       pintarChave();
       pintarSobre();
       // no modo antigo só existem Chave e Sobre; falha em um grupo não derruba a seção
-      comAjustes = !!TAURI && await ajustesProntos.then(() => true, () => false);
+      const comAjustes = !!TAURI && await ajustesProntos.then(() => true, () => false);
       mostrarGrupo('som', comAjustes);
       mostrarGrupo('apar', comAjustes);
       $('aju-regua').classList.toggle('curta', !comAjustes);
@@ -2048,12 +2037,12 @@ SECOES.pal = {
     },
     abrir: () => { if (TAURI) lerCel().catch(() => {}); },
     // quem chega pela chave (Início, ou o app sem chave) já cai no campo
-    chegar: grupo => { if (grupo === 'key') $('aju-nova')?.focus({preventScroll: true}); },
+    chegar: grupo => { if (grupo === 'key') $('aju-nova').focus({preventScroll: true}); },
   };
 })();
 
 // ---------- partida ----------
-// A janela só aparece (`mostrar`) depois de estado, tema e Início desenhados, sem piscar.
+// A janela só aparece (`mostrar`) depois de estado, tema e seções desenhados, sem piscar.
 const SO_TAURI = ['inicio', 'hist', 'esc', 'ata'];  // o modo antigo não tem esses comandos
 // Sem `estado` não há o que mostrar, e um controle vazio gravaria por cima do que existe.
 function semResposta() {
@@ -2084,7 +2073,7 @@ async function partir() {
     mostrarEstado();
     await Promise.all(Object.entries(SECOES)
       .filter(([p]) => !botao(p).hidden)
-      .map(([p, s]) => Promise.resolve().then(s.carregar).catch(() => esconderSecao(p))));
+      .map(([p, s]) => s.carregar().catch(() => esconderSecao(p))));
     await Promise.race([fontes, new Promise(ok => setTimeout(ok, 300))]);
     ir(est.aba || 'voc');  // a janela Tauri recebe 'inicio' por padrão
   } catch (_) {
