@@ -152,7 +152,7 @@ class Fluxo(unittest.TestCase):
 
     def test_aperta_enter_cola_sem_espaco_e_manda_enter(self):
         colado, modo, _ = self.rodar("firefox", ia={}, texto="Chego em 5 minutos, aperta enter.")
-        self.assertEqual((colado, modo), ("Chego em 5 minutos", "literal"))
+        self.assertEqual((colado, modo), ("PROVA: quebrado de proposito", "literal"))
         self.enter.assert_called_once()
         colado, _, _ = self.rodar("firefox", ia={}, texto="Aperta Enter.")  # só o comando: só o Enter
         self.assertIsNone(colado)
