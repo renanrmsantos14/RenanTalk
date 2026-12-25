@@ -9,6 +9,7 @@ import io
 import json
 import math
 import os
+import shutil
 import sys
 import threading
 import wave
@@ -231,7 +232,7 @@ def ler() -> dict:
     bruto = {}
     if mtime is not None:
         try:
-            with open(ARQ_AJUSTES, encoding="utf-8") as f:
+            with open(ARQ_AJUSTES, encoding="utf-8-sig") as f:  # -sig: editado à mão, o Windows pode pôr BOM
                 bruto = json.load(f)
             if not isinstance(bruto, dict):
                 raise ValueError("não é um objeto")
@@ -243,13 +244,19 @@ def ler() -> dict:
 
 
 def salvar(novos: dict) -> dict:
-    """Grava só as chaves recebidas, mantendo as demais do arquivo. Escrita atômica (temporário + rename)."""
+    """Grava só as chaves recebidas, mantendo as demais do arquivo. Escrita atômica (temporário + rename).
+    Arquivo ilegível: guarda uma cópia em ajustes.json.ilegivel antes; se nem copiar dá, levanta sem sobrescrever."""
     try:
-        with open(ARQ_AJUSTES, encoding="utf-8") as f:
+        with open(ARQ_AJUSTES, encoding="utf-8-sig") as f:
             atual = json.load(f)
         if not isinstance(atual, dict):
-            atual = {}
-    except (OSError, ValueError):
+            raise ValueError("não é um objeto")
+    except FileNotFoundError:
+        atual = {}
+    except (OSError, ValueError) as e:
+        copia = ARQ_AJUSTES + ".ilegivel"
+        shutil.copyfile(ARQ_AJUSTES, copia)
+        _log(f"ajustes: arquivo ilegível ({type(e).__name__}), cópia guardada em {copia}")
         atual = {}
     atual.update(novos)
     dados = normalizar(atual)
