@@ -2,6 +2,8 @@ import collections
 import os
 import re
 import unittest
+import urllib.parse
+import xml.dom.minidom
 
 RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 UI = os.path.join(RAIZ, "app", "ui", "index.html")
@@ -65,6 +67,13 @@ class Abas(unittest.TestCase):
     def test_nenhum_id_repetido(self):
         ids = collections.Counter(re.findall(r'\sid="([\w-]+)"', MARCACAO))
         self.assertEqual([i for i, n in ids.items() if n > 1], [])
+
+
+class Favicon(unittest.TestCase):
+    def test_quebra_de_linha_nao_corta_o_desenho(self):
+        """O Chromium troca a quebra de linha do href por %0A: no meio de um %XX, o SVG deixa de abrir."""
+        href = bloco(r'<link rel="icon" href="data:image/svg\+xml,([^"]*)"')
+        xml.dom.minidom.parseString(urllib.parse.unquote(href.replace("\n", "%0A")))
 
 
 if __name__ == "__main__":
