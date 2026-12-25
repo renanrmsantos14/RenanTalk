@@ -5,13 +5,13 @@
 - Fora do escopo: comportamento do ditado, lógica dos atalhos, Groq, release, função nova; ícone do app, menu da
   bandeja e a luz do ditado no PC.
 - Nível: 2 (várias telas, duas plataformas, não cabe numa sessão)
-- Etapa: 6 de 7 Revisar e verificar (PR 1, janela do PC)
-- Próximo passo: simplificação, revisão de código e de segurança, depois abrir o PR 1 · sozinho
-- Branch e PR: `claude/jolly-heisenberg-b1h5fs` · ainda não
+- Etapa: 7 de 7 Entregar (PR 1, janela do PC); PR 2 (Android) começa depois do merge
+- Próximo passo: merge do PR 1 e conferência na janela real · com o Renan
+- Branch e PR: `claude/jolly-heisenberg-b1h5fs` · [#53](https://github.com/renanrmsantos14/RenanTalk/pull/53) (janela do PC)
 - Protótipo: A · Console (B · Papel e C · Luz descartadas); `prints/prototipo.png` e `prototipo.html`
 - Go: 25/12/2026 00:48 por Renan (clique no card)
 - PROD: não se aplica (merge na `main` publica release; só com o ok do Renan)
-- Atualizado: 25/12/2026 02:19
+- Atualizado: 25/12/2026 02:34
 
 ## Decisões
 | Data | Decisão | Por quê | Quem decidiu |
@@ -34,6 +34,7 @@
 | 25/12/2026 | Segurança: revisado, 0 achados (texto→HTML sem `innerHTML`, chave só mascarada, modo antigo igual, fontes locais com licença) | passo de segurança do processo, junto do code-review | Claude |
 | 25/12/2026 | Code-review: 2 achados baixos + 4 que já existiam na tela antiga, todos corrigidos (carga lenta, valor não gravado, fechar com gravação pendente, "Troca" e "Copiado." que diziam sucesso na falha) | chegam direto ao uso no merge | Claude |
 | 25/12/2026 | Pendências conhecidas, iguais à tela antiga: digitar no texto enquanto "Salvar correção" responde perde o digitado; aviso de "pelo menos 2 teclas" some quando a gravação anterior termina; fechar pelo X com gravação na espera de 200–300 ms | raros; fora do contrato | Claude |
+| 25/12/2026 | Qualidade: 3 passadas de simplificação (a 2ª e a 3ª só miudeza), sem skill de framework para HTML/JS puro | roteiro `qualidade-antes-do-pr` para diff grande | Claude |
 | 25/12/2026 | Tema claro: azul `#1D64D8` e certo `#137A39` | os anteriores davam menos de 4,5:1 sobre fundo e superfície 2 | Claude |
 | 25/12/2026 | Dois PRs em sequência: PC primeiro, Android depois do merge | o Android só se prova em emulador ou aparelho e não deve segurar o PC | Claude |
 
