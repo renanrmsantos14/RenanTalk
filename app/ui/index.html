@@ -26,8 +26,8 @@ nav svg{width:17px;height:17px;flex:none}
 .glow{position:absolute;left:0;right:0;bottom:0;height:2px;background:radial-gradient(closest-side,#93c5fd,#2563eb 55%,transparent);box-shadow:0 0 18px 3px rgba(37,99,235,var(--glow))}
 .hint{margin-top:auto;padding:10px;border-radius:9px;background:var(--card);border:1px solid var(--line);color:var(--mut);font-size:12px;line-height:1.6}
 kbd{font:600 11px 'Segoe UI';background:var(--kbd);border:1px solid var(--kbdb);border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:var(--tx)}
-main{padding:26px 28px;min-width:0;overflow:hidden}
-.pane{display:none;flex-direction:column;height:100%}.pane.on{display:flex;animation:fade .16s ease-out}
+main{display:flex;flex-direction:column;padding:26px 28px;min-width:0;min-height:0;overflow:hidden}
+.pane{display:none;flex-direction:column;flex:1;min-height:0}.pane.on{display:flex;animation:fade .16s ease-out}
 @keyframes fade{from{opacity:0;transform:translateY(3px)}}
 h1{margin:0;font-size:20px;font-weight:600}
 p.sub{margin:4px 0 18px;color:var(--mut)}
@@ -51,7 +51,8 @@ input:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(59,130,246,.2)}
 .bar{flex:1;height:5px;background:var(--bar);border-radius:9px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2563eb,#60a5fa);border-radius:9px;transition:width .25s}
 .bar.cheia i{background:linear-gradient(90deg,#d97706,#fbbf24)}
-.saved{color:var(--ok);opacity:0;transition:opacity .3s}.saved.on{opacity:1}
+.aviso{position:fixed;right:20px;bottom:16px;z-index:2;max-width:440px;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:8px 14px;color:var(--ok);box-shadow:0 4px 14px rgba(0,0,0,.18);pointer-events:none;opacity:0;transition:opacity .3s}.aviso.on{opacity:1}.aviso.err{color:var(--err)}
+.alerta{border:1px solid var(--warn);background:var(--card);border-radius:10px;padding:10px 12px;margin-bottom:12px;line-height:1.5;user-select:text}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .k{color:var(--mut);font-size:12.5px}
@@ -149,6 +150,7 @@ nav button .vivo{width:7px;height:7px;border-radius:50%;background:var(--ok);mar
   <div class="glow"></div>
 </aside>
 <main>
+  <div class="alerta" id="alerta" role="alert" hidden></div>
   <section class="pane" id="inicio">
     <h1>Início</h1>
     <p class="sub" id="isub">Seus ditados dos últimos 7 dias. Tudo fica só neste computador.</p>
@@ -168,7 +170,7 @@ nav button .vivo{width:7px;height:7px;border-radius:50%;background:var(--ok);mar
   <section class="pane" id="sub">
     <h1>Substituições</h1>
     <p class="sub">Troca o que você fala por outro texto, antes de colar. Vale no próximo ditado. Salva sozinho.</p>
-    <div class="card"><div class="row"><div>Comandos falados</div><span class="saved" id="salvo4">✓ Salvo</span></div><div id="cmds" style="margin-top:6px"></div></div>
+    <div class="card"><div class="row"><div>Comandos falados</div></div><div id="cmds" style="margin-top:6px"></div></div>
     <div class="card"><div>Suas regras</div><div class="k">Ex.: “meu email” vira o endereço completo. Use \n para quebrar a linha. Não diferencia maiúsculas e vale antes dos comandos.</div>
       <div class="regras" id="regras"></div>
       <div class="add"><input id="rq" placeholder="Quando eu disser" maxlength="200" aria-label="Quando eu disser"><input id="re" placeholder="Escreva" maxlength="500" aria-label="Escreva"><button class="btn" id="radd">Adicionar</button></div>
@@ -177,7 +179,7 @@ nav button .vivo{width:7px;height:7px;border-radius:50%;background:var(--ok);mar
   <section class="pane" id="esc">
     <h1>Escrita com IA</h1>
     <p class="sub">Reescreve o ditado com a IA da Groq (mesma chave) antes de colar. Se a IA falhar ou passar de 4 s, cola o texto como você falou. Salva sozinho.</p>
-    <div class="card"><div class="row"><div><div>Modo padrão <span class="saved" id="salvo5">✓ Salvo</span></div><div class="k">Literal não envia o texto à IA.</div></div>
+    <div class="card"><div class="row"><div><div>Modo padrão</div><div class="k">Literal não envia o texto à IA.</div></div>
       <select class="sel" id="modo" aria-label="Modo padrão"></select></div></div>
     <div class="card"><div>Modo por aplicativo</div><div class="k">Vale quando o nome do programa em uso contém o nome abaixo (ex.: “outlook”, “whatsapp”, “code”).</div>
       <div class="regras" id="apps"></div>
@@ -201,12 +203,12 @@ nav button .vivo{width:7px;height:7px;border-radius:50%;background:var(--ok);mar
     <p class="sub">Nomes, siglas e termos para o ditado escrever certo. Salva sozinho.</p>
     <div class="add"><input id="novo" placeholder="Adicionar termo e apertar Enter" maxlength="80"><button class="btn" id="add">Adicionar</button></div>
     <div class="chips" id="chips"></div>
-    <div class="foot"><span id="cont"></span><div class="bar" id="bar"><i></i></div><span class="saved" id="salvo">✓ Salvo</span></div>
+    <div class="foot"><span id="cont"></span><div class="bar" id="bar"><i></i></div></div>
   </section>
   <section class="pane" id="som">
     <h1>Ditado e som</h1>
     <p class="sub">Vale no próximo ditado, sem reiniciar. Salva sozinho.</p>
-    <div class="card"><div class="row"><div><div>Volume dos bipes</div><div class="k">0% deixa tudo mudo.</div></div><span class="saved" id="salvo2">✓ Salvo</span></div>
+    <div class="card"><div class="row"><div><div>Volume dos bipes</div><div class="k">0% deixa tudo mudo.</div></div></div>
       <div class="vol"><input type="range" id="vol" min="0" max="100" step="1" aria-label="Volume dos bipes"><b id="volv">60%</b><button class="btn sec" id="ouvir">Ouvir</button></div></div>
     <div class="card"><label class="chk"><input type="checkbox" id="abaixar"><span><div>Abaixar os outros sons enquanto fala</div><div class="k">Música, vídeos e chamadas baixam quando você segura o atalho e voltam quando solta.</div></span></label>
       <div class="vol"><span class="k">Ficam em</span><input type="range" id="volo" min="0" max="100" step="5" aria-label="Volume dos outros apps durante o ditado"><b id="volov">30%</b><span class="k">do volume de cada um</span></div></div>
@@ -231,7 +233,7 @@ nav button .vivo{width:7px;height:7px;border-radius:50%;background:var(--ok);mar
   <section class="pane" id="apar">
     <h1>Aparência</h1>
     <p class="sub">A luz vale no próximo ditado; o tema muda na hora. Salva sozinho.</p>
-    <div class="card"><div class="row"><div><div>Tema da janela <span class="saved" id="salvo3">✓ Salvo</span></div><div class="k">Sistema segue o computador.</div></div>
+    <div class="card"><div class="row"><div><div>Tema da janela</div><div class="k">Sistema segue o computador.</div></div>
       <div class="mods" id="g-tema" style="margin:0"><button class="mod" data-v="sistema">Sistema</button><button class="mod" data-v="claro">Claro</button><button class="mod" data-v="escuro">Escuro</button></div></div></div>
     <div class="card"><label class="chk"><input type="checkbox" id="notif"><span><div>Notificações da bandeja</div><div class="k">Avisos de atualização. Erros continuam no bipe grave e no log.</div></span></label></div>
     <div class="card"><label class="chk"><input type="checkbox" id="luz-on"><span><div>Luz do ditado</div><div class="k">A linha de luz na borda da tela enquanto você fala. Desligada, só o bipe avisa.</div></span></label>
@@ -244,7 +246,7 @@ nav button .vivo{width:7px;height:7px;border-radius:50%;background:var(--ok);mar
   <section class="pane" id="cel">
     <h1>Microfone do celular</h1>
     <p class="sub">A voz do celular chega como microfone neste computador, pela rede Wi-Fi local. Salva sozinho.</p>
-    <div class="card"><label class="chk"><input type="checkbox" id="cel-on"><span><div>Usar o celular como microfone <span class="saved" id="salvo6">✓ Salvo</span></div><div class="k">Desligado, nenhuma porta de rede fica aberta.</div></span></label></div>
+    <div class="card"><label class="chk"><input type="checkbox" id="cel-on"><span><div>Usar o celular como microfone</div><div class="k">Desligado, nenhuma porta de rede fica aberta.</div></span></label></div>
     <div class="card" id="cel-card" hidden>
       <div class="st" id="cel-st" role="status"><i></i><b id="cel-est"></b><span class="ouvindo" id="cel-ouvindo" hidden>🎧 Ouvindo neste PC</span><span class="tempo" id="cel-tempo"></span></div>
       <div class="medidor" id="cel-medidor" aria-hidden="true" hidden><i id="cel-nivel"></i></div>
@@ -259,7 +261,7 @@ nav button .vivo{width:7px;height:7px;border-radius:50%;background:var(--ok);mar
           <div class="k">Troca a chave: o celular precisa parear de novo.</div></div>
       </div>
     </div>
-    <div class="card" id="cel-ouvir-card" hidden><label class="chk"><input type="checkbox" id="cel-ouvir"><span><div>Ouvir o microfone neste computador <span class="saved" id="salvo7">✓ Salvo</span></div><div class="k">Toca a voz do celular nos fones ou caixas deste PC, para conferir como está chegando. Use fone de ouvido para não dar eco.</div></span></label>
+    <div class="card" id="cel-ouvir-card" hidden><label class="chk"><input type="checkbox" id="cel-ouvir"><span><div>Ouvir o microfone neste computador</div><div class="k">Toca a voz do celular nos fones ou caixas deste PC, para conferir como está chegando. Use fone de ouvido para não dar eco.</div></span></label>
       <div class="ouvir-saida" id="cel-saida-l" hidden><label for="cel-saida" class="k">Tocar em</label><select id="cel-saida"></select></div></div>
     <div class="msg" id="cel-msg"></div>
   </section>
@@ -283,15 +285,35 @@ nav button .vivo{width:7px;height:7px;border-radius:50%;background:var(--ok);mar
     <div class="links"><button data-abrir="log">Ver log</button><button data-abrir="repo">Repositório no GitHub</button></div>
   </section>
 </main>
+<div class="aviso" id="aviso" role="status"></div>
 <script>
 // Na janela Tauri (Rust) chama os comandos direto; no modo antigo (Python + navegador) usa HTTP.
 const TAURI = window.__TAURI__?.core;
 const COMANDOS = {estado: 'estado', vocab: 'salvar_vocab', chave: 'salvar_chave', atualizar: 'atualizar', abrir: 'abrir', ajustes: 'ajustes', salvarAjustes: 'salvar_ajustes', hListar: 'historico_listar', hEditar: 'historico_editar', hExcluir: 'historico_excluir', hApagar: 'historico_apagar_tudo', inicio: 'inicio', sugResolver: 'sugestao_resolver', subLer: 'substituicoes_ler', subSalvar: 'substituicoes_salvar', offline: 'offline_estado', offlineBaixar: 'offline_baixar', micEstado: 'mic_estado', micNovaChave: 'mic_nova_chave'};
-const api = (r, corpo) => TAURI
+const chamar = (r, corpo) => TAURI
   ? TAURI.invoke(COMANDOS[r], corpo || {})
   : fetch('api/' + r, corpo === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo)}).then(x => x.json());
+const GRAVA = ['vocab', 'salvarAjustes', 'subSalvar', 'hEditar', 'hExcluir', 'hApagar', 'sugResolver'];
+const gravando = new Set(), adiadas = new Map();  // em andamento; esperando o atraso (nome → [timer, função])
+const api = (r, corpo) => {
+  const p = chamar(r, corpo);
+  if (GRAVA.includes(r)) { const ok = p.then(x => x.ok !== false, () => false).finally(() => gravando.delete(ok)); gravando.add(ok); }
+  return p;
+};
+function adiar(nome, ms, fn) { clearTimeout(adiadas.get(nome)?.[0]); adiadas.set(nome, [setTimeout(() => { adiadas.delete(nome); fn(); }, ms), fn]); }
+// dispara o que está esperando e aguarda tudo; false se alguma gravação falhou
+async function concluirGravacoes() {
+  const fila = [...adiadas.values()]; adiadas.clear();
+  fila.forEach(([t, fn]) => { clearTimeout(t); fn(); });
+  return (await Promise.all([...gravando])).every(Boolean);
+}
 const $ = id => document.getElementById(id);
-let termos = [], limite = 850, tSalvar;
+let termos = [], limite = 850, vocabFalhou = false;
+let tAviso;
+function avisar(texto = '✓ Salvo', erro) {
+  const a = $('aviso'); a.textContent = texto; a.className = 'aviso on' + (erro ? ' err' : '');
+  clearTimeout(tAviso); tAviso = setTimeout(() => a.classList.remove('on'), erro ? 5000 : 1400);
+}
 
 function aba(p) {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
@@ -318,14 +340,15 @@ function desenhar() {
   $('bar').firstElementChild.style.width = Math.min(100, n / limite * 100) + '%';
 }
 function salvar() {
-  clearTimeout(tSalvar);
-  tSalvar = setTimeout(async () => {
-    await api('vocab', {termos});
-    $('salvo').classList.add('on'); setTimeout(() => $('salvo').classList.remove('on'), 1400);
-  }, 300);
+  adiar('vocab', 300, async () => {
+    let r;
+    try { r = await api('vocab', {termos}); } catch (e) { r = {}; }
+    vocabFalhou = !r.ok;
+    r.ok ? avisar() : avisar(r.erro || 'Não consegui gravar o vocabulário.', true);
+  });
 }
 function addTermo(v) {
-  if (!v || termos.some(t => t.toLowerCase() === v.toLowerCase())) return false;
+  if (!v || v.startsWith('#') || termos.some(t => t.toLowerCase() === v.toLowerCase())) return false;
   termos.push(v); desenhar(); salvar(); return true;
 }
 function adicionar() { addTermo($('novo').value.trim()); $('novo').value = ''; $('novo').focus(); }
@@ -338,7 +361,10 @@ async function salvarChave() {
   $('salvar').disabled = true; m.className = 'msg mut'; m.textContent = 'Validando na Groq…';
   const r = await api('chave', {chave: k});
   $('salvar').disabled = false;
-  if (r.ok) { m.className = 'msg ok'; m.textContent = '✓ Chave salva. Já está em uso.'; $('chave').textContent = r.chave; $('nova').value = ''; }
+  if (r.ok) {
+    m.className = 'msg ok'; m.textContent = `✓ Chave salva. Agora segure ${rotuloAtalho(aj.atalho_ditar || 'ctrl+win')}, fale e solte.`;
+    $('chave').textContent = r.chave; situacaoChave(true); $('nova').value = '';
+  }
   else { m.className = 'msg err'; m.textContent = r.erro; }
 }
 $('salvar').onclick = salvarChave;
@@ -354,11 +380,31 @@ $('atual').onclick = async () => {
   if (r.situacao === 'atualizado' && TAURI) setTimeout(() => TAURI.invoke('fechar'), 1500);
 };
 document.querySelectorAll('[data-abrir]').forEach(b => b.onclick = () => api('abrir', {alvo: b.dataset.abrir}));
-document.addEventListener('keydown', e => { if (e.key === 'Escape') TAURI ? TAURI.invoke('fechar') : window.close(); });
+function situacaoChave(tem) { $('chaveok').innerHTML = tem ? '<span style="color:var(--ok)">● Salva</span>' : '<span style="color:var(--err)">● Falta a chave</span>'; }
+// Esc: primeiro sai do campo; só fecha sem nada por salvar.
+function pendencia() {
+  if (Object.keys(rascunho).length) return 'há uma correção não salva no Histórico';
+  if (vocabFalhou) return 'o Vocabulário não foi gravado';
+  const campo = [['novo', 'no Vocabulário'], ['nova', 'na Chave Groq'], ['rq', 'em Substituições'], ['re', 'em Substituições'], ['aapp', 'em Escrita com IA']].find(([id]) => $(id).value.trim());
+  return campo ? 'há texto digitado e não salvo ' + campo[1] : '';
+}
+document.addEventListener('keydown', async e => {
+  if (e.key !== 'Escape' || e.repeat || e.isComposing) return;
+  const f = document.activeElement;
+  if (f && f.matches('input:not([type=checkbox]):not([type=range]), textarea, select')) {
+    e.preventDefault();
+    if (f.id === 'hbusca' && f.value) { f.value = ''; f.oninput(); } else f.blur();
+    return;
+  }
+  const motivo = pendencia();
+  if (motivo) return avisar('Esc não fechou: ' + motivo + '.', true);
+  if (!await concluirGravacoes()) return avisar('Esc não fechou: não consegui salvar a última mudança.', true);
+  TAURI ? TAURI.invoke('fechar') : window.close();
+});
 
 // ---------- Ditado e som (só na janela Tauri: o modo antigo não tem esses comandos) ----------
 const NOMES_MOD = {ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', win: 'Win'};
-let aj = {}, tSalvar2, ctxAudio, pendente = {};
+let aj = {}, ctxAudio, pendente = {};
 const rotuloTecla = p => NOMES_MOD[p] || (p === 'space' ? 'Espaço' : p.toUpperCase());
 const rotuloAtalho = a => a.split('+').map(rotuloTecla).join(' + ');
 function bipePrevia(v) {  // mesmo timbre do bipe do app: seno 880 Hz, 60 ms, envelope de 8 ms
@@ -371,17 +417,16 @@ function bipePrevia(v) {  // mesmo timbre do bipe do app: seno 880 Hz, 60 ms, en
 }
 function salvarSom(valores, msgEl) {
   pendente = {...pendente, ...valores};  // várias mudanças seguidas viram uma gravação só
-  clearTimeout(tSalvar2);
-  tSalvar2 = setTimeout(async () => {
+  adiar('som', 250, async () => {
     const enviar = pendente; pendente = {};
     const r = await api('salvarAjustes', {valores: enviar});
-    if (r.ok) { $('salvo2').classList.add('on'); setTimeout(() => $('salvo2').classList.remove('on'), 1400); if (msgEl) msgEl.textContent = ''; }
+    if (r.ok) { avisar(); if (msgEl) msgEl.textContent = ''; }
     else {
       // o que foi recusado não vale: volta os cartões de atalho para o que está gravado
       const m = msgEl || document.querySelector('.atalho .amsg'), erro = r.erro || 'Não consegui salvar os ajustes.';
       await recarregarAtalhos(); m.className = 'msg amsg err'; m.textContent = erro;
     }
-  }, 250);
+  });
 }
 function mostrarAtalho(a) {
   $('dica').innerHTML = 'Segure ' + a.split('+').map(p => '<kbd>' + rotuloTecla(p) + '</kbd>').join(' + ') + ', fale e solte.';
@@ -473,16 +518,16 @@ if (TAURI) iniciarSom().catch(() => { $('nsom').hidden = true; });
 // ---------- Aparência (só na janela Tauri) ----------
 const CORES = {azul: ['120,170,255', '37,99,235', '#2563eb'], verde: ['134,239,172', '22,163,74', '#16a34a'], roxo: ['196,167,255', '124,58,237', '#7c3aed'], ambar: ['253,224,130', '217,119,6', '#d97706']};
 const PX = {fina: 2, media: 4, grossa: 8};
-let luz = {ligada: true, cor: 'azul', espessura: 'media', posicao: 'embaixo'}, tSalvar3;
+let luz = {ligada: true, cor: 'azul', espessura: 'media', posicao: 'embaixo'};
 function aplicarTema(t) { document.documentElement.dataset.theme = t; }
 function salvarApar(valores) {
-  clearTimeout(tSalvar3); pendenteA = {...pendenteA, ...valores};
-  tSalvar3 = setTimeout(async () => {
+  pendenteA = {...pendenteA, ...valores};
+  adiar('apar', 200, async () => {
     const enviar = pendenteA; pendenteA = {}; const m = $('amsg3');
     const r = await api('salvarAjustes', {valores: enviar});
-    if (r.ok) { m.textContent = ''; $('salvo3').classList.add('on'); setTimeout(() => $('salvo3').classList.remove('on'), 1400); }
+    if (r.ok) { m.textContent = ''; avisar(); }
     else { m.className = 'msg err'; m.textContent = r.erro || 'Não consegui salvar.'; }
-  }, 200);
+  });
 }
 let pendenteA = {};
 function desenharPrevia() {
@@ -609,15 +654,21 @@ async function carregarHist() {
 function iniciarHist() {
   $('nhist').hidden = false;
   $('hbusca').oninput = () => { clearTimeout(tBusca); tBusca = setTimeout(() => { hSel = null; carregarHist(); }, 200); };
-  $('hlimpar').onclick = async () => {
-    const b = $('hlimpar');
-    if (!hConfirmaTudo) { hConfirmaTudo = true; b.textContent = 'Confirmar: apagar todos'; b.classList.add('conf'); setTimeout(() => { hConfirmaTudo = false; b.textContent = 'Apagar tudo'; b.classList.remove('conf'); }, 4000); return; }
-    hConfirmaTudo = false; b.textContent = 'Apagar tudo'; b.classList.remove('conf');
-    await api('hApagar', {}); rascunho = {}; hSel = null; await carregarHist();
+  const b = $('hlimpar');
+  let armadoEm = 0, tArmado;
+  const desarmar = () => { clearTimeout(tArmado); armadoEm = 0; b.textContent = 'Apagar tudo'; b.classList.remove('conf'); };
+  b.onclick = async ev => {
+    if (ev.detail > 1) return;
+    if (!armadoEm) { armadoEm = Date.now(); b.textContent = 'Confirmar: apagar todos'; b.classList.add('conf'); tArmado = setTimeout(desarmar, 4000); return; }
+    if (Date.now() - armadoEm < 600) return;
+    desarmar();
+    let r;
+    try { r = await api('hApagar', {}); } catch (e) { r = {}; }
+    if (!r.ok) return avisar(r.erro || 'Não consegui apagar o histórico.', true);
+    rascunho = {}; hSel = null; await carregarHist();
   };
   carregarHist();
 }
-let hConfirmaTudo = false;
 if (TAURI) { iniciarHist(); document.getElementById('nhist').addEventListener('click', carregarHist); }
 
 // ---------- Início (só na janela Tauri) ----------
@@ -683,10 +734,10 @@ function desenharRegras() {
 }
 async function salvarRegras() {
   const r = await api('subSalvar', {regras});
-  if (r.ok) { msgRegras(''); $('salvo4').classList.add('on'); setTimeout(() => $('salvo4').classList.remove('on'), 1400); }
+  if (r.ok) { msgRegras(''); avisar(); }
   else { msgRegras(r.erro || 'Não consegui salvar.', true); await carregarSub(); }
 }
-async function carregarSub() { regras = (await api('subLer')).regras; desenharRegras(); }
+async function carregarSub() { const r = await api('subLer'); regras = r.regras || []; desenharRegras(); if (r.erro) msgRegras(r.erro, true); }
 function adicionarRegra() {
   const q = $('rq').value.trim(), e = $('re').value.trim();
   if (!q || !e) { msgRegras('Preencha “Quando eu disser” e “Escreva”.', true); return; }
@@ -701,7 +752,7 @@ async function iniciarSub() {
     const t = document.createElement('span'); const n = document.createElement('div'); n.textContent = nome; const k = document.createElement('div'); k.className = 'k'; k.textContent = dica; t.append(n, k);
     i.onchange = async () => {
       const r = await api('salvarAjustes', {valores: {comandos: {[chave]: i.checked}}});
-      if (r.ok) { $('salvo4').classList.add('on'); setTimeout(() => $('salvo4').classList.remove('on'), 1400); } else { i.checked = !i.checked; msgRegras(r.erro || 'Não consegui salvar.', true); }
+      if (r.ok) { avisar(); } else { i.checked = !i.checked; msgRegras(r.erro || 'Não consegui salvar.', true); }
     };
     l.append(i, t); lista.append(l);
   });
@@ -717,7 +768,7 @@ let modosApps = {};
 const opcoesModo = sel => { sel.innerHTML = ''; MODOS.forEach(m => sel.append(new Option(NOME_MODO[m], m))); };
 async function salvarEscrita(valores, aoFalhar) {
   const r = await api('salvarAjustes', {valores});
-  if (r.ok) { $('salvo5').classList.add('on'); setTimeout(() => $('salvo5').classList.remove('on'), 1400); $('amsg').textContent = ''; }
+  if (r.ok) { avisar(); $('amsg').textContent = ''; }
   else { $('amsg').className = 'msg err'; $('amsg').textContent = r.erro || 'Não consegui salvar.'; aoFalhar?.(); }
 }
 function desenharApps() {
@@ -796,18 +847,18 @@ function desarmarCel() { clearTimeout(celConfirma); celConfirma = 0; $('cel-novo
 $('cel-on').onchange = async () => {
   desarmarCel();
   const r = await api('salvarAjustes', {valores: {microfone_pc: $('cel-on').checked}}), m = $('cel-msg');
-  if (r.ok) { m.textContent = ''; $('salvo6').classList.add('on'); setTimeout(() => $('salvo6').classList.remove('on'), 1400); }
+  if (r.ok) { m.textContent = ''; avisar(); }
   else { m.className = 'msg err'; m.textContent = r.erro || 'Não consegui salvar.'; }
   await lerCel();
 };
 $('cel-ouvir').onchange = async () => {
   const r = await api('salvarAjustes', {valores: {microfone_ouvir: $('cel-ouvir').checked}}), m = $('cel-msg');
-  if (r.ok) { m.textContent = ''; $('salvo7').classList.add('on'); setTimeout(() => $('salvo7').classList.remove('on'), 1400); }
+  if (r.ok) { m.textContent = ''; avisar(); }
   else { m.className = 'msg err'; m.textContent = r.erro || 'Não consegui salvar.'; $('cel-ouvir').checked = !$('cel-ouvir').checked; }
 };
 $('cel-saida').onchange = async () => {
   const r = await api('salvarAjustes', {valores: {microfone_ouvir_saida: $('cel-saida').value}}), m = $('cel-msg');
-  if (r.ok) { m.textContent = ''; $('salvo7').classList.add('on'); setTimeout(() => $('salvo7').classList.remove('on'), 1400); }
+  if (r.ok) { m.textContent = ''; avisar(); }
   else { m.className = 'msg err'; m.textContent = r.erro || 'Não consegui salvar.'; }
 };
 $('cel-novo').onclick = async () => {
@@ -833,7 +884,12 @@ api('estado').then(e => {
   const v = e.versao.split(' · ');
   $('ver').textContent = 'v' + e.versao; $('sv').textContent = v[0];
   $('chave').textContent = e.chave || 'Nenhuma chave salva';
-  $('chaveok').innerHTML = e.chave ? '<span style="color:var(--ok)">● Salva</span>' : '<span style="color:var(--err)">● Falta a chave</span>';
+  situacaoChave(e.chave);
+  if (e.ilegiveis?.length) {
+    $('alerta').hidden = false;
+    $('alerta').textContent = e.ilegiveis.map(([nome, copia]) => nome + ' está ilegível' + (copia ? ` (cópia em ${nome}.bak)` : '')).join('; ') +
+      '. Não vou gravar por cima: corrija o arquivo e reabra a janela.';
+  }
   $('sm').textContent = e.memoria ? e.memoria + ' MB' : '—';
   $('sd').textContent = e.ditados_hoje;
   $('su').textContent = e.verificacao ? 'Última verificação: ' + e.verificacao : 'Ainda não verificou hoje';
