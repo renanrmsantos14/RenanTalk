@@ -1,5 +1,6 @@
 package com.renantalk
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -7,15 +8,21 @@ import android.os.Looper
 import android.view.View
 import android.view.View.MeasureSpec
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.time.Duration
 
-/** Tela de celular dos prints: 1080 px a 420 dpi. */
-const val CELULAR = "w411dp-h891dp-420dpi"
+/** Tela de celular dos prints: 1080 px a 420 dpi, no tema escuro e no claro. */
+const val CELULAR = "w411dp-h891dp-night-420dpi"
+const val CELULAR_CLARO = "w411dp-h891dp-notnight-420dpi"
 const val LARGURA = 1080
 
-/** Grava `app/build/prints/<nome>.png`. */
-fun salvarPrint(nome: String, imagem: Bitmap) = imagem.captureRoboImage("build/prints/$nome.png")
+/** Grava `app/build/prints/<nome>.png`; no tema claro, `<nome>-claro.png`. */
+fun salvarPrint(nome: String, imagem: Bitmap) {
+    val uiMode = RuntimeEnvironment.getApplication().resources.configuration.uiMode
+    val claro = uiMode and Configuration.UI_MODE_NIGHT_MASK != Configuration.UI_MODE_NIGHT_YES
+    imagem.captureRoboImage("build/prints/$nome${if (claro) "-claro" else ""}.png")
+}
 
 /** Dá tamanho a uma View solta (sem janela). */
 fun View.dimensionar(largura: Int, altura: Int) {

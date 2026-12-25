@@ -20,7 +20,7 @@ import kotlin.math.sin
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = CELULAR)
-class IlhaPrintTest {
+open class IlhaPrintTest {
     private val contexto get() = RuntimeEnvironment.getApplication()
 
     /** Ilha parada no [modo]; [aberta] = largura da janela da gravação em diante. */
@@ -83,3 +83,7 @@ class IlhaPrintTest {
         }
     }
 }
+
+/** Os mesmos prints com o celular no tema claro (`-claro` no nome). */
+@Config(qualifiers = CELULAR_CLARO)
+class IlhaClaroPrintTest : IlhaPrintTest()

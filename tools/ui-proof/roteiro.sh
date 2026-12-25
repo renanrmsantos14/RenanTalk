@@ -159,7 +159,7 @@ parear() {
 
 # a pílula "Ditar" do campo de teste abre o teclado; a bolha aparece em cima dele
 teclado_e_bolha() {
-  local i p
+  local i p nome="${1:-14-teclado-e-bolha}"
   fechar_teclado
   topo
   p=$(alvo "$PILULA") || { falha "não achei a pílula \"$PILULA\""; return 1; }
@@ -169,7 +169,7 @@ teclado_e_bolha() {
     if teclado_aberto && bolha >/dev/null; then nota "ok: teclado aberto e bolha na tela"; break; fi
     if [ "$i" = 3 ]; then diagnostico; falha "a bolha não apareceu em cima do teclado"; else fechar_teclado; fi
   done
-  print "14-teclado-e-bolha" 0.5
+  print "$nome" 0.5
 }
 
 # o que ajuda a entender uma bolha ausente
@@ -190,9 +190,21 @@ aviso_na_tela() {
   return 1
 }
 
+# toque na folga transparente em volta da pílula (a janela é maior que ela): não pode abrir a ilha
+folga() {
+  local caixa x1 y1 x2 y2 larga
+  caixa=$(bolha) || { falha "sem bolha para tocar na folga"; return 1; }
+  read -r x1 y1 x2 y2 <<< "$caixa"
+  adb shell input tap $((x1 + 8)) $(((y1 + y2) / 2)); sleep 2.5
+  larga=$(janelas | awk '$5 == "toca" { print $3 - $1; exit }')
+  if [ "${larga:-0}" = $((x2 - x1)) ]; then nota "ok: toque na folga da bolha não abriu a ilha"
+  else falha "toque na folga abriu a ilha (${larga:-0} px; bolha $((x2 - x1)) px)"; fi
+}
+
 # segura a bolha parada: ilha gravando; solta sem falar (emulador sem som): aviso com contorno
+# $1 = prefixo dos prints (a passada do tema claro usa outro)
 ilha() {
-  local caixa x1 y1 x2 y2 x y larga gesto abriu=""
+  local caixa x1 y1 x2 y2 x y larga gesto abriu="" p="${1:-}"
   caixa=$(bolha) || { falha "sem bolha para segurar"; return 1; }
   read -r x1 y1 x2 y2 <<< "$caixa"
   x=$(((x1 + x2) / 2)); y=$(((y1 + y2) / 2))
@@ -200,16 +212,31 @@ ilha() {
   adb shell input swipe "$x" "$y" "$x" "$y" 6000 & gesto=$!
   sleep 3.5 # sem GPU o emulador leva segundos para terminar a animação de abrir
   larga=$(janelas | awk '$5 == "toca" { print $3 - $1; exit }')
-  print "15-ilha-segurando" 0
+  print "${p:-15-}ilha-segurando" 0
   wait "$gesto"
   if aviso_na_tela; then nota "ok: aviso na tela ao soltar"; else falha "nenhum aviso na tela ao soltar"; fi
-  print "16-aviso-ao-soltar" 1.3 # o aviso dura 2,5 s
+  print "${p:-16-}aviso-ao-soltar" 1.3 # o aviso dura 2,5 s
   abriu=$(adb logcat -d -s RenanTalk | grep -o "microfone abriu em [0-9]* ms")
   if [ -n "$abriu" ]; then nota "ok: gravou ($abriu)"; else falha "o microfone não abriu ao segurar a bolha"; fi
   if [ "${larga:-0}" -gt $(((x2 - x1) * 2)) ]; then nota "ok: a ilha abriu (${larga} px; bolha $((x2 - x1)) px)"
   else falha "a ilha não abriu (${larga:-0} px; bolha $((x2 - x1)) px)"; fi
   sleep 6
-  print "17-bolha-depois-do-aviso"
+  print "${p:-17-}bolha-depois-do-aviso"
+}
+
+# o celular troca para o tema claro com o app aberto e a bolha na tela: a tela e a bolha acompanham
+claro() {
+  adb shell cmd uimode night no; sleep 4
+  fechar_teclado
+  abrir
+  topo
+  if [[ $(adb shell cmd uimode night) == *"no"* ]]; then nota "ok: celular no tema claro"
+  else falha "o celular não trocou para o tema claro"; fi
+  confere "${PRONTO[@]}"
+  print "18-claro-pronto"
+  linha "19-claro-vocabulario" "${VOCAB_CHEIO[@]}"
+  teclado_e_bolha "20-claro-teclado-e-bolha"
+  ilha "claro-"
 }
 
 adb install -r "$APK" >/dev/null || { echo "::error::não instalou o APK"; exit 1; }
@@ -217,13 +244,16 @@ adb shell settings put system screen_off_timeout 1800000
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put global hide_error_dialogs 1
 
+adb shell cmd uimode night yes # a passada principal é no escuro; o claro vem no fim, trocando com o app aberto
 recem_instalado
 liberado
 prova --es chave "$CHAVE_FALSA"
 tela_inteira
 parear
 teclado_e_bolha
+folga
 ilha
+claro
 
 rm -f "$OUT/ui.xml" "$OUT/janelas.txt"
 n=$(find "$OUT" -name '*.png' | wc -l)

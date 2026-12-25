@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Console: a tabela de cores do DESIGN.md no tema escuro. O claro fica em values/cores.xml. -->
+    <color name="fundo">#0A0B0D</color>
+    <color name="superficie">#15161A</color>
+    <color name="superficie2">#1F2126</color>
+    <color name="linha">#25272D</color>
+    <color name="contorno">#30333A</color>
+    <color name="texto">#F2F3F5</color>
+    <color name="apagado">#8D929B</color>
+    <color name="azul">#5AA2FF</color>
+    <color name="sobre_azul">#05101F</color>
+    <color name="certo">#4ADE80</color>
+    <color name="aviso">#F5B94A</color>
+    <color name="erro">#FF5A66</color>
+    <color name="bola_ligada">#F2F3F5</color>
+    <color name="sombra">#CC0A0B0D</color>
+</resources>

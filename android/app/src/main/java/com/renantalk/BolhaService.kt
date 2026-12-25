@@ -2,6 +2,7 @@ package com.renantalk
 
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
+import android.content.res.Configuration
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.PixelFormat
@@ -104,9 +105,12 @@ class BolhaService : AccessibilityService() {
     private var tocouNoEnvio = false // o DOWN foi durante "Escrevendo…": o UP só pode cancelar
     private var pendente: Pendente? = null
     private var ofertaNaTela = false
+    private var noite = 0 // UI_MODE_NIGHT_* com que as janelas foram montadas
+    private var temaMudou = false
 
     override fun onServiceConnected() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        noite = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         montar()
         ligado = true
         AtalhoActivity.publicar(this)
@@ -114,8 +118,33 @@ class BolhaService : AccessibilityService() {
         TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
     }
 
+    /** O celular trocou entre claro e escuro: as cores das janelas são lidas ao montar, então monta de novo. */
+    override fun onConfigurationChanged(nova: Configuration) {
+        super.onConfigurationChanged(nova)
+        val agora = nova.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        if (agora == noite) return
+        noite = agora
+        temaMudou = true
+        onAccessibilityEvent(null)
+    }
+
+    /**
+     * Monta as janelas de novo, nas cores do tema atual. Só com tudo parado: sem ditado, sem dedo na aba e
+     * sem aviso ou contorno na tela (senão espera o próximo evento). Vai por post para nunca rodar no meio
+     * de um toque, que perderia o UP junto com a janela antiga.
+     */
+    private val remontar = Runnable {
+        if (!temaMudou || fase != Fase.OCIOSA || tocando || arrastando || recolhendo || legendaVisivel ||
+            contornoVisivel) return@Runnable
+        temaMudou = false
+        esconderAba()
+        montar()
+        onAccessibilityEvent(null)
+    }
+
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (fase != Fase.OCIOSA || arrastando) return
+        if (temaMudou) { principal.removeCallbacks(remontar); principal.post(remontar) }
         val janela = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         if (janela != null) {
             janela.getBoundsInScreen(teclado)
@@ -240,6 +269,7 @@ class BolhaService : AccessibilityService() {
     private fun esconderAba() {
         principal.removeCallbacks(iniciar) // teclado fechou nos 120 ms de espera: não começa a gravar sem a aba
         recolhendo = false
+        tocando = false
         if (!abaVisivel) return
         abaVisivel = false
         runCatching { wm.removeView(aba) }
@@ -330,6 +360,8 @@ class BolhaService : AccessibilityService() {
         if (ev.actionMasked != MotionEvent.ACTION_DOWN && !tocando) return
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                tocando = false // um UP perdido (janela removida com o dedo nela) não vale para este toque
+                if (!aba.tocouDentro(ev.x, ev.y)) return // folga transparente da sombra: não é a aba
                 if (recolhendo) { // ✓ ou recolhendo: o toque na cápsula já começa o próximo ditado
                     if (!aba.tocouCapsula(ev.x)) return
                     terminarRecolher()

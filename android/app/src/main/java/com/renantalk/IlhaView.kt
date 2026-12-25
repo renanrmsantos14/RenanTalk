@@ -107,7 +107,7 @@ class IlhaView(contexto: Context) : View(contexto) {
     init {
         contentDescription = DESCRICAO_DITAR
         icone.setTint(corAzul)
-        sombra = assarSombra(10 * dp, 4 * dp, 2 * dp, comAlfa(contexto.getColor(R.color.fundo), 0.8f))
+        sombra = assarSombra(10 * dp, 4 * dp, 2 * dp, contexto.getColor(R.color.sombra))
         halo = assarSombra(12 * dp, 0f, 2 * dp, comAlfa(corAzul, 0.5f))
     }
 
@@ -193,6 +193,15 @@ class IlhaView(contexto: Context) : View(contexto) {
 
     /** Toque em cima da cápsula (a janela aberta é bem mais larga que o círculo). */
     fun tocouCapsula(x: Float) = x >= esq && x <= dir
+
+    /**
+     * O toque começou na cápsula, e não na folga transparente da sombra em volta dela.
+     * Sobram 2 dp para cima e para baixo: a cápsula tem 44 dp e o alvo de toque fica com 48.
+     */
+    fun tocouDentro(x: Float, y: Float): Boolean {
+        val sobra = 2 * dp
+        return x >= esq - sobra && x <= dir + sobra && y >= margem - sobra && y <= margem + altura + sobra
+    }
 
     // alvo das bordas da cápsula; em campos para não alocar um Pair a cada quadro
     private var alvoEsq = 0f; private var alvoDir = 0f

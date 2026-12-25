@@ -20,7 +20,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = CELULAR)
-class ConfigPrintTest {
+open class ConfigPrintTest {
     private val app get() = RuntimeEnvironment.getApplication()
 
     @Test fun recemInstalado() {
@@ -54,3 +54,7 @@ class ConfigPrintTest {
         salvarPrint("tela-$nome", imagem)
     }
 }
+
+/** Os mesmos prints com o celular no tema claro (`-claro` no nome). */
+@Config(qualifiers = CELULAR_CLARO)
+class ConfigClaroPrintTest : ConfigPrintTest()

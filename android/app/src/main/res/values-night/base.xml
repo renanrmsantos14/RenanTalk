@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Base escura dos temas; o resto fica em values/tema.xml. -->
+    <style name="Base" parent="android:Theme.Material.NoActionBar" />
+    <style name="BaseDialogo" parent="android:Theme.Material.Dialog.Alert" />
+    <bool name="barras_claras">false</bool>
+</resources>
