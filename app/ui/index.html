@@ -142,6 +142,10 @@ kbd{
 }
 .btn:disabled{opacity:.45;cursor:default;transform:none}
 .btn.principal{background:var(--azul);color:var(--sobre-azul);box-shadow:none;font-weight:600}
+/* desabilitado é tecla comum apagada: azul só no que está ativo */
+.btn.principal:disabled{
+  background:var(--sup2);color:var(--texto);box-shadow:inset 0 0 0 1px var(--contorno),0 2px 0 var(--linha);
+}
 .btn.leve{background:none;box-shadow:none;color:var(--apagado);padding:0 10px}
 .btn.perigo{color:var(--erro)}
 .btn.perigo.armado{background:var(--erro);color:var(--fundo);box-shadow:none;font-weight:600}
@@ -311,7 +315,9 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .hmeta span::before{content:'·';position:absolute;left:5px}
 .hdet textarea.campo{flex:1 0 96px;background:var(--fundo)}
 .hacoes{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.hacoes .btn{padding:0 10px}
+.hacoes .btn{padding:0 7px}
+/* cabe "Confirmar": armar não muda o botão de tamanho nem de lugar */
+#hexcluir{min-width:78px}
 .haviso{display:flex;gap:12px;min-height:18px;margin-top:-4px}
 .troca{
   display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:12px;border-top:1px solid var(--linha);
@@ -357,6 +363,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 }
 #pal .uso-barra.cheia i{background:var(--aviso)}
 #vmsg,#cmsg,#rmsg{margin-top:8px}
+#rmsg{scroll-margin-bottom:36px}  /* acima do brilho da linha de luz */
 #cmds,#regras{margin-top:12px}
 #cmds label.linha{flex-wrap:nowrap;cursor:pointer}
 #pal .regra{
@@ -374,6 +381,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .esc-cab+.apoio{margin-top:6px}
 #esc .linhas{margin-top:12px}
 #esc .msg{margin-top:8px}
+#esc-msg-apps{scroll-margin-bottom:36px}
 .esc-modo{
   width:100%;flex-wrap:nowrap;border:0;border-bottom:1px solid var(--linha);background:none;text-align:left;
   cursor:pointer;
@@ -411,6 +419,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 #aju>div:not(.aju-regua),#aju>div:not(.aju-regua) :is(button,input,select){scroll-margin-top:56px}
 #aju .aju-cab{margin-top:28px}
 #aju-erro{margin-top:12px}
+#cel-erro,#aju-msg-som,#aju-msg-apar{margin-top:10px}
 #aju .linhas{margin-top:10px}
 /* o último grupo também precisa conseguir chegar ao topo pela régua e pelos nomes antigos */
 #aju>.aju-regua:not(.curta)~#sob{min-height:calc(100vh - 72px)}
@@ -427,7 +436,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .aju-amostra{display:inline-block;width:9px;height:9px;margin-right:7px;border-radius:50%}
 .opcoes button[aria-pressed=true] .aju-amostra{box-shadow:0 0 0 1.5px var(--sobre-azul)}
 .aju-tela{
-  position:relative;width:220px;height:124px;margin-left:auto;overflow:hidden;border-radius:10px;
+  position:relative;flex:none;width:88px;height:50px;overflow:hidden;border-radius:7px;
   background:var(--sup);box-shadow:inset 0 0 0 1px var(--contorno);
 }
 .aju-tela i{position:absolute;left:0;right:0}
@@ -456,8 +465,16 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .cel-par{display:flex;flex-wrap:wrap;gap:16px;margin-top:16px}
 .cel-par img{width:148px;height:148px;padding:6px;border-radius:10px;background:#fff}
 .cel-par>div{flex:1 1 180px;display:grid;align-content:start;justify-items:start;gap:8px}
-.cel-par p{color:var(--apagado);font-size:12.5px}
-.cel-par p:first-child{color:var(--texto);font-size:14px}
+.cel-par p,.cel-par ol{color:var(--apagado);font-size:12.5px}
+.cel-par ol{display:grid;gap:8px;list-style:none;counter-reset:passo;color:var(--texto);font-size:13.5px}
+.cel-par li{display:flex;gap:10px;counter-increment:passo}
+.cel-par li::before{content:counter(passo);color:var(--apagado);font:500 12px/1.6 var(--mono)}
+.cel-par details{display:grid;justify-items:start}
+.cel-par summary{list-style:none;margin-left:-10px}
+.cel-par summary::-webkit-details-marker{display:none}
+.cel-par summary::after{content:'›';font:500 15px var(--mono);transition:transform 140ms var(--curva)}
+.cel-par details[open] summary::after{transform:rotate(90deg)}
+.cel-par details>:not(summary){margin-top:8px}
 nav .cel-vivo{
   width:6px;height:6px;margin-left:auto;border-radius:50%;background:var(--azul);box-shadow:0 0 8px 1px var(--azul);
 }
@@ -584,13 +601,6 @@ nav .cel-vivo{
       <div class="uso"><span class="rotulo" id="cont"></span><div class="uso-barra" id="bar"><i></i></div></div>
       <p class="msg err" id="vmsg" role="alert"></p>
     </div>
-    <div class="grupo" id="g-cmd">
-      <div class="gtopo">
-        <h2 class="rotulo">Comandos falados</h2><span class="salvo" id="csalvo" role="status"></span>
-      </div>
-      <div class="linhas" id="cmds"></div>
-      <p class="msg err" id="cmsg" role="alert"></p>
-    </div>
     <div class="grupo" id="g-regras">
       <div class="gtopo"><h2 class="rotulo">Suas regras</h2><span class="salvo" id="rsalvo" role="status"></span></div>
       <p class="apoio">Use \n para quebrar a linha. Vale antes dos comandos, sem diferenciar maiúsculas.</p>
@@ -601,6 +611,13 @@ nav .cel-vivo{
         <button type="button" class="btn" id="radd">Adicionar</button>
       </div>
       <p class="msg err" id="rmsg" role="alert"></p>
+    </div>
+    <div class="grupo" id="g-cmd">
+      <div class="gtopo">
+        <h2 class="rotulo">Comandos falados</h2><span class="salvo" id="csalvo" role="status"></span>
+      </div>
+      <div class="linhas" id="cmds"></div>
+      <p class="msg err" id="cmsg" role="alert"></p>
     </div>
   </section>
 
@@ -707,6 +724,7 @@ nav .cel-vivo{
           <p class="msg err" id="aju-off-msg" role="alert"></p>
         </div>
       </div>
+      <p class="msg err" id="aju-msg-som" role="alert"></p>
     </div>
 
     <div id="apar">
@@ -732,6 +750,7 @@ nav .cel-vivo{
         <div class="linha">
           <div class="nome"><b>Luz do ditado</b>
           <small>Linha de luz na borda da tela. Desligada, só o bipe avisa.</small></div>
+          <div class="aju-tela" id="aju-tela" role="img" aria-label="Prévia da luz"><i id="aju-previa"></i></div>
           <input type="checkbox" class="interruptor" role="switch" id="aju-luz" aria-label="Luz do ditado">
         </div>
         <div id="aju-luz-mais">
@@ -767,10 +786,6 @@ nav .cel-vivo{
             <button type="button" data-v="topo">Topo</button>
           </div>
         </div>
-        <div class="linha">
-          <div class="nome"><b>Prévia</b></div>
-          <div class="aju-tela" role="img" aria-label="Prévia da luz"><i id="aju-previa"></i></div>
-        </div>
         </div>
       </div>
       <p class="msg err" id="aju-msg-apar" role="alert"></p>
@@ -780,7 +795,7 @@ nav .cel-vivo{
       <div class="aju-cab">
         <h2 class="rotulo">Celular</h2><span class="salvo" id="aju-salvo-cel" role="status"></span>
       </div>
-      <div class="linhas">
+      <div class="linhas" id="cel-linhas">
         <div class="linha">
           <div class="nome"><b>Microfone do celular</b>
           <small>Chega pela rede Wi-Fi. Desligado, nenhuma porta de rede fica aberta.</small></div>
@@ -800,11 +815,18 @@ nav .cel-vivo{
         <div class="cel-par" id="cel-par" hidden>
           <img id="cel-qr" alt="QR code para parear o celular">
           <div>
-            <p>No celular: RenanTalk → Ler QR do PC</p>
-            <p>Confirme “Parear” e ligue o microfone no app, na mesma rede do computador.</p>
-            <p>No programa que vai ouvir, escolha o microfone <b>CABLE Output</b>.</p>
-            <button type="button" class="btn perigo" id="cel-novo">Novo código</button>
-            <p>Troca a chave: o celular precisa parear de novo.</p>
+            <ol>
+              <li><span>No celular, abra o RenanTalk e toque em “Ler QR do PC”.</span></li>
+              <li><span>Confirme “Parear” e ligue o microfone, na mesma rede Wi-Fi.</span></li>
+              <li><span>No programa que vai ouvir, escolha o microfone <b>CABLE Output</b>.</span></li>
+            </ol>
+            <details>
+              <summary class="btn leve">Não conectou?</summary>
+              <p>Se o celular disser que o PC não responde, libere o Python no Firewall do Windows (redes privada
+                e pública).</p>
+              <button type="button" class="btn perigo" id="cel-novo">Novo código</button>
+              <p>Troca a chave: o celular precisa parear de novo.</p>
+            </details>
           </div>
         </div>
       </div>
@@ -820,6 +842,7 @@ nav .cel-vivo{
           <select class="seletor" id="cel-saida" aria-label="Tocar em"></select>
         </div>
       </div>
+      <p class="msg err" id="cel-erro" role="alert"></p>
       <p class="msg" id="cel-msg" role="status"></p>
     </div>
 
@@ -838,7 +861,7 @@ nav .cel-vivo{
         <div class="linha aju-chave">
           <input type="password" class="campo" id="aju-nova" placeholder="Colar nova chave (gsk_…)"
             autocomplete="off" spellcheck="false" aria-label="Nova chave do Groq">
-          <button type="button" class="btn principal" id="aju-salvar">Salvar</button>
+          <button type="button" class="btn principal" id="aju-salvar" disabled>Salvar</button>
           <button type="button" class="btn leve" data-abrir="groq">Criar chave no Groq</button>
           <p class="msg" id="aju-msg-chave" role="status"></p>
         </div>
@@ -888,11 +911,13 @@ const COMANDOS = {
   offline: 'offline_estado', offlineBaixar: 'offline_baixar', micEstado: 'mic_estado',
   micNovaChave: 'mic_nova_chave',
 };
-const api = (r, corpo) => TAURI
+// Nunca rejeita: backend caído vira `{ok: false}`, e quem chama mostra o erro da sua seção e reabilita o controle.
+const api = (r, corpo) => (TAURI
   ? TAURI.invoke(COMANDOS[r], corpo || {})
   : fetch('api/' + r, corpo === undefined ? {} : {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(corpo),
-    }).then(x => x.json());
+    }).then(x => x.json())
+).catch(() => ({ok: false}));
 
 const $ = id => document.getElementById(id);
 function el(tag, classe, texto) {
@@ -939,7 +964,7 @@ function nomeLinha(nome, apoio, tag = 'div') {
 // confirmação em 2 cliques que desarma sozinha em 4 s; devolve o "desarmar"
 function emDoisCliques(b, pergunta, acao) {
   const rotulo = b.textContent;
-  let t = 0;
+  let t = 0, armadoEm = 0;
   const desarmar = () => {
     clearTimeout(t);
     t = 0;
@@ -947,11 +972,18 @@ function emDoisCliques(b, pergunta, acao) {
     b.classList.remove('armado');
   };
   b.onclick = () => {
-    if (t) { desarmar(); acao(); return; }
+    if (t) {
+      if (performance.now() - armadoEm < 500) return;  // o 2º clique de um duplo clique não confirma
+      desarmar();
+      acao();
+      return;
+    }
+    armadoEm = performance.now();
     b.textContent = pergunta;
     b.classList.add('armado');
     t = setTimeout(desarmar, 4000);
   };
+  b.onkeydown = e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); };  // nem Enter segurado
   return desarmar;
 }
 // várias mudanças seguidas viram uma gravação só, com o `alvo` da última
@@ -969,7 +1001,7 @@ function juntando(espera, gravar) {
 }
 // recusado: relê o arquivo e repinta, para a tela não mostrar o que não valeu
 async function gravarAjustes(valores, salvo, msg, repintar) {
-  const r = await api('salvarAjustes', {valores}).catch(() => ({ok: false}));
+  const r = await api('salvarAjustes', {valores});
   if (r.ok) { msg.textContent = ''; selo(salvo); return true; }
   await lerAjustes().catch(() => {});
   repintar();
@@ -1006,6 +1038,8 @@ const ROTAS = {
 const botao = p => document.querySelector(`nav button[data-p="${p}"]`);
 
 function mostrarSecao(p, grupo) {
+  const saindo = document.querySelector('.pane.on')?.id;
+  if (saindo && saindo !== p) SECOES[saindo]?.sair?.();
   document.querySelectorAll('nav button').forEach(b => {
     if (b.dataset.p === p) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
@@ -1046,7 +1080,7 @@ async function lerAjustes() {
 let ajustesProntos;  // promessa da primeira leitura
 
 // Registro das seções: `carregar` roda antes de a janela aparecer (falhou: a seção sai do trilho);
-// `abrir` roda a cada clique no trilho; `chegar(grupo)` quando `ir` leva até ela.
+// `abrir` roda a cada clique no trilho; `chegar(grupo)` quando `ir` leva até ela; `sair` ao trocar de seção.
 const SECOES = {};
 
 document.querySelectorAll('nav button').forEach(b => {
@@ -1057,10 +1091,24 @@ document.querySelectorAll('nav button').forEach(b => {
 });
 document.addEventListener('click', e => {
   const alvo = e.target.closest('[data-abrir]');
-  if (alvo) api('abrir', {alvo: alvo.dataset.abrir}).catch(() => {});
+  if (!alvo) return;
+  // a mensagem sai no grupo de Ajustes onde está o botão
+  const msg = $({key: 'aju-msg-chave', cel: 'cel-msg', sob: 'aju-msg-atu'}[alvo.closest('#key, #cel, #sob').id]);
+  api('abrir', {alvo: alvo.dataset.abrir}).then(r => {
+    if (r.ok) return;
+    msg.className = 'msg err';
+    msg.textContent = 'Não consegui abrir.';
+  });
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') TAURI ? TAURI.invoke('fechar') : window.close();
+  if (e.key === 'Escape' && !e.repeat) {  // segurar a tecla não passa do campo para a janela
+    const campo = e.target.closest('input:not([type]), input[type=password], textarea, select');
+    if (!campo) TAURI ? TAURI.invoke('fechar') : window.close();
+    else if (campo.id === 'hbusca' && campo.value) {
+      campo.value = '';
+      campo.dispatchEvent(new Event('input'));
+    } else campo.blur();
+  }
   // o interruptor nativo só responde a Espaço
   if (e.key === 'Enter' && !e.repeat && e.target.matches('input.interruptor')) e.target.click();
 });
@@ -1277,7 +1325,8 @@ const HIST_MODO = {
   literal: 'Literal', revisado: 'Revisado', formal: 'Formal (e-mail)', whatsapp: 'WhatsApp',
   ingles: 'Inglês (traduzido)', comando: 'Ei Renan',
 };
-let hItens = [], hSel = null, tBusca, hConfirma = false;
+let hItens = [], hSel = null, tBusca;
+let hDesarmar = () => {};  // desarma o "Excluir" do detalhe aberto
 let hTroca = null;  // troca detectada ao salvar uma correção: {id, de, para, feito, nova}
 let hRascunho = {};  // id → texto em edição: sobrevive à busca e à troca de seção
 
@@ -1303,7 +1352,6 @@ function desenharLista() {
     const b = novoBotao('hitem', undefined, () => {
       if (hSel === it.id) return;
       hSel = it.id;
-      hConfirma = false;
       marcarItem();
       desenharDetalhe();
     });
@@ -1320,6 +1368,7 @@ function desenharLista() {
 }
 function desenharDetalhe() {
   const caixa = $('hdet'), it = hItens.find(x => x.id === hSel);
+  hDesarmar();
   if (!it) { caixa.replaceChildren(); return; }
   const meta = [
     `${nomeDia(it.criado_em)} ${hora(it.criado_em)}`,
@@ -1369,14 +1418,15 @@ function desenharDetalhe() {
     avisoHist('Copiado.');
   });
   copiarB.id = 'hcopiar';
-  const excluir = novoBotao('btn perigo', 'Excluir', async () => {
-    if (!hConfirma) { armarExclusao(true); return; }
+  const excluir = novoBotao('btn perigo', 'Excluir');
+  hDesarmar = emDoisCliques(excluir, 'Confirmar', async () => {
     const r = await api('hExcluir', {id: it.id});
-    delete hRascunho[it.id];
     // excluído: abre e foca o seguinte (ou o anterior, se era o último)
     const pos = hItens.indexOf(it);
-    if (r.ok) hSel = (hItens[pos + 1] || hItens[pos - 1])?.id ?? null;
-    hConfirma = false;
+    if (r.ok) {
+      delete hRascunho[it.id];
+      hSel = (hItens[pos + 1] || hItens[pos - 1])?.id ?? null;
+    }
     await carregarHist();
     (hItens.length ? $('hlista').querySelector('[aria-current=true]') : $('hbusca')).focus();
     if (!r.ok) avisoHist(r.erro || 'Não consegui excluir.', true);
@@ -1387,18 +1437,10 @@ function desenharDetalhe() {
   acoes.append(salvar, copiarB, excluir);
   avisos.append(salvo, aviso);
   caixa.replaceChildren(rotulo, texto, acoes, avisos);
-  armarExclusao(hConfirma);
   if (hTroca && hTroca.id === it.id) desenharTroca(caixa);
 }
 // o botão usado some quando o detalhe é redesenhado: sem isto o foco cai no body
 const focarDetalhe = () => $('hcopiar')?.focus({preventScroll: true});
-function armarExclusao(armado) {
-  hConfirma = armado;
-  const b = $('hexcluir');
-  if (!b) return;
-  b.textContent = armado ? 'Confirmar exclusão' : 'Excluir';
-  b.classList.toggle('armado', armado);
-}
 function avisoHist(texto, erro) {
   const m = $('hmsg');
   if (!m) return;
@@ -1435,9 +1477,9 @@ async function carregarHist() {
   $('hvazio').hidden = !r.ok || !!r.itens.length;
   if (!r.ok) return;
   hItens = r.itens;
-  const antes = hSel;
+  // busca sem resultado não diz se o histórico está vazio: aí o botão fica como está
+  if (!busca || hItens.length) $('hlimpar').hidden = !hItens.length;
   if (!hItens.some(x => x.id === hSel)) hSel = hItens[0]?.id ?? null;
-  if (hSel !== antes) hConfirma = false;  // a confirmação vale só para o item em que foi pedida
   if (!hItens.length) {
     const titulo = el('b', '', busca ? `Nada encontrado para “${busca}”.` : 'Nenhum ditado ainda.');
     $('hvazio').replaceChildren(titulo, busca ? '' : 'Segure o atalho, fale e solte: ele aparece aqui.');
@@ -1446,7 +1488,7 @@ async function carregarHist() {
   desenharDetalhe();
 }
 $('hbusca').oninput = () => {
-  armarExclusao(false);
+  hDesarmar();
   clearTimeout(tBusca);
   tBusca = setTimeout(() => {
     hSel = null;
@@ -1455,12 +1497,15 @@ $('hbusca').oninput = () => {
   }, 200);
 };
 emDoisCliques($('hlimpar'), 'Confirmar: apagar todos', async () => {
-  await api('hApagar', {});
+  const r = await api('hApagar', {});
+  if (!r.ok) { $('herro').textContent = r.erro || 'Não consegui apagar o histórico.'; return; }
   hRascunho = {};
   hSel = null;
+  $('hbusca').value = '';
   await carregarHist();
+  $('hbusca').focus();  // o botão usado sumiu
 });
-SECOES.hist = {carregar: carregarHist, abrir: () => carregarHist().catch(() => {})};
+SECOES.hist = {carregar: carregarHist, abrir: () => carregarHist().catch(() => {}), sair: () => hDesarmar()};
 
 // ---------- Palavras: vocabulário, comandos falados e regras ----------
 let regras = [];
@@ -1499,7 +1544,7 @@ function desenharVocab(novo) {
   $('bar').firstElementChild.style.transform = `scaleX(${Math.min(1, n / limite)})`;
 }
 const salvarVocab = juntando(300, async () => {
-  const r = await api('vocab', {termos}).catch(() => ({ok: false}));
+  const r = await api('vocab', {termos});
   $('vmsg').textContent = r.ok ? '' : r.erro || 'Não consegui salvar o vocabulário.';
   if (r.ok) selo($('vsalvo'));
 });
@@ -1577,14 +1622,18 @@ async function salvarRegras() {
     selo($('rsalvo'));
     return;
   }
-  $('rmsg').textContent = r.erro || 'Não consegui salvar.';
   await lerRegras().catch(() => {});
+  avisarRegra(r.erro || 'Não consegui salvar.');
+}
+function avisarRegra(texto) {
+  $('rmsg').textContent = texto;
+  $('rmsg').scrollIntoView({block: 'nearest'});
 }
 function adicionarRegra() {
   const quando = $('rq').value.trim(), escreva = $('re').value.trim();
-  if (!quando || !escreva) { $('rmsg').textContent = 'Preencha “Quando eu disser” e “Escreva”.'; return; }
+  if (!quando || !escreva) { avisarRegra('Preencha “Quando eu disser” e “Escreva”.'); return; }
   if (regras.some(r => r.quando.toLowerCase() === quando.toLowerCase())) {
-    $('rmsg').textContent = `Já existe uma regra para “${quando}”.`;
+    avisarRegra(`Já existe uma regra para “${quando}”.`);
     return;
   }
   regras.push({quando, escreva});
@@ -1671,7 +1720,7 @@ SECOES.pal = {
       sel.setAttribute('aria-label', 'Modo de ' + app);
       opcoesModo(sel);
       sel.value = aj.modos_apps[app];
-      sel.onchange = () => { aj.modos_apps[app] = sel.value; salvarApps(); };
+      sel.onchange = () => { $('esc-msg-apps').textContent = ''; aj.modos_apps[app] = sel.value; salvarApps(); };
       const tirar = novoBotao('btn leve', 'Remover', () => {
         delete aj.modos_apps[app];
         desenharApps();
@@ -1687,6 +1736,14 @@ SECOES.pal = {
   function adicionarApp() {
     const app = $('esc-app').value.trim().toLowerCase();
     if (!app) { $('esc-msg-apps').textContent = 'Escreva o nome do aplicativo.'; return; }
+    const repetido = Object.keys(aj.modos_apps).find(a => a.toLowerCase() === app);
+    if (repetido !== undefined) {
+      $('esc-msg-apps').textContent = `“${app}” já está na lista: troque o modo na linha dele.`;
+      $('esc-msg-apps').scrollIntoView({block: 'nearest'});
+      [...$('esc-apps').querySelectorAll('.esc-app')]
+        .find(l => l.firstChild.textContent === repetido).querySelector('select').focus();
+      return;
+    }
     aj.modos_apps[app] = $('esc-app-modo').value;
     $('esc-app').value = '';
     $('esc-msg-apps').textContent = '';
@@ -1709,6 +1766,13 @@ SECOES.pal = {
 
 // ---------- Ajustes: som, aparência, celular, chave e sobre ----------
 (() => {
+  // falha ao montar um grupo não derruba a seção: os controles dele saem (gravariam errado) e fica a frase
+  function tentar(g, msg, frase, fazer) {
+    try { fazer(); } catch (_) {
+      $(g).querySelector('.linhas').hidden = true;
+      $(msg).textContent = frase;
+    }
+  }
   function mostrarGrupo(g, sim) {
     $(g).hidden = !sim;
     $('aju-regua').querySelector(`[data-g="${g}"]`).hidden = !sim;
@@ -1789,7 +1853,7 @@ SECOES.pal = {
   async function offline() {
     clearTimeout(tOffline);
     const b = $('aju-off-baixar'), barra = $('aju-off-barra'), apoio = $('aju-off'), msg = $('aju-off-msg');
-    const r = await api('offline').catch(() => ({}));
+    const r = await api('offline');
     msg.textContent = '';
     if (r.sem_motor || r.pronto === undefined) {
       b.hidden = barra.hidden = true;
@@ -1815,7 +1879,7 @@ SECOES.pal = {
   }
   $('aju-off-baixar').onclick = async () => {
     $('aju-off-baixar').disabled = true;  // volta só quando o estado for lido de novo: sem dois downloads
-    const r = await api('offlineBaixar', {}).catch(() => ({}));
+    const r = await api('offlineBaixar', {});
     if (!r.ok) {
       $('aju-off-baixar').disabled = false;
       $('aju-off-msg').textContent = 'Não consegui começar o download.';
@@ -1830,7 +1894,7 @@ SECOES.pal = {
     azul: ['120,170,255', '37,99,235', '#2563eb'], verde: ['134,239,172', '22,163,74', '#16a34a'],
     roxo: ['196,167,255', '124,58,237', '#7c3aed'], ambar: ['253,224,130', '217,119,6', '#d97706'],
   };
-  const PX = {fina: 2, media: 4, grossa: 8};
+  const PX = {fina: 1, media: 2, grossa: 4};  // na escala da miniatura
   const luz = () => ({ligada: true, cor: 'azul', espessura: 'media', posicao: 'embaixo', ...aj.luz});
   const GRUPOS_LUZ = [['aju-cor', 'cor'], ['aju-esp', 'espessura'], ['aju-pos', 'posicao']];
   const marcar = (grupo, valor) => $(grupo).querySelectorAll('button')
@@ -1841,6 +1905,8 @@ SECOES.pal = {
     $('aju-notif').checked = aj.notificacoes;
     $('aju-luz').checked = l.ligada;
     $('aju-luz-mais').hidden = !l.ligada;
+    $('aju-previa').hidden = !l.ligada;
+    $('aju-tela').setAttribute('aria-label', l.ligada ? 'Prévia da luz' : 'Prévia da luz: desligada');
     GRUPOS_LUZ.forEach(([g, k]) => marcar(g, l[k]));
     Object.assign($('aju-previa').style, {
       height: px + 'px', top: topo ? '0' : 'auto', bottom: topo ? 'auto' : '0',
@@ -1866,19 +1932,19 @@ SECOES.pal = {
     $('aju-luz').onchange = () => mudarLuz({ligada: $('aju-luz').checked});
     $('aju-notif').onchange = () => salvarApar({notificacoes: $('aju-notif').checked}, 'aju-msg-apar');
   }
+  const tentarSom = fazer => tentar('som', 'aju-msg-som', 'Não consegui mostrar os ajustes de som.', fazer);
+  const tentarApar = fazer => tentar('apar', 'aju-msg-apar', 'Não consegui mostrar a aparência.', fazer);
   function pintar() {
-    pintarSom();
-    pintarApar();
+    tentarSom(pintarSom);
+    tentarApar(pintarApar);
   }
 
   // ----- celular (só Windows; o ditado abre a porta e grava o estado, a janela só lê) -----
   const ESTADOS_CEL = {
     parado: ['RenanTalk não está rodando', 'Abra o RenanTalk pelo menu Iniciar.'],
     desligado: ['Ligando…', ''],
-    sem_vbcable: ['Falta o VB-Cable',
-      'É o cabo de áudio virtual que vira o microfone. Instale como administrador e reinicie o computador.'],
-    aguardando: ['Aguardando o celular',
-      'Se o celular disser que o PC não responde, libere o Python no Firewall do Windows (redes privada e pública).'],
+    sem_vbcable: ['Falta o VB-Cable', 'Instale como administrador e reinicie o computador.'],
+    aguardando: ['Aguardando o celular', ''],
     recebendo: ['Ao vivo: recebendo a voz', 'No programa que vai ouvir, escolha o microfone CABLE Output.'],
     erro: ['Não consegui ligar', ''],
   };
@@ -1894,9 +1960,22 @@ SECOES.pal = {
     const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
     return (h ? `${h}:${pad(m)}` : m) + ':' + pad(s % 60);
   }
+  let celLido = false;
+  function falhaCel() {
+    mostrarGrupo('cel', true);
+    if (!celLido) $('cel-linhas').hidden = true;  // sem nenhuma leitura, o interruptor mentiria
+    $('cel-card').hidden = $('cel-ouvir-bloco').hidden = vivo.hidden = true;
+    celVivo = false;
+    const frase = 'Não consegui ler o estado do celular.';
+    if ($('cel-erro').textContent !== frase) $('cel-erro').textContent = frase;  // anuncia uma vez
+  }
   async function lerCel() {
     const r = await api('micEstado');
+    if (r.suportado === undefined) { falhaCel(); return; }
     if (!r.suportado) { clearInterval(celRitmo); mostrarGrupo('cel', false); return; }
+    celLido = true;
+    $('cel-erro').textContent = '';
+    $('cel-linhas').hidden = false;
     mostrarGrupo('cel', true);
     $('cel-on').checked = r.ativo;
     $('cel-card').hidden = !r.ativo;
@@ -1910,17 +1989,17 @@ SECOES.pal = {
     $('cel-ouvir-bloco').hidden = !r.ativo;
     if (document.activeElement !== $('cel-ouvir')) $('cel-ouvir').checked = r.ouvir;
     $('cel-saida-l').hidden = !(r.ativo && r.ouvir);
-    const sel = $('cel-saida'), opcoes = ['', ...(r.saidas || [])], chave = opcoes.join('\n');
-    if (sel.dataset.k !== chave) {  // só redesenha quando a lista muda: não fecha o seletor aberto
+    const sel = $('cel-saida'), opcoes = ['', ...(r.saidas || [])];
+    const sumida = r.saida && !opcoes.includes(r.saida) ? r.saida : '';
+    const chave = JSON.stringify([opcoes, sumida]);
+    const mudou = sel.dataset.k !== chave;
+    if (mudou) {  // só redesenha quando a lista muda: não fecha o seletor aberto
       sel.dataset.k = chave;
       sel.replaceChildren(...opcoes.map(n => new Option(n || 'Automático (fone ou caixa padrão)', n)));
+      if (sumida) sel.append(new Option(sumida + ' (não encontrada)', sumida));
     }
-    if (r.saida && !opcoes.includes(r.saida)) {
-      sel.append(new Option(r.saida + ' (não encontrada)', r.saida));
-      sel.dataset.k = '';
-    }
-    if (document.activeElement !== sel) sel.value = r.saida || '';
-    sel.title = sel.selectedOptions[0].text;
+    if (mudou || document.activeElement !== sel) sel.value = r.saida || '';
+    if (sel.title !== sel.selectedOptions[0].text) sel.title = sel.selectedOptions[0].text;
     $('cel-ouvindo').hidden = !(celVivo && r.ouvindo);
     $('cel-st').dataset.e = e;
     if ($('cel-est').textContent !== titulo) $('cel-est').textContent = titulo;  // role=status: só anuncia a mudança
@@ -1931,7 +2010,7 @@ SECOES.pal = {
     if (r.qr && $('cel-qr').getAttribute('src') !== r.qr) $('cel-qr').src = r.qr;
   }
   async function gravarCel(valores) {
-    const r = await api('salvarAjustes', {valores}).catch(() => ({ok: false})), m = $('cel-msg');
+    const r = await api('salvarAjustes', {valores}), m = $('cel-msg');
     if (r.ok) { m.textContent = ''; selo($('aju-salvo-cel')); return true; }
     m.className = 'msg err';
     m.textContent = r.erro || 'Não consegui salvar.';
@@ -1939,7 +2018,8 @@ SECOES.pal = {
   }
   $('cel-on').onchange = async () => {
     desarmarCel();
-    await gravarCel({microfone_pc: $('cel-on').checked});
+    // recusado e sem leitura para corrigir: o interruptor volta sozinho
+    if (!await gravarCel({microfone_pc: $('cel-on').checked})) $('cel-on').checked = !$('cel-on').checked;
     await lerCel();
   };
   $('cel-ouvir').onchange = async () => {
@@ -1947,7 +2027,7 @@ SECOES.pal = {
   };
   $('cel-saida').onchange = () => gravarCel({microfone_ouvir_saida: $('cel-saida').value});
   const desarmarCel = emDoisCliques($('cel-novo'), 'Confirmar: trocar o código', async () => {
-    const r = await api('micNovaChave', {}).catch(() => ({})), m = $('cel-msg');
+    const r = await api('micNovaChave', {}), m = $('cel-msg');
     m.className = 'msg ' + (r.ok ? 'ok' : 'err');
     m.textContent = r.ok ? 'Código novo. Pareie o celular de novo.' : 'Não consegui trocar o código. Veja o log.';
   });
@@ -1958,9 +2038,9 @@ SECOES.pal = {
       if (celLendo || agora - celUltima < (aberta && celVivo ? 130 : 990)) return;
       celUltima = agora;
       celLendo = true;
-      lerCel().catch(() => {}).finally(() => { celLendo = false; });
+      lerCel().catch(falhaCel).finally(() => { celLendo = false; });
     }, 140);
-    await lerCel().catch(() => {});  // a primeira antes de aparecer: o grupo não empurra os de baixo depois
+    await lerCel().catch(falhaCel);  // a primeira antes de aparecer: o grupo não empurra os de baixo depois
   }
 
   // ----- chave -----
@@ -1969,24 +2049,29 @@ SECOES.pal = {
     $('aju-chave-estado').textContent = est.chave ? 'Salva' : 'Falta a chave';
     $('aju-chave-estado').className = 'selo aju-estado ' + (est.chave ? 'ok' : 'aviso');
   }
+  let validando = false;
+  const podeSalvar = () => { $('aju-salvar').disabled = validando || !$('aju-nova').value.trim(); };
   async function salvarChave() {
     const chave = $('aju-nova').value.trim(), m = $('aju-msg-chave');
-    if (!chave || $('aju-salvar').disabled) return;
-    $('aju-salvar').disabled = true;
+    if (!chave || validando) return;
+    validando = true;
+    podeSalvar();
     m.className = 'msg';
     m.textContent = 'Validando…';
-    const r = await api('chave', {chave}).catch(() => ({ok: false, erro: 'Não consegui validar agora.'}));
-    $('aju-salvar').disabled = false;
+    const r = await api('chave', {chave});
+    validando = false;
     m.className = 'msg ' + (r.ok ? 'ok' : 'err');
-    m.textContent = r.ok ? 'Chave salva. Já está em uso.' : r.erro;
+    m.textContent = r.ok ? 'Chave salva. Já está em uso.' : r.erro || 'Não consegui validar agora.';
+    if (r.ok) $('aju-nova').value = '';
+    podeSalvar();
     if (!r.ok) return;
-    $('aju-nova').value = '';
     est.chave = r.chave;
     pintarChave();
     mostrarEstado();
     selo($('aju-salvo-key'));
   }
   $('aju-salvar').onclick = salvarChave;
+  $('aju-nova').oninput = podeSalvar;
   $('aju-nova').onkeydown = e => { if (e.key === 'Enter') salvarChave(); };
 
   // ----- sobre -----
@@ -2002,7 +2087,7 @@ SECOES.pal = {
     b.disabled = true;
     m.className = 'msg';
     m.textContent = 'Procurando…';
-    const r = await api('atualizar', {}).catch(() => ({situacao: 'erro'}));
+    const r = await api('atualizar', {});
     b.disabled = false;
     const textos = {
       atualizado: `Atualizado para ${r.detalhe}. Reabrindo a janela…`,
@@ -2028,14 +2113,13 @@ SECOES.pal = {
         $('aju-erro').textContent = 'Não consegui ler os ajustes: Som e Aparência ficam fora até reabrir a janela.';
       }
       if (comAjustes) {
-        iniciarSom();
-        iniciarApar();
-        pintar();
+        tentarSom(() => { iniciarSom(); pintarSom(); });
+        tentarApar(() => { iniciarApar(); pintarApar(); });
         offline();
       }
       if (TAURI) await iniciarCel();
     },
-    abrir: () => { if (TAURI) lerCel().catch(() => {}); },
+    abrir: () => { if (TAURI) lerCel().catch(falhaCel); },
     // quem chega pela chave (Início, ou o app sem chave) já cai no campo
     chegar: grupo => { if (grupo === 'key') $('aju-nova').focus({preventScroll: true}); },
   };

@@ -58,15 +58,18 @@ const inicioEHistorico = () => na({}, async ({pagina, corpos, gravou, texto}) =>
   await pagina.waitForSelector('#hsalvo.on');
   await pagina.click('#hexcluir');
   assert.equal((await corpos('historico_excluir')).length, 0, 'excluiu no 1º clique');
+  await pausa(600);
   await pagina.click('#hexcluir');
   await gravou('historico_excluir', {id});
   await pagina.waitForFunction(() => document.activeElement.matches('.hitem[aria-current=true]'));
   await pagina.click('#hlimpar');
   assert.equal((await corpos('historico_apagar_tudo')).length, 0, 'apagou no 1º clique');
+  await pausa(600);
   await pagina.click('#hlimpar');
   await gravou('historico_apagar_tudo', {});
   await pagina.waitForSelector('#hvazio:not([hidden])');
   assert.match(await texto('#hvazio'), /Nenhum ditado/);
+  assert.ok(await pagina.locator('#hlimpar').isHidden(), '"Apagar tudo" com o histórico vazio');
 });
 
 const palavrasEEscrita = () => na({aba: 'voc'}, async ({pagina, corpos, gravou, selo}) => {
@@ -129,7 +132,9 @@ const restoDosAjustes = () => na({aba: 'apar'}, async ({pagina, gravou, selo, te
   await gravou('salvar_ajustes', {valores: {luz: {...DADOS.ajustes.luz, cor: 'verde'}}}, 2);
 
   passo('Ajustes › Celular: novo código em 2 cliques e desligar');
+  await pagina.click('#cel summary');
   await pagina.click('#cel-novo');
+  await pausa(600);
   await pagina.click('#cel-novo');
   await gravou('mic_nova_chave', {});
   await pagina.click('#cel-on');
@@ -159,6 +164,246 @@ const recusado = () => na({aba: 'som'}, async ({pagina, corpos, gravou, texto}) 
   assert.equal(await pagina.inputValue('#aju-idioma'), 'pt');
   assert.equal((await corpos('ajustes')).length, 2, 'não releu os ajustes');
 }, {salvar_ajustes: {ok: false, erro: 'Recusado.'}});
+
+// ---------- o que protege de perder dado sem querer, e o que o erro faz com a tela ----------
+const semSobrescrever = () => na({aba: 'esc'}, async ({pagina, corpos, gravou, texto}) => {
+  passo('Escrita: aplicativo repetido não grava, avisa e leva ao seletor da linha');
+  await pagina.fill('#esc-app', 'Outlook');
+  await pagina.click('#esc-add');
+  assert.equal(await texto('#esc-msg-apps'), '“outlook” já está na lista: troque o modo na linha dele.');
+  assert.equal(await pagina.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Modo de outlook');
+  assert.equal((await corpos('salvar_ajustes')).length, 0, 'gravou por cima');
+  await pagina.fill('#esc-app', 'winword');
+  await pagina.click('#esc-add');
+  await gravou('salvar_ajustes', {valores: {modos_apps: {...DADOS.ajustes.modos_apps, winword: 'literal'}}});
+});
+
+const escEmCampo = () => na({aba: 'hist'}, async ({pagina, corpos, gravou, texto}) => {
+  passo('Esc na busca com texto limpa e relista; na busca vazia tira o foco');
+  const fechou = async () => (await corpos('fechar')).length;
+  const foco = () => pagina.evaluate(() => document.activeElement.tagName);
+  await pagina.fill('#hbusca', 'motorista');
+  await pagina.waitForFunction(() => document.querySelectorAll('.hitem').length < 7);
+  await pagina.press('#hbusca', 'Escape');
+  assert.equal(await pagina.inputValue('#hbusca'), '');
+  await pagina.waitForFunction(total => document.querySelectorAll('.hitem').length === total, DADOS.historico.length);
+  await pagina.press('#hbusca', 'Escape');
+  assert.equal(await foco(), 'BODY');
+  passo('Esc no texto em edição, em outro campo e no seletor só tira o foco');
+  await pagina.fill('#htexto', 'rascunho');
+  await pagina.press('#htexto', 'Escape');
+  assert.equal(await pagina.inputValue('#htexto'), 'rascunho');
+  for (const [secao, campo] of [['pal', '#novo'], ['esc', '#esc-app-modo'], ['aju', '#aju-nova']]) {
+    await pagina.click(`nav button[data-p=${secao}]`);
+    await pagina.focus(campo);
+    await pagina.keyboard.press('Escape');
+    assert.equal(await foco(), 'BODY', campo);
+  }
+  assert.equal(await fechou(), 0, 'fechou com o foco em campo');
+  passo('Esc fora de campo fecha, nas 6 seções');
+  for (const [i, secao] of ['inicio', 'hist', 'pal', 'esc', 'ata', 'aju'].entries()) {
+    await pagina.click(`nav button[data-p=${secao}]`);
+    await pagina.evaluate(() => document.activeElement.blur());  // Palavras já abre com o foco no campo
+    await pagina.keyboard.press('Escape');
+    await gravou('fechar', {}, i + 1);
+  }
+});
+
+const confirmacoes = () => na({aba: 'hist'}, async ({pagina, corpos, gravou}) => {
+  passo('duplo clique não confirma, nem Enter segurado');
+  const n = async comando => (await corpos(comando)).length;
+  const armado = seletor => pagina.$eval(seletor, b => b.classList.contains('armado'));
+  await pagina.dblclick('#hlimpar');
+  assert.ok(await armado('#hlimpar'));
+  await pausa(4200);
+  await pagina.focus('#hlimpar');
+  await pagina.keyboard.down('Enter');
+  await pausa(600);
+  await pagina.keyboard.down('Enter');
+  await pagina.keyboard.up('Enter');
+  assert.equal(await n('historico_apagar_tudo'), 0);
+  await pagina.dblclick('#hexcluir');
+  assert.equal(await n('historico_excluir'), 0);
+
+  passo('"Excluir" armado não sai do lugar e desarma em 4 s, ao buscar, ao trocar de item e ao sair');
+  const lugar = () => pagina.$eval('#hexcluir', b => JSON.stringify(b.getBoundingClientRect()));
+  await pausa(4200);
+  assert.ok(!await armado('#hexcluir'), 'não desarmou em 4 s');
+  const antes = await lugar();
+  await pagina.click('#hexcluir');
+  assert.equal(await lugar(), antes);
+  assert.equal(await pagina.textContent('#hexcluir'), 'Confirmar');
+  await pagina.fill('#hbusca', 'a');
+  assert.ok(!await armado('#hexcluir'), 'buscar não desarmou');
+  await pausa(400);
+  await pagina.click('#hexcluir');
+  await pagina.click('.hitem:nth-of-type(2)');
+  assert.ok(!await armado('#hexcluir'), 'trocar de item não desarmou');
+  await pagina.click('#hexcluir');
+  await pagina.click('nav button[data-p=inicio]');
+  assert.ok(!await armado('#hexcluir'), 'sair da seção não desarmou');
+  await pagina.click('nav button[data-p=hist]');
+  assert.equal(await n('historico_excluir'), 0);
+  await pausa(300);
+  const id = await pagina.$eval('.hitem[aria-current=true]', b => Number(b.dataset.id));
+  await pagina.click('#hexcluir');
+  await pausa(600);
+  await pagina.click('#hexcluir');
+  await gravou('historico_excluir', {id});
+});
+
+const apagarRecusado = () => na({aba: 'hist'}, async ({pagina, texto}) => {
+  passo('"Apagar tudo" recusado mostra o erro e a lista continua');
+  await pagina.click('#hlimpar');
+  await pausa(600);
+  await pagina.click('#hlimpar');
+  await pagina.waitForFunction(() => document.querySelector('#herro').textContent);
+  assert.equal(await texto('#herro'), 'Banco em uso.');
+  assert.equal(await pagina.locator('.hitem').count(), DADOS.historico.length);
+}, {historico_apagar_tudo: {ok: false, erro: 'Banco em uso.'}});
+
+const ordemEMiniatura = () => na({aba: 'sub'}, async ({pagina, texto}) => {
+  passo('Palavras: Vocabulário, Suas regras, Comandos falados; erro da regra acima do brilho');
+  assert.deepEqual(await pagina.$$eval('#pal .gtopo h2', e => e.map(x => x.textContent)),
+    ['Vocabulário', 'Suas regras', 'Comandos falados']);
+  await pagina.fill('#rq', 'meu email');
+  await pagina.fill('#re', 'x');
+  await pagina.press('#re', 'Enter');
+  assert.equal(await texto('#rmsg'), 'Já existe uma regra para “meu email”.');
+  assert.ok(await pagina.$eval('#rmsg', e => e.getBoundingClientRect().bottom <= innerHeight - 25));
+
+  passo('Aparência cabe sem rolar e a miniatura acompanha cor, espessura, posição e desligada');
+  await pagina.click('nav button[data-p=aju]');
+  await pagina.click('.aju-regua [data-g=apar]');
+  const fundo = await pagina.$$eval('#apar .linha, #aju-tela',
+    l => Math.max(...l.map(x => x.getBoundingClientRect().bottom)));
+  assert.ok(fundo <= 580 - 25, 'a Aparência passa da janela: ' + fundo);
+  const luz = () => pagina.getAttribute('#aju-previa', 'style');
+  for (const botao of ['#aju-cor [data-v=roxo]', '#aju-esp [data-v=grossa]', '#aju-pos [data-v=topo]']) {
+    const antes = await luz();
+    await pagina.click(botao);
+    assert.notEqual(await luz(), antes, botao);
+  }
+  await pagina.click('#aju-luz');
+  assert.ok(await pagina.locator('#aju-previa').isHidden() && await pagina.locator('#aju-tela').isVisible());
+});
+
+const celularCurto = () => na({aba: 'cel'}, async ({pagina, corpos}) => {
+  passo('Celular: três passos; "Não conectou?" fechado, abre pelo teclado e não fecha a cada leitura');
+  assert.equal(await pagina.locator('#cel-par li').count(), 3);
+  assert.ok(await pagina.locator('#cel-novo').isHidden());
+  const aberto = () => pagina.$eval('#cel details', d => d.open);
+  await pagina.focus('#cel summary');
+  await pagina.keyboard.press('Enter');
+  assert.ok(await aberto(), 'Enter');
+  await pagina.keyboard.press('Space');
+  assert.ok(!await aberto(), 'Espaço');
+  await pagina.keyboard.press('Space');
+  const leituras = (await corpos('mic_estado')).length;
+  await pausa(2300);
+  assert.ok((await corpos('mic_estado')).length >= leituras + 2 && await aberto());
+});
+
+const botaoDesabilitado = () => na({aba: 'hist'}, async ({pagina}) => {
+  passo('botão principal desabilitado não é azul; habilitado é');
+  const fundo = s => pagina.$eval(s, b => [b.disabled, getComputedStyle(b).backgroundColor]);
+  const azul = 'rgb(90, 162, 255)', tecla = 'rgb(31, 33, 38)';
+  assert.deepEqual(await fundo('#hdet .principal'), [true, tecla]);
+  await pagina.fill('#htexto', 'outro');
+  assert.deepEqual(await fundo('#hdet .principal'), [false, azul]);
+  await pagina.click('nav button[data-p=aju]');
+  assert.deepEqual(await fundo('#aju-salvar'), [true, tecla]);
+  await pagina.fill('#aju-nova', 'gsk_x');
+  await pagina.mouse.move(0, 0);
+  assert.deepEqual(await fundo('#aju-salvar'), [false, azul]);
+});
+
+const saidaSumida = () => na(
+  {aba: 'cel', ajustes: {...DADOS.ajustes, microfone_ouvir: true, microfone_ouvir_saida: 'Caixa antiga'}},
+  async ({pagina, corpos}) => {
+    passo('"Tocar em" com a saída ausente não é refeito a cada leitura');
+    await pagina.focus('#cel-saida');
+    await pagina.evaluate(() => { window.__opcao = document.querySelector('#cel-saida').options[0]; });
+    const leituras = (await corpos('mic_estado')).length;
+    await pausa(3300);
+    assert.ok((await corpos('mic_estado')).length >= leituras + 3);
+    assert.ok(await pagina.evaluate(() => {
+      const s = document.querySelector('#cel-saida');
+      return s.options[0] === window.__opcao && document.activeElement === s && s.value === 'Caixa antiga';
+    }));
+  });
+
+async function backendCaido() {
+  const mensagem = async (pagina, seletor) => {
+    await pagina.waitForFunction(s => document.querySelector(s).textContent, seletor);
+    return pagina.textContent(seletor);
+  };
+  await na({}, async ({pagina}) => {
+    passo('comando rejeitado: Aceitar reabilita e avisa');
+    await pagina.click('[aria-label="Aceitar Sprinter"]');
+    assert.equal(await mensagem(pagina, '#imsg'), 'Não consegui salvar.');
+    assert.ok(await pagina.isEnabled('[aria-label="Aceitar Sprinter"]'));
+  }, {sugestao_resolver: 'rejeitar'});
+  await na({aba: 'hist'}, async ({pagina}) => {
+    passo('comando rejeitado: Salvar correção, Excluir e Apagar tudo avisam, sem perder o rascunho');
+    await pagina.fill('#htexto', 'rascunho');
+    await pagina.click('#hdet .principal');
+    assert.equal(await mensagem(pagina, '#hmsg'), 'Não consegui salvar.');
+    assert.ok(await pagina.isEnabled('#hdet .principal'));
+    await pagina.click('#hexcluir');
+    await pausa(600);
+    await pagina.click('#hexcluir');
+    await pagina.waitForFunction(() => document.querySelector('#hmsg').textContent === 'Não consegui excluir.');
+    assert.equal(await pagina.inputValue('#htexto'), 'rascunho');
+    await pagina.click('#hlimpar');
+    await pausa(600);
+    await pagina.click('#hlimpar');
+    assert.equal(await mensagem(pagina, '#herro'), 'Não consegui apagar o histórico.');
+  }, {historico_editar: 'rejeitar', historico_excluir: 'rejeitar', historico_apagar_tudo: 'rejeitar'});
+  await na({aba: 'voc'}, async ({pagina}) => {
+    passo('comando rejeitado: regra, modo, chave e "Ver log" avisam');
+    await pagina.click('#regras .tirar');
+    assert.equal(await mensagem(pagina, '#rmsg'), 'Não consegui salvar.');
+    await pagina.click('nav button[data-p=esc]');
+    await pagina.click('#esc-modos [data-v=formal]');
+    assert.equal(await mensagem(pagina, '#esc-msg-modo'), 'Não consegui salvar.');
+    await pagina.click('nav button[data-p=aju]');
+    await pagina.fill('#aju-nova', 'gsk_de_teste_0000');
+    await pagina.click('#aju-salvar');
+    await pagina.waitForFunction(() => !document.querySelector('#aju-salvar').disabled);
+    assert.equal(await pagina.textContent('#aju-msg-chave'), 'Não consegui validar agora.');
+    await pagina.click('[data-abrir=log]');
+    await pagina.waitForFunction(() => document.querySelector('#aju-msg-atu').textContent === 'Não consegui abrir.');
+  }, {substituicoes_salvar: 'rejeitar', salvar_ajustes: 'rejeitar', salvar_chave: 'rejeitar', abrir: 'rejeitar'});
+
+  const semGrupo = [
+    ['mic_estado rejeita', {}, {mic_estado: 'rejeitar'}, '#cel-erro'],
+    ['offline_estado rejeita', {}, {offline_estado: 'rejeitar'}, '#aju-off-msg'],
+    ['som não monta', {dispositivos: null}, {}, '#aju-msg-som'],
+    ['aparência não monta', {ajustes: {...DADOS.ajustes, luz: {cor: 'rosa'}}}, {}, '#aju-msg-apar'],
+  ];
+  for (const [caso, dados, respostas, erro] of semGrupo) {
+    await na({...dados, aba: 'key'}, async ({pagina}) => {
+      passo(`Ajustes fica de pé (${caso}): frase no grupo, Chave e Sobre funcionando`);
+      assert.ok(await pagina.locator('nav button[data-p=aju]').isVisible());
+      assert.match(await mensagem(pagina, erro), /^Não consegui/);
+      await pagina.fill('#aju-nova', 'gsk_de_teste_0000');
+      await pagina.click('#aju-salvar');
+      await pagina.waitForFunction(() => document.querySelector('#aju-msg-chave').textContent.startsWith('Chave'));
+      await pagina.click('#aju-atualizar');
+      await pagina.waitForFunction(() => document.querySelector('#aju-msg-atu').textContent.includes('recente'));
+    }, respostas);
+  }
+  await na({aba: 'cel'}, async ({pagina}) => {
+    passo('Celular: a leitura que volta a funcionar limpa o erro');
+    await pagina.evaluate(() => { window.__forcadas.mic_estado = 'rejeitar'; });
+    await mensagem(pagina, '#cel-erro');
+    assert.ok(await pagina.locator('#cel-card').isHidden());
+    await pagina.evaluate(() => { delete window.__forcadas.mic_estado; });
+    await pagina.waitForSelector('#cel-card', {state: 'visible'});
+    assert.equal(await pagina.textContent('#cel-erro'), '');
+  });
+}
 
 // nome antigo de aba → [seção, grupo que tem de aparecer no alto]
 const NOMES = {
@@ -239,8 +484,9 @@ async function cobertura() {
 module.exports = async () => {
   try {
     for (const parte of [
-      inicioEHistorico, palavrasEEscrita, atalhosESom, restoDosAjustes, recusado, nomesAntigos, modoAntigo,
-      cobertura,
+      inicioEHistorico, palavrasEEscrita, atalhosESom, restoDosAjustes, recusado, semSobrescrever, escEmCampo,
+      confirmacoes, apagarRecusado, ordemEMiniatura, celularCurto, botaoDesabilitado, saidaSumida, backendCaido,
+      nomesAntigos, modoAntigo, cobertura,
     ]) await parte();
   } catch (e) {
     throw new Error(`FALHOU em "${passoAtual}": ${e.message}`);

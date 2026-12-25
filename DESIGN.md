@@ -48,5 +48,5 @@ não foi tocado).
 - Erro e ação sem volta mantêm o texto completo.
 
 ## Organização da janela
-Início · Histórico · Palavras (vocabulário, comandos falados, suas regras) · Escrita · Atalhos ·
+Início · Histórico · Palavras (vocabulário, suas regras, comandos falados) · Escrita · Atalhos ·
 Ajustes (Som, Aparência, Celular, Chave, Sobre).

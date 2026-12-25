@@ -6,7 +6,7 @@ description: "Verifica a janela de configurações do RenanTalk desktop (Tauri +
 
 ## Cobre
 - Código: `config/src/main.rs` (comandos Rust, SQLite, ajustes.json), `app/ui/index.html` (UI embutida no binário), `app/ui/atualizando.html` (popup), `app/ui/fontes/` (Geist e Geist Mono).
-- Seções (trilho à esquerda): Início, Histórico, Palavras (vocabulário, comandos falados, regras), Escrita, Atalhos, Ajustes (Som, Aparência, Celular só no Windows, Chave, Sobre). Visual: `DESIGN.md`.
+- Seções (trilho à esquerda): Início, Histórico, Palavras (vocabulário, regras, comandos falados), Escrita, Atalhos, Ajustes (Som, Aparência, Celular só no Windows, Chave, Sobre). Visual: `DESIGN.md`.
 - Nomes antigos de aba continuam valendo como 3º argumento da janela: `inicio`, `hist`, `voc`, `sub`, `esc`, `som`, `apar`, `cel`, `key`, `sob` (mapa `ROTAS` no `index.html`).
 - Microfone do celular: grupo Celular de Ajustes, `mic_estado`/`mic_nova_chave` em `main.rs`, `app/microfone.py`.
 
@@ -37,20 +37,21 @@ A bancada abre o `index.html` no Chromium com o Tauri simulado e registra cada c
 ## Roteiro (janela real; o que conferir no arquivo ou no banco)
 1. **Abre certo**: sem piscar em branco, com as fontes Geist (título pesado, rótulos em mono maiúsculas) e a seção pedida marcada no trilho. Tema Sistema segue o computador.
 2. **Início** (padrão): estado "Pronto." (ou "Sem chave." com o botão que leva à chave), atalho de ditar em teclas, Hoje / Semana / Poupado, medidor de 7 dias com HOJE em azul, Último com Copiar. Rolar → "Termos que você repete" com "Santos Dumont". Aceitar → o termo vai ao fim do `vocabulario.txt` e `sugestao.estado = 'aceita'`; Ignorar → `ignorada` e some da lista. Sem ditados → frase de vazio.
-3. **Histórico** (`hist`): grupo HOJE com os 3 ditados, o mais novo aberto à direita com app, modo e palavras. "Excluir" arma (vermelho cheio); com a confirmação armada, digitar "van" na busca → só "Mandar o orçamento…" e o botão volta a "Excluir". Editar o texto e "Salvar correção" → selo SALVO e `sqlite3 $S/RenanTalk/historico.db "select editado, original from ditados"` mostra `editado=1` com o original preservado. Trocar uma palavra ("van" → "Sprinter") → "Troca: “van” → “Sprinter”" e "Adicionar ao vocabulário" grava o termo. Excluir em 2 cliques → a linha some do banco. "Apagar tudo" (2 cliques, desarma em 4 s) também zera a tabela `sugestao`.
+3. **Histórico** (`hist`): grupo HOJE com os 3 ditados, o mais novo aberto à direita com app, modo e palavras. "Excluir" arma (vira "Confirmar" em vermelho cheio, no mesmo lugar) e desarma sozinho em 4 s, ao trocar de item e ao sair da seção; com a confirmação armada, digitar "van" na busca → só "Mandar o orçamento…" e o botão volta a "Excluir". Editar o texto e "Salvar correção" → selo SALVO e `sqlite3 $S/RenanTalk/historico.db "select editado, original from ditados"` mostra `editado=1` com o original preservado. Trocar uma palavra ("van" → "Sprinter") → "Troca: “van” → “Sprinter”" e "Adicionar ao vocabulário" grava o termo. Excluir em 2 cliques → a linha some do banco. "Apagar tudo" (2 cliques, desarma em 4 s) também zera a tabela `sugestao`. Duplo clique não confirma: o 2º clique só vale 0,5 s depois de armar. Com o histórico vazio não há "Apagar tudo".
 4. **Palavras** (`voc`; `sub` abre rolada nas regras): adicionar e remover termo → `vocabulario.txt` muda ~300 ms depois, contador acompanha. Desligar "vírgula" em Comandos falados → `ajustes.json` `comandos.virgula: false`. Em "Suas regras", "meu email" e "contato@exemplo.com" + Adicionar → linha `meu email => contato@exemplo.com` em `substituicoes.txt`; regra com `\n` aparece como `\n` literal.
-5. **Escrita** (`esc`): Modo padrão Revisado → `ajustes.json` `modo: revisado` e selo SALVO; "Slack" em Por aplicativo + Enter → `modos_apps.slack` (minúsculas); Remover tira do arquivo. Padrões: code, olk, outlook, whatsapp.
+5. **Escrita** (`esc`): Modo padrão Revisado → `ajustes.json` `modo: revisado` e selo SALVO; "Slack" em Por aplicativo + Enter → `modos_apps.slack` (minúsculas); Remover tira do arquivo. Adicionar um que já está na lista ("Outlook") não grava: avisa e leva o foco ao modo daquela linha. Padrões: code, olk, outlook, whatsapp.
 6. **Atalhos**: "Alterar" em Ditar, Ctrl + Alt → `ajustes.json` muda e as teclas do Início acompanham. Atalho proibido (Ctrl + C) ou contido no outro → aviso na linha e as teclas voltam ao gravado. Traduzir (padrão Shift + Win): Ctrl + Alt + Shift + Win → "se confunde com o de ditar"; Alt + Shift e Win + L → "Atalho inválido … atalhos do sistema". Corrigir falando (padrão Alt + Win + C): igual ao de ditar ou traduzir → aviso de conflito.
 7. **Ajustes › Som** (`som`): volume → `volume` no `ajustes.json`; ligar "Abaixar os outros sons" libera "Ficam em" (travado com ele desligado); mover para 20% → `abaixar_outros: true, volume_outros: 20`. "Ditado sem internet": "Baixar modelo" mostra a barra e termina em pronto.
-8. **Ajustes › Aparência** (`apar`): Escuro / Verde / Topo / Grossa → gravados em `ajustes.json` (`tema`, `luz`); o tema muda na hora e a prévia acompanha.
+8. **Ajustes › Aparência** (`apar`): Escuro / Verde / Topo / Grossa → gravados em `ajustes.json` (`tema`, `luz`); o tema muda na hora e a miniatura da prévia, na linha "Luz do ditado", acompanha (luz desligada → miniatura sem luz). Aberta em `apar`, o grupo inteiro cabe sem rolar.
 9. **Ajustes › Chave** (`key`): chave mascarada; colar uma inválida → erro, o campo não apaga; a inteira nunca aparece na tela depois de salva.
 10. **Ajustes › Sobre** (`sob`): versão, memória, ditados hoje. Atualização com a janela aberta: abrir com um `<python>` falso (script que imprime `{"situacao":"atualizado","detalhe":"v9.9.9"}`) e clicar "Procurar atualização" → "Reabrindo a janela…" e, ~1,5 s depois, 0 janelas. Com `{"situacao":"em_dia"}` a janela continua aberta. `python3 app/ditado.pyw --janela` (com chave) abre direto em Sobre; sem `--janela`, não abre. `comum.fechar_janela()` fecha a janela aberta pelo ditado (True) e devolve False se já fechou (`tests/test_janela.py`).
-11. **Teclado**: Tab percorre com foco visível; Esc fecha a janela.
+11. **Teclado**: Tab percorre com foco visível. Esc fecha a janela só com o foco fora de campo: na busca com texto, limpa a busca; em campo de texto ou seletor, tira o foco e o que foi digitado continua lá.
 12. **Celular** (só Windows): seção abaixo.
 
 ## Microfone do celular (Windows)
 - Testes: `py -3 -m unittest tests.test_microfone tests.test_ui` num venv fora do repo com `cryptography` e `segno` (sem eles os testes de pacote são pulados).
 - Janela real, Ajustes › Celular: ligar "Microfone do celular" → `ajustes.json` `microfone_pc: true` e, em até ~1 s, `microfone_estado.json` vai a `aguardando` (ou `sem_vbcable`); o QR aparece. Desligar → `desligado`, sem QR, porta 47800/UDP fechada (`Get-NetUDPEndpoint -LocalPort 47800`).
+- O cartão "Aguardando" mostra o QR e 3 passos; a frase do firewall e o "Novo código" ficam em "Não conectou?" (fechado ao abrir; não fecha sozinho a cada leitura do estado).
 - "Novo código" pede o 2º clique; depois `microfone_chave.txt` muda e o QR troca sozinho.
 - Ditado fechado → "RenanTalk não está rodando". Sem VB-CABLE → aviso e o botão "Baixar VB-Cable", que abre vb-audio.com/Cable.
 - Com o celular enviando áudio: tempo e nível andando no cartão e um ponto azul no botão Ajustes do trilho, em qualquer seção.
@@ -58,7 +59,8 @@ A bancada abre o `index.html` no Chromium com o Tauri simulado e registra cada c
 
 ## Casos de borda
 - Busca não ignora acento ("agua" não acha "água") — conhecido, pendente.
-- Rascunho da correção sobrevive à busca e à troca de seção.
+- Rascunho da correção sobrevive à busca, à troca de seção, ao Esc e a uma exclusão recusada.
+- Comando que falha ou rejeita (backend caiu): o botão volta a ficar clicável e a seção mostra a mensagem; em Ajustes, Chave e Sobre continuam de pé mesmo se som, aparência ou celular falharem.
 - Modo antigo (sem Tauri, `app/configuracoes.py`): só Palavras (vocabulário) e Ajustes (Chave e Sobre); as fontes não são servidas e a tela usa a pilha de reserva.
 
 ## Evidências

@@ -11,7 +11,7 @@
 - Protótipo: A · Console (B · Papel e C · Luz descartadas); `prints/prototipo.png` e `prototipo.html`
 - Go: 25/12/2026 00:48 por Renan (clique no card)
 - PROD: não se aplica (merge na `main` publica release; só com o ok do Renan)
-- Atualizado: 25/12/2026 01:42
+- Atualizado: 25/12/2026 01:59
 
 ## Decisões
 | Data | Decisão | Por quê | Quem decidiu |
@@ -27,6 +27,10 @@
 | 25/12/2026 | A versão sai do topo do trilho e fica em Ajustes › Sobre | menos texto na casca | Claude |
 | 25/12/2026 | "Aperta enter" fica em Escrita › Ao falar; Traduzir, Corrigir falando e Mãos livres saem de Escrita | não é um dos 6 comandos falados e a pessoa não descobriria sozinha; os outros três já estão em Atalhos | Claude |
 | 25/12/2026 | Vocabulário recusado pelo backend mostra o erro | a tela antiga dizia "salvo" mesmo com `ok:false` | Claude |
+| 25/12/2026 | Auditoria de uso (12 fluxos): 11 correções antes do PR | a tela nova perdia dado sem querer em 4 pontos (app sobrescrito, Esc em campo fechava o app, duplo clique apagava tudo, "Excluir" armado para sempre) | Claude |
+| 25/12/2026 | "Excluir" do Histórico desarma em 4 s e ao sair da seção | a tela antiga deixava armado para sempre; um clique solto apagava | Claude |
+| 25/12/2026 | Palavras: regras acima dos comandos; prévia da luz vira miniatura na linha; passos do celular em 3 linhas e firewall em "Não conectou?" | o que se edita mais fica à vista; menos texto | Claude |
+| 25/12/2026 | Ficou para depois (fora deste PR): editar regra, gravar atalho só ao fechar a edição, "Corrigir" no último ditado do Início, régua de Ajustes com grupo ativo, setas na lista do Histórico | são função nova, fora do contrato | Claude |
 | 25/12/2026 | Tema claro: azul `#1D64D8` e certo `#137A39` | os anteriores davam menos de 4,5:1 sobre fundo e superfície 2 | Claude |
 | 25/12/2026 | Dois PRs em sequência: PC primeiro, Android depois do merge | o Android só se prova em emulador ou aparelho e não deve segurar o PC | Claude |
 

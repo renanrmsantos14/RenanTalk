@@ -6,6 +6,7 @@
 // Roteiros: const {abrir, abrirAntigo} = require('./.claude/skills/verificar-janela/bancada.cjs')
 // Forçar situações: abrir({dados: {chave: ''}}) troca dados fictícios (memoria, historico, aba...);
 // abrir({respostas: {salvar_ajustes: {ok: false, erro: '...'}}}) troca a resposta de um comando.
+// A resposta 'rejeitar' faz o comando falhar (backend caído); window.__forcadas muda isso com a tela aberta.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -196,8 +197,10 @@ function simulacao({dados, forcadas}) {
   };
 
   window.__chamadas = [];
+  window.__forcadas = forcadas;
   window.__TAURI__ = {core: {invoke: async (comando, corpo) => {
     window.__chamadas.push({comando, corpo: copia(corpo || {})});
+    if (forcadas[comando] === 'rejeitar') throw 'rejeitado pela bancada: ' + comando;
     if (comando in forcadas) return copia(forcadas[comando]);
     if (!respostas[comando]) {
       console.error('bancada: comando sem resposta simulada: ' + comando);
