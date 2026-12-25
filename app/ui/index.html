@@ -38,15 +38,15 @@ city%3D%220%22/%3E%20%3C/linearGradient%3E%20%3C/defs%3E%20%3Crect%20width%3D%22
 :root[data-theme=claro]{
   color-scheme:light;
   --fundo:#F4F5F7;--sup:#FFFFFF;--sup2:#ECEEF1;--linha:#DCDFE4;--contorno:#C9CDD4;
-  --texto:#111317;--apagado:#5C626C;--azul:#1F6FEB;--sobre-azul:#FFFFFF;
-  --certo:#15803D;--aviso:#8A5C00;--erro:#B42318;--seg-off:var(--sup2);
+  --texto:#111317;--apagado:#5C626C;--azul:#1D64D8;--sobre-azul:#FFFFFF;
+  --certo:#137A39;--aviso:#8A5C00;--erro:#B42318;--seg-off:var(--sup2);
 }
 @media (prefers-color-scheme:light){
   :root:not([data-theme=claro]):not([data-theme=escuro]){
     color-scheme:light;
     --fundo:#F4F5F7;--sup:#FFFFFF;--sup2:#ECEEF1;--linha:#DCDFE4;--contorno:#C9CDD4;
-    --texto:#111317;--apagado:#5C626C;--azul:#1F6FEB;--sobre-azul:#FFFFFF;
-    --certo:#15803D;--aviso:#8A5C00;--erro:#B42318;--seg-off:var(--sup2);
+    --texto:#111317;--apagado:#5C626C;--azul:#1D64D8;--sobre-azul:#FFFFFF;
+    --certo:#137A39;--aviso:#8A5C00;--erro:#B42318;--seg-off:var(--sup2);
   }
 }
 
@@ -140,9 +140,9 @@ kbd{
 .btn:active{transform:scale(.97)}
 .btn:disabled{opacity:.45;cursor:default;transform:none}
 .btn.principal{background:var(--azul);color:var(--sobre-azul);box-shadow:none;font-weight:600}
+.btn.leve{background:none;box-shadow:none;color:var(--apagado);padding:0 10px}
 .btn.perigo{color:var(--erro)}
 .btn.perigo.armado{background:var(--erro);color:var(--fundo);box-shadow:none;font-weight:600}
-.btn.leve{background:none;box-shadow:none;color:var(--apagado);padding:0 10px}
 
 /* campo de texto e seletor */
 .campo,.seletor{
@@ -159,6 +159,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 /* interruptor: <input type="checkbox" class="interruptor" role="switch"> */
 .interruptor{
   appearance:none;position:relative;flex:none;width:44px;height:32px;background:none;cursor:pointer;
+  border-radius:99px;
 }
 .interruptor::before{
   content:'';position:absolute;inset:3px 0;border-radius:99px;background:var(--sup2);
@@ -175,7 +176,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .interruptor:disabled{opacity:.45;cursor:default}
 
 /* controle deslizante: <input type="range" class="deslizante"> */
-.deslizante{appearance:none;min-width:120px;height:32px;background:none;cursor:pointer}
+.deslizante{appearance:none;min-width:120px;height:32px;border-radius:10px;background:none;cursor:pointer}
 .deslizante::-webkit-slider-runnable-track{
   height:4px;border-radius:2px;background:var(--sup2);box-shadow:inset 0 0 0 1px var(--contorno);
 }
@@ -213,6 +214,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .msg.ok{color:var(--certo)}
 .msg.err{color:var(--erro)}
 .msg.aviso{color:var(--aviso)}
+.apoio{margin-top:8px;color:var(--apagado);font-size:12.5px}
 .vazio{margin-top:30px;padding:24px 0;border-top:1px solid var(--linha);color:var(--apagado)}
 .vazio b{display:block;margin-bottom:4px;color:var(--texto);font-size:14.5px;font-weight:550}
 
@@ -220,7 +222,8 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 @media (hover:hover){
   nav button:hover{color:var(--texto);background:var(--sup)}
   .btn:not(:disabled):hover{filter:brightness(1.14)}
-  .btn.leve:hover{color:var(--texto);background:var(--sup2)}
+  .btn.leve:not(.armado):hover{background:var(--sup2)}
+  .btn.leve:not(.perigo):hover{color:var(--texto)}
   .opcoes button:not([aria-pressed=true]):not(:disabled):hover{color:var(--texto);background:var(--sup2)}
   .campo:not(:disabled):hover,.seletor:not(:disabled):hover{box-shadow:inset 0 0 0 1px var(--apagado)}
   .interruptor:not(:disabled):hover,.deslizante:not(:disabled):hover{filter:brightness(1.12)}
@@ -279,22 +282,19 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .htopo{display:flex;align-items:center;gap:8px}
 .htopo .titulo{margin-right:auto}
 #hbusca{flex:0 1 220px}
-/* .btn.leve vem depois de .perigo e vence a cor; no hover, venceria também o armado */
-#hlimpar:not(.armado){color:var(--erro)}
-#hlimpar.armado{background:var(--erro);color:var(--fundo)}
-.hnota{margin-top:8px;color:var(--apagado);font-size:12.5px}
 #herro{margin-top:20px;font-size:14px}
 .hcorpo{
   flex:1;display:grid;grid-template-columns:248px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:14px;
   min-height:240px;margin-top:16px;
 }
-.hlista{min-height:0;overflow:auto;padding:2px 4px 2px 2px}
+.hlista{min-height:0;overflow:auto;padding:4px}
 .hlista .rotulo{padding:14px 10px 6px}
-.hlista .rotulo:first-child{padding-top:2px}
+.hlista .rotulo:first-child{padding-top:0}
 .hitem{
   position:relative;display:flex;align-items:center;gap:10px;width:100%;height:34px;padding:0 10px;border:0;
-  border-radius:9px;background:none;text-align:left;cursor:pointer;
+  border-radius:9px;background:none;text-align:left;cursor:pointer;transition:transform 140ms var(--curva);
 }
+.hitem:active{transform:scale(.97)}
 .hitem time{color:var(--apagado);font:500 11.5px var(--mono)}
 .hitem span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .hitem[aria-current=true]{background:var(--sup2)}
@@ -334,7 +334,6 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 /* ---------- Palavras ---------- */
 #pal .grupo{margin-top:30px;scroll-margin-top:20px}
 #pal .gtopo{display:flex;align-items:center;gap:10px;min-height:16px}
-#pal .gapoio{margin-top:8px;color:var(--apagado);font-size:12.5px}
 #pal .padd{display:flex;gap:8px;margin-top:12px}
 #pal .padd .campo{flex:1}
 #pal .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
@@ -351,7 +350,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
   display:grid;place-items:center;flex:none;width:26px;height:26px;border:0;border-radius:7px;background:none;
   color:var(--apagado);font-size:16px;line-height:1;cursor:pointer;transition:transform 140ms var(--curva);
 }
-#pal .tirar:active{transform:scale(.92)}
+#pal .tirar:active{transform:scale(.97)}
 #pal .uso{display:flex;align-items:center;gap:14px;margin-top:14px}
 #pal .uso-barra{flex:1;min-width:60px;height:2px;overflow:hidden;background:var(--linha)}
 #pal .uso-barra i{
@@ -374,8 +373,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 
 /* ---------- Escrita ---------- */
 .esc-cab,.aju-cab{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:30px}
-.esc-cab+.esc-apoio{margin-top:6px}
-.esc-apoio{color:var(--apagado);font-size:12.5px}
+.esc-cab+.apoio{margin-top:6px}
 #esc .linhas{margin-top:12px}
 #esc .msg{margin-top:8px}
 .esc-modo{
@@ -383,7 +381,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
   cursor:pointer;
 }
 .esc-modo i{
-  flex:none;width:18px;height:18px;margin-right:2px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--contorno);
+  flex:none;width:18px;height:18px;margin-right:2px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--apagado);
 }
 .esc-modo[aria-checked=true] i{box-shadow:inset 0 0 0 5px var(--azul)}
 .esc-modo:active i{transform:scale(.9)}
@@ -392,8 +390,9 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 }
 .esc-novo>.campo{flex:1;width:auto;min-width:140px}
 .esc-vazio{color:var(--apagado)}
-@media (hover:hover){.esc-modo:hover i{box-shadow:inset 0 0 0 1.5px var(--apagado)}
-  .esc-modo[aria-checked=true]:hover i{box-shadow:inset 0 0 0 5px var(--azul)}}
+@media (hover:hover){
+  .esc-modo:not([aria-checked=true]):hover i{box-shadow:inset 0 0 0 1.5px var(--texto)}
+}
 
 /* ---------- Ajustes ---------- */
 /* sem o respiro de cima: a régua presa (sticky) encosta no topo da área */
@@ -404,13 +403,18 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
   background:var(--fundo);border-bottom:1px solid var(--linha);
 }
 .aju-regua button{
-  display:inline-flex;align-items:center;min-height:30px;padding:0;border:0;background:none;color:var(--apagado);
+  display:inline-flex;align-items:center;min-height:30px;padding:0;border:0;border-radius:6px;background:none;
+  color:var(--apagado);
   font:500 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;cursor:pointer;
+  transition:transform 140ms var(--curva);
 }
+.aju-regua button:active{transform:scale(.97)}
 .aju-regua button:not([hidden])~button::before{content:'·';padding:0 12px;color:var(--apagado)}
 @media (hover:hover){.aju-regua button:hover{color:var(--texto)}}
-#aju>div:not(.aju-regua){scroll-margin-top:56px}
+/* o mesmo vale para o controle focado: sem isso o Tab o deixa debaixo da régua presa */
+#aju>div:not(.aju-regua),#aju>div:not(.aju-regua) :is(button,input,select){scroll-margin-top:56px}
 #aju .aju-cab{margin-top:28px}
+#aju-erro{margin-top:12px}
 #aju .linhas{margin-top:10px}
 /* o último grupo também precisa conseguir chegar ao topo pela régua e pelos nomes antigos */
 #aju>.aju-regua:not(.curta)~#sob{min-height:calc(100vh - 72px)}
@@ -424,7 +428,6 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .aju-barra i{
   display:block;height:100%;background:var(--azul);transform-origin:left;transition:transform 200ms var(--curva);
 }
-#aju .linha>.msg:empty{display:none}
 .aju-amostra{display:inline-block;width:9px;height:9px;margin-right:7px;border-radius:50%}
 .opcoes button[aria-pressed=true] .aju-amostra{box-shadow:0 0 0 1.5px var(--sobre-azul)}
 .aju-tela{
@@ -486,6 +489,7 @@ nav .cel-vivo{
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important}
+  .deslizante::-webkit-slider-thumb{transition:none!important}  /* o * não alcança este pseudo-elemento */
 }
 </style>
 </head>
@@ -563,7 +567,7 @@ nav .cel-vivo{
       <input class="campo" id="hbusca" placeholder="Buscar" aria-label="Buscar nos ditados">
       <button type="button" class="btn leve perigo" id="hlimpar">Apagar tudo</button>
     </div>
-    <p class="hnota">Ficam só neste computador, por 30 dias. O áudio não é guardado.</p>
+    <p class="apoio">Ficam só neste computador, por 30 dias. O áudio não é guardado.</p>
     <p class="msg err" id="herro" role="alert"></p>
     <div class="hcorpo" id="hcorpo" hidden>
       <div class="hlista" id="hlista"></div>
@@ -593,7 +597,7 @@ nav .cel-vivo{
     </div>
     <div class="grupo" id="g-regras">
       <div class="gtopo"><h2 class="rotulo">Suas regras</h2><span class="salvo" id="rsalvo" role="status"></span></div>
-      <p class="gapoio">Use \n para quebrar a linha. Vale antes dos comandos, sem diferenciar maiúsculas.</p>
+      <p class="apoio">Use \n para quebrar a linha. Vale antes dos comandos, sem diferenciar maiúsculas.</p>
       <div class="linhas" id="regras"></div>
       <div class="padd">
         <input class="campo" id="rq" maxlength="200" placeholder="Quando eu disser" aria-label="Quando eu disser">
@@ -609,14 +613,14 @@ nav .cel-vivo{
     <div class="esc-cab">
       <h2 class="rotulo" id="esc-modo-titulo">Modo padrão</h2><span class="salvo" id="esc-salvo" role="status"></span>
     </div>
-    <p class="esc-apoio">Se a IA falhar ou passar de 4 s, cola o texto como você falou.</p>
+    <p class="apoio">Se a IA falhar ou passar de 4 s, cola o texto como você falou.</p>
     <div class="linhas" id="esc-modos" role="radiogroup" aria-labelledby="esc-modo-titulo"></div>
     <p class="msg err" id="esc-msg-modo" role="alert"></p>
 
     <div class="esc-cab">
       <h2 class="rotulo">Por aplicativo</h2><span class="salvo" id="esc-salvo-apps" role="status"></span>
     </div>
-    <p class="esc-apoio">Vale quando o nome do programa em uso contém o texto (ex.: “outlook”, “code”).</p>
+    <p class="apoio">Vale quando o nome do programa em uso contém o texto (ex.: “outlook”, “code”).</p>
     <div class="linhas">
       <div id="esc-apps"></div>
       <div class="linha esc-novo">
@@ -652,6 +656,7 @@ nav .cel-vivo{
       <button type="button" data-g="key">Chave</button>
       <button type="button" data-g="sob">Sobre</button>
     </div>
+    <p class="msg err" id="aju-erro" role="alert"></p>
 
     <div id="som">
       <div class="aju-cab"><h2 class="rotulo">Som</h2><span class="salvo" id="aju-salvo-som" role="status"></span></div>
@@ -923,6 +928,59 @@ const rotuloAtalho = a => a.split('+').map(rotuloTecla).join(' + ');
 const desenharTeclas = (caixa, atalho) =>
   caixa.replaceChildren(...atalho.split('+').map(p => el('kbd', '', rotuloTecla(p))));
 
+function novoBotao(classe, texto, acao) {
+  const b = el('button', classe, texto);
+  b.type = 'button';
+  b.onclick = acao;
+  return b;
+}
+function nomeLinha(nome, apoio, tag = 'div') {
+  const caixa = el(tag, 'nome');
+  caixa.append(el('b', '', nome));
+  if (apoio) caixa.append(el('small', '', apoio));
+  return caixa;
+}
+// confirmação em 2 cliques que desarma sozinha em 4 s; devolve o "desarmar"
+function emDoisCliques(b, pergunta, acao) {
+  const rotulo = b.textContent;
+  let t = 0;
+  const desarmar = () => {
+    clearTimeout(t);
+    t = 0;
+    b.textContent = rotulo;
+    b.classList.remove('armado');
+  };
+  b.onclick = () => {
+    if (t) { desarmar(); acao(); return; }
+    b.textContent = pergunta;
+    b.classList.add('armado');
+    t = setTimeout(desarmar, 4000);
+  };
+  return desarmar;
+}
+// várias mudanças seguidas viram uma gravação só, com o `alvo` da última
+function juntando(espera, gravar) {
+  let t, pendente = {};
+  return (valores, ...alvo) => {
+    pendente = {...pendente, ...valores};
+    clearTimeout(t);
+    t = setTimeout(() => {
+      const enviar = pendente;
+      pendente = {};
+      gravar(enviar, ...alvo);
+    }, espera);
+  };
+}
+// recusado: relê o arquivo e repinta, para a tela não mostrar o que não valeu
+async function gravarAjustes(valores, salvo, msg, repintar) {
+  const r = await api('salvarAjustes', {valores}).catch(() => ({ok: false}));
+  if (r.ok) { msg.textContent = ''; selo(salvo); return true; }
+  await lerAjustes().catch(() => {});
+  repintar();
+  msg.textContent = r.erro || 'Não consegui salvar.';
+  return false;
+}
+
 async function copiar(texto) {
   try { await navigator.clipboard.writeText(texto); }
   catch (_) {
@@ -963,6 +1021,7 @@ function ir(nome) {
   let [p, grupo] = ROTAS[nome] || ROTAS.voc;
   if (botao(p).hidden) { p = document.querySelector('nav button:not([hidden])').dataset.p; grupo = undefined; }
   mostrarSecao(p, grupo);
+  SECOES[p]?.chegar?.(grupo);
 }
 function esconderSecao(p) {
   botao(p).hidden = true;
@@ -991,7 +1050,7 @@ async function lerAjustes() {
 let ajustesProntos;  // promessa da primeira leitura
 
 // Registro das seções: `carregar` roda antes de a janela aparecer (falhou: a seção sai do trilho);
-// `abrir` roda a cada clique no trilho.
+// `abrir` roda a cada clique no trilho; `chegar(grupo)` quando `ir` leva até ela.
 const SECOES = {};
 
 document.querySelectorAll('nav button').forEach(b => {
@@ -1002,10 +1061,12 @@ document.querySelectorAll('nav button').forEach(b => {
 });
 document.addEventListener('click', e => {
   const alvo = e.target.closest('[data-abrir]');
-  if (alvo) api('abrir', {alvo: alvo.dataset.abrir});
+  if (alvo) api('abrir', {alvo: alvo.dataset.abrir}).catch(() => {});
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') TAURI ? TAURI.invoke('fechar') : window.close();
+  // o interruptor nativo só responde a Espaço
+  if (e.key === 'Enter' && !e.repeat && e.target.matches('input.interruptor')) e.target.click();
 });
 
 // ---------- Início ----------
@@ -1070,27 +1131,28 @@ async function resolverSugestao(sg, acao, b) {
     return;
   }
   if (x.vocab) { termos = x.vocab; desenharVocab(); }
+  const pos = [...$('isug-lista').children].indexOf(b.parentElement);
   await carregarInicio();
+  // a linha sumiu com o botão focado: o foco vai para a sugestão que ocupou o lugar
+  const resto = $('isug-lista').children;
+  (resto[Math.min(pos, resto.length - 1)]?.querySelector('button') || $('icopiar')).focus({preventScroll: true});
   if (x.vocab && termos.join(', ').length > limite) {
     $('imsg').textContent =
       `Vocabulário cheio: “${sg.termo}” ficou de fora do ditado. Remova um termo em Palavras.`;
   }
 }
 function linhaSugestao(sg) {
-  const linha = el('div', 'linha'), nome = el('div', 'nome');
+  const linha = el('div', 'linha');
   const motivo = sg.motivo === 'correcao'
     ? 'Você corrigiu para este termo' : `Apareceu ${sg.contagem} vezes nos últimos 30 dias`;
-  nome.append(el('b', '', sg.termo), el('small', '', motivo));
   const acao = (texto, classe, nomeAcao, dica) => {
-    const b = el('button', classe, texto);
-    b.type = 'button';
+    const b = novoBotao(classe, texto, () => resolverSugestao(sg, nomeAcao, b));
     b.title = dica;
     b.setAttribute('aria-label', `${texto} ${sg.termo}`);
-    b.onclick = () => resolverSugestao(sg, nomeAcao, b);
     return b;
   };
   linha.append(
-    nome,
+    nomeLinha(sg.termo, motivo),
     acao('Aceitar', 'btn', 'aceitar', 'Leva o termo para o vocabulário'),
     acao('Ignorar', 'btn leve', 'ignorar', 'Não sugere de novo'),
   );
@@ -1101,7 +1163,7 @@ async function carregarInicio() {
   const r = await api('inicio');
   atalhosNoInicio();
   $('imsg').textContent = '';
-  $('ierro').textContent = r.ok ? '' : r.erro;
+  $('ierro').textContent = r.ok ? '' : r.erro || 'Não consegui ler o histórico.';
   $('ivazio').hidden = !r.ok || !r.vazio;
   $('icorpo').hidden = !r.ok || r.vazio;
   $('isug').hidden = !r.ok || !r.sugestoes.length;
@@ -1130,22 +1192,13 @@ const TECLAS_EXTRA = [
   ...Array.from({length: 12}, (_, i) => ['F' + (i + 1), 'f' + (i + 1)]),
   ['Espaço', 'space'],
 ];
-let tAtalho, pendente = {};
-
-function nomeLinha(nome, apoio) {
-  const caixa = el('div', 'nome');
-  caixa.append(el('b', '', nome));
-  if (apoio) caixa.append(el('small', '', apoio));
-  return caixa;
-}
 function criarAtalho([chave, nome, apoio, curto]) {
   const linha = el('div', 'linha atalho');
   linha.dataset.chave = chave;
-  const alterar = el('button', 'btn leve alterar', 'Alterar');
-  alterar.type = 'button';
+  const alterar = novoBotao('btn leve alterar', 'Alterar',
+    () => abrirAtalho(alterar.getAttribute('aria-expanded') === 'true' ? null : linha));
   alterar.setAttribute('aria-expanded', 'false');
   alterar.setAttribute('aria-label', `Alterar o atalho de ${curto}`);
-  alterar.onclick = () => abrirAtalho(alterar.getAttribute('aria-expanded') === 'true' ? null : linha);
 
   const edicao = el('div', 'edicao cartao');
   edicao.hidden = true;
@@ -1153,13 +1206,11 @@ function criarAtalho([chave, nome, apoio, curto]) {
   opcoes.setAttribute('role', 'group');
   opcoes.setAttribute('aria-label', `Teclas do atalho de ${curto}`);
   Object.entries(NOMES_MOD).forEach(([m, rotulo]) => {
-    const b = el('button', 'mod', rotulo);
-    b.type = 'button';
-    b.dataset.m = m;
-    b.onclick = () => {
+    const b = novoBotao('mod', rotulo, () => {
       b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
       trocarAtalho(linha);
-    };
+    });
+    b.dataset.m = m;
     opcoes.append(b);
   });
   const tecla = el('select', 'seletor');
@@ -1214,20 +1265,8 @@ function trocarAtalho(linha) {
   preencherAtalhos();
   salvarAtalho({[linha.dataset.chave]: teclas.join('+')}, linha);
 }
-function salvarAtalho(valores, linha) {
-  pendente = {...pendente, ...valores};  // várias mudanças seguidas viram uma gravação só
-  clearTimeout(tAtalho);
-  tAtalho = setTimeout(async () => {
-    const enviar = pendente;
-    pendente = {};
-    const r = await api('salvarAjustes', {valores: enviar});
-    if (r.ok) { linha.querySelector('.msg').textContent = ''; selo(linha.querySelector('.salvo')); return; }
-    // o que foi recusado não vale: volta ao que está gravado
-    await lerAjustes().catch(() => {});
-    preencherAtalhos();
-    linha.querySelector('.msg').textContent = r.erro || 'Não consegui salvar os ajustes.';
-  }, 250);
-}
+const salvarAtalho = juntando(250, (valores, linha) =>
+  gravarAjustes(valores, linha.querySelector('.salvo'), linha.querySelector('.msg'), preencherAtalhos));
 async function iniciarAtalhos() {
   await ajustesProntos;
   const maos = el('div', 'linha'), teclas = el('div', 'teclas');
@@ -1238,13 +1277,13 @@ async function iniciarAtalhos() {
 }
 SECOES.ata = {carregar: iniciarAtalhos};
 
-// ---------- Histórico (tarefa 2): registrar SECOES.hist ----------
+// ---------- Histórico ----------
 const HIST_IDIOMA = {pt: 'Português', en: 'Inglês', auto: 'Automático'};
 const HIST_MODO = {
   literal: 'Literal', revisado: 'Revisado', formal: 'Formal (e-mail)', whatsapp: 'WhatsApp',
   ingles: 'Inglês (traduzido)', comando: 'Ei Renan',
 };
-let hItens = [], hSel = null, tBusca, hConfirma = false, hConfirmaTudo = 0;
+let hItens = [], hSel = null, tBusca, hConfirma = false;
 let hTroca = null;  // troca detectada ao salvar uma correção: {id, de, para, feito, nova}
 let hRascunho = {};  // id → texto em edição: sobrevive à busca e à troca de seção
 
@@ -1261,19 +1300,13 @@ function trocaDe(antes, depois) {
   const de = miolo(a.slice(i, a.length - j)), para = miolo(b.slice(i, b.length - j));
   return !para.length || para.length > 4 || de.length > 6 ? null : {de: de.join(' '), para: para.join(' ')};
 }
-function botaoHist(classe, texto, acao) {
-  const b = el('button', classe, texto);
-  b.type = 'button';
-  b.onclick = acao;
-  return b;
-}
 function marcarItem() {
   $('hlista').querySelectorAll('.hitem').forEach(b => b.setAttribute('aria-current', Number(b.dataset.id) === hSel));
 }
 function desenharLista() {
   let dia = '';
   $('hlista').replaceChildren(...hItens.flatMap(it => {
-    const b = botaoHist('hitem', undefined, () => {
+    const b = novoBotao('hitem', undefined, () => {
       if (hSel === it.id) return;
       hSel = it.id;
       hConfirma = false;
@@ -1318,7 +1351,7 @@ function desenharDetalhe() {
   aviso.id = 'hmsg';
   aviso.setAttribute('role', 'status');
 
-  const salvar = botaoHist('btn principal', 'Salvar correção', async () => {
+  const salvar = novoBotao('btn principal', 'Salvar correção', async () => {
     salvar.disabled = true;
     const novo = texto.value;
     const r = await api('hEditar', {id: it.id, texto: novo});
@@ -1327,6 +1360,7 @@ function desenharDetalhe() {
     hTroca = t && {...t, id: it.id, nova: true};
     delete hRascunho[it.id];
     await carregarHist();
+    focarDetalhe();
     if ($('hsalvo')) selo($('hsalvo'));
   });
   const mudou = () => {
@@ -1336,17 +1370,21 @@ function desenharDetalhe() {
   mudou();
   texto.oninput = mudou;
 
-  const copiarB = botaoHist('btn', 'Copiar', async () => {
+  const copiarB = novoBotao('btn', 'Copiar', async () => {
     await copiar(texto.value);
     avisoHist('Copiado.');
   });
-  const excluir = botaoHist('btn perigo', 'Excluir', async () => {
+  copiarB.id = 'hcopiar';
+  const excluir = novoBotao('btn perigo', 'Excluir', async () => {
     if (!hConfirma) { armarExclusao(true); return; }
     const r = await api('hExcluir', {id: it.id});
     delete hRascunho[it.id];
-    hSel = null;
+    // excluído: abre e foca o seguinte (ou o anterior, se era o último)
+    const pos = hItens.indexOf(it);
+    if (r.ok) hSel = (hItens[pos + 1] || hItens[pos - 1])?.id ?? null;
     hConfirma = false;
     await carregarHist();
+    (hItens.length ? $('hlista').querySelector('[aria-current=true]') : $('hbusca')).focus();
     if (!r.ok) avisoHist(r.erro || 'Não consegui excluir.', true);
   });
   excluir.id = 'hexcluir';
@@ -1358,6 +1396,8 @@ function desenharDetalhe() {
   armarExclusao(hConfirma);
   if (hTroca && hTroca.id === it.id) desenharTroca(caixa);
 }
+// o botão usado some quando o detalhe é redesenhado: sem isto o foco cai no body
+const focarDetalhe = () => $('hcopiar')?.focus({preventScroll: true});
 function armarExclusao(armado) {
   hConfirma = armado;
   const b = $('hexcluir');
@@ -1382,13 +1422,14 @@ function desenharTroca(caixa) {
   else if (termos.some(x => x.toLowerCase() === para.toLowerCase())) {
     texto.textContent += ' · já está no vocabulário.';
   } else {
-    linha.append(botaoHist('btn', 'Adicionar ao vocabulário', () => {
+    linha.append(novoBotao('btn', 'Adicionar ao vocabulário', () => {
       addTermo(para);
       hTroca.feito = true;
       desenharDetalhe();
+      focarDetalhe();
     }));
   }
-  linha.append(botaoHist('btn leve', 'Dispensar', () => { hTroca = null; desenharDetalhe(); }));
+  linha.append(novoBotao('btn leve', 'Dispensar', () => { hTroca = null; desenharDetalhe(); focarDetalhe(); }));
   caixa.append(linha);
   caixa.scrollTop = caixa.scrollHeight;
 }
@@ -1419,36 +1460,21 @@ $('hbusca').oninput = () => {
     carregarHist();
   }, 200);
 };
-function desarmarTudo() {
-  clearTimeout(hConfirmaTudo);
-  hConfirmaTudo = 0;
-  $('hlimpar').textContent = 'Apagar tudo';
-  $('hlimpar').classList.remove('armado');
-}
-$('hlimpar').onclick = async () => {
-  if (!hConfirmaTudo) {
-    $('hlimpar').textContent = 'Confirmar: apagar todos';
-    $('hlimpar').classList.add('armado');
-    hConfirmaTudo = setTimeout(desarmarTudo, 4000);
-    return;
-  }
-  desarmarTudo();
+emDoisCliques($('hlimpar'), 'Confirmar: apagar todos', async () => {
   await api('hApagar', {});
   hRascunho = {};
   hSel = null;
   await carregarHist();
-};
+});
 SECOES.hist = {carregar: carregarHist, abrir: () => carregarHist().catch(() => {})};
 
-// ---------- Palavras: vocabulário, comandos falados e regras (tarefa 2): registrar SECOES.pal ----------
+// ---------- Palavras: vocabulário, comandos falados e regras ----------
 let tVocab, regras = [];
 
 function botaoTirar(rotulo, acao) {
-  const b = el('button', 'tirar', '×');
-  b.type = 'button';
+  const b = novoBotao('tirar', '×', acao);
   b.title = 'Remover';
   b.setAttribute('aria-label', rotulo);
-  b.onclick = acao;
   return b;
 }
 function desenharVocab(novo) {
@@ -1481,7 +1507,7 @@ function desenharVocab(novo) {
 function salvarVocab() {
   clearTimeout(tVocab);
   tVocab = setTimeout(async () => {
-    const r = await api('vocab', {termos});
+    const r = await api('vocab', {termos}).catch(() => ({ok: false}));
     $('vmsg').textContent = r.ok ? '' : r.erro || 'Não consegui salvar o vocabulário.';
     if (r.ok) selo($('vsalvo'));
   }, 300);
@@ -1517,16 +1543,13 @@ function desenharComandos() {
     chaveador.dataset.chave = chave;
     chaveador.checked = aj.comandos[chave] !== false;
     chaveador.onchange = async () => {
-      const r = await api('salvarAjustes', {valores: {comandos: {[chave]: chaveador.checked}}});
-      if (r.ok) {
-        aj.comandos[chave] = chaveador.checked;
-        $('cmsg').textContent = '';
-        selo($('csalvo'));
-        return;
+      const valor = chaveador.checked;
+      // repinta no lugar: redesenhar as linhas tiraria o foco do teclado
+      const repintar = () => $('cmds').querySelectorAll('input')
+        .forEach(c => { c.checked = aj.comandos[c.dataset.chave] !== false; });
+      if (await gravarAjustes({comandos: {[chave]: valor}}, $('csalvo'), $('cmsg'), repintar)) {
+        aj.comandos[chave] = valor;
       }
-      chaveador.checked = !chaveador.checked;
-      await lerAjustes().then(desenharComandos).catch(() => {});
-      $('cmsg').textContent = r.erro || 'Não consegui salvar.';
     };
     linha.append(nomeLinha(`“${fala}”`, faz), chaveador);
     return linha;
@@ -1542,6 +1565,8 @@ function desenharRegras() {
       regras.splice(i, 1);
       desenharRegras();
       salvarRegras();
+      const vizinho = $('regras').querySelectorAll('.tirar')[Math.min(i, regras.length - 1)];
+      (vizinho || $('rq')).focus({preventScroll: true});
     });
     linha.append(el('span', '', r.quando), seta, el('span', '', r.escreva), tirar);
     return linha;
@@ -1583,21 +1608,22 @@ $('rq').onkeydown = $('re').onkeydown = e => { if (e.key === 'Enter') adicionarR
 
 async function carregarPalavras() {
   desenharVocab();
-  // aberta direto no vocabulário: o campo ganha o foco assim que aparece
-  if ((est.aba || 'voc') === 'voc') {
-    new IntersectionObserver(([e], o) => {
-      if (!e.isIntersecting) return;
-      o.disconnect();
-      $('novo').focus({preventScroll: true});
-    }).observe($('novo'));
-  }
   if (!TAURI) { $('g-cmd').hidden = $('g-regras').hidden = true; return; }
   await Promise.all([
-    ajustesProntos.then(desenharComandos).catch(() => { $('g-cmd').hidden = true; }),
-    lerRegras().catch(() => { $('g-regras').hidden = true; }),
+    ajustesProntos.then(desenharComandos, () => { $('cmsg').textContent = 'Não consegui ler os comandos falados.'; }),
+    lerRegras().catch(() => {
+      // sem a lista, adicionar gravaria por cima das regras que já existem
+      $('g-regras').querySelector('.padd').hidden = true;
+      $('rmsg').textContent = 'Não consegui ler suas regras.';
+    }),
   ]);
 }
-SECOES.pal = {carregar: carregarPalavras, abrir: () => $('novo').focus({preventScroll: true})};
+const focarTermo = () => $('novo')?.focus({preventScroll: true});
+SECOES.pal = {
+  carregar: carregarPalavras,
+  abrir: focarTermo,
+  chegar: grupo => { if (!grupo) focarTermo(); },
+};
 
 // ---------- Escrita ----------
 // Em função própria: os nomes daqui não podem colidir com os das outras seções.
@@ -1611,14 +1637,8 @@ SECOES.pal = {carregar: carregarPalavras, abrir: () => $('novo').focus({preventS
   ];
   const opcoesModo = sel => MODOS.forEach(([valor, nome]) => sel.append(new Option(nome, valor)));
 
-  async function gravar(valores, salvo, msg) {
-    const r = await api('salvarAjustes', {valores}).catch(() => ({ok: false}));
-    if (r.ok) { msg.textContent = ''; selo(salvo); return; }
-    await lerAjustes().catch(() => {});  // recusado: a tela volta ao que está no arquivo
-    desenharModos();
-    desenharApps();
-    msg.textContent = r.erro || 'Não consegui salvar.';
-  }
+  const gravar = (valores, salvo, msg) =>
+    gravarAjustes(valores, salvo, msg, () => { desenharModos(); desenharApps(); });
   function marcarModo(valor) {
     $('esc-modos').querySelectorAll('[role=radio]').forEach(b => {
       b.setAttribute('aria-checked', b.dataset.v === valor);
@@ -1632,13 +1652,10 @@ SECOES.pal = {carregar: carregarPalavras, abrir: () => $('novo').focus({preventS
     gravar({modo: valor}, $('esc-salvo'), $('esc-msg-modo'));
   }
   function linhaModo([valor, nome, apoio], i) {
-    const b = el('button', 'linha esc-modo'), caixa = el('span', 'nome');
-    b.type = 'button';
+    const b = novoBotao('linha esc-modo', undefined, () => escolherModo(valor));
     b.dataset.v = valor;
     b.setAttribute('role', 'radio');
-    caixa.append(el('b', '', nome), el('small', '', apoio));
-    b.append(caixa, el('i'));
-    b.onclick = () => escolherModo(valor);
+    b.append(nomeLinha(nome, apoio, 'span'), el('i'));
     b.onkeydown = e => {
       const passo = {ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1}[e.key];
       if (!passo) return;
@@ -1656,7 +1673,7 @@ SECOES.pal = {carregar: carregarPalavras, abrir: () => $('novo').focus({preventS
       $('esc-apps').replaceChildren(el('div', 'linha esc-vazio', 'Nenhum aplicativo: vale o modo padrão em todos.'));
       return;
     }
-    $('esc-apps').replaceChildren(...nomes.map(app => {
+    $('esc-apps').replaceChildren(...nomes.map((app, i) => {
       const linha = el('div', 'linha esc-app'), nome = el('div', 'nome', app);
       nome.title = app;
       const sel = el('select', 'seletor');
@@ -1664,10 +1681,14 @@ SECOES.pal = {carregar: carregarPalavras, abrir: () => $('novo').focus({preventS
       opcoesModo(sel);
       sel.value = aj.modos_apps[app];
       sel.onchange = () => { aj.modos_apps[app] = sel.value; salvarApps(); };
-      const tirar = el('button', 'btn leve', 'Remover');
-      tirar.type = 'button';
+      const tirar = novoBotao('btn leve', 'Remover', () => {
+        delete aj.modos_apps[app];
+        desenharApps();
+        salvarApps();
+        const resto = $('esc-apps').querySelectorAll('.btn');
+        (resto[Math.min(i, resto.length - 1)] || $('esc-app')).focus();
+      });
       tirar.setAttribute('aria-label', 'Remover ' + app);
-      tirar.onclick = () => { delete aj.modos_apps[app]; desenharApps(); salvarApps(); };
       linha.append(nome, sel, tirar);
       return linha;
     }));
@@ -1707,27 +1728,11 @@ SECOES.pal = {carregar: carregarPalavras, abrir: () => $('novo').focus({preventS
     if (g) $(g).scrollIntoView({block: 'start'});
   };
 
-  async function gravar(valores, salvo, msg) {
-    const r = await api('salvarAjustes', {valores}).catch(() => ({ok: false}));
-    if (r.ok) { msg.textContent = ''; selo(salvo); return true; }
-    await lerAjustes().catch(() => {});  // recusado: a tela volta ao que está no arquivo
-    pintar();
-    msg.className = 'msg err';
-    msg.textContent = r.erro || 'Não consegui salvar.';
-    return false;
-  }
-  // várias mudanças seguidas viram uma gravação só
   function fila(espera, salvo) {
-    let t, pendente = {};
+    const enviar = juntando(espera, (valores, msg) => gravarAjustes(valores, $(salvo), $(msg), pintar));
     return (valores, msg) => {
-      pendente = {...pendente, ...valores};
       Object.assign(aj, valores);
-      clearTimeout(t);
-      t = setTimeout(() => {
-        const enviar = pendente;
-        pendente = {};
-        gravar(enviar, $(salvo), $(msg));
-      }, espera);
+      enviar(valores, msg);
     };
   }
   const salvarSom = fila(250, 'aju-salvo-som');
@@ -1895,7 +1900,7 @@ SECOES.pal = {carregar: carregarPalavras, abrir: () => $('novo').focus({preventS
   vivo.setAttribute('role', 'img');
   vivo.setAttribute('aria-label', 'celular ao vivo');
   botao('aju').append(vivo);
-  let celConfirma = 0, celVivo = false, celRitmo, celUltima = 0, celLendo = false;
+  let celVivo = false, celRitmo, celUltima = 0, celLendo = false;
   function relogio(s) {
     s = Math.max(0, Math.floor(s));
     const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
@@ -1937,12 +1942,6 @@ SECOES.pal = {carregar: carregarPalavras, abrir: () => $('novo').focus({preventS
     $('cel-par').hidden = !r.qr || celVivo;  // já pareado e falando: o QR sai do caminho
     if (r.qr && $('cel-qr').getAttribute('src') !== r.qr) $('cel-qr').src = r.qr;
   }
-  function desarmarCel() {
-    clearTimeout(celConfirma);
-    celConfirma = 0;
-    $('cel-novo').textContent = 'Novo código';
-    $('cel-novo').classList.remove('armado');
-  }
   async function gravarCel(valores) {
     const r = await api('salvarAjustes', {valores}).catch(() => ({ok: false})), m = $('cel-msg');
     if (r.ok) { m.textContent = ''; selo($('aju-salvo-cel')); return true; }
@@ -1959,18 +1958,11 @@ SECOES.pal = {carregar: carregarPalavras, abrir: () => $('novo').focus({preventS
     if (!await gravarCel({microfone_ouvir: $('cel-ouvir').checked})) $('cel-ouvir').checked = !$('cel-ouvir').checked;
   };
   $('cel-saida').onchange = () => gravarCel({microfone_ouvir_saida: $('cel-saida').value});
-  $('cel-novo').onclick = async () => {
-    if (!celConfirma) {
-      $('cel-novo').textContent = 'Confirmar: trocar o código';
-      $('cel-novo').classList.add('armado');
-      celConfirma = setTimeout(desarmarCel, 4000);
-      return;
-    }
-    desarmarCel();
+  const desarmarCel = emDoisCliques($('cel-novo'), 'Confirmar: trocar o código', async () => {
     const r = await api('micNovaChave', {}).catch(() => ({})), m = $('cel-msg');
     m.className = 'msg ' + (r.ok ? 'ok' : 'err');
     m.textContent = r.ok ? 'Código novo. Pareie o celular de novo.' : 'Não consegui trocar o código. Veja o log.';
-  };
+  });
   async function iniciarCel() {
     // Ajustes aberta e recebendo: ~7 leituras por segundo para o medidor; senão 1 (o ponto no trilho segue)
     celRitmo = setInterval(() => {
@@ -2008,13 +2000,6 @@ SECOES.pal = {carregar: carregarPalavras, abrir: () => $('novo').focus({preventS
   }
   $('aju-salvar').onclick = salvarChave;
   $('aju-nova').onkeydown = e => { if (e.key === 'Enter') salvarChave(); };
-  // quem chega pela chave (Início, ou o app sem chave) já cai no campo
-  const irSemFoco = ir;
-  ir = nome => {
-    irSemFoco(nome);
-    if (nome === 'key') $('aju-nova')?.focus({preventScroll: true});
-  };
-
   // ----- sobre -----
   function pintarSobre() {
     $('aju-versao').textContent = 'v' + est.versao;
@@ -2050,6 +2035,9 @@ SECOES.pal = {carregar: carregarPalavras, abrir: () => $('novo').focus({preventS
       mostrarGrupo('som', comAjustes);
       mostrarGrupo('apar', comAjustes);
       $('aju-regua').classList.toggle('curta', !comAjustes);
+      if (TAURI && !comAjustes) {
+        $('aju-erro').textContent = 'Não consegui ler os ajustes: Som e Aparência ficam fora até reabrir a janela.';
+      }
       if (comAjustes) {
         iniciarSom();
         iniciarApar();
@@ -2057,36 +2045,55 @@ SECOES.pal = {carregar: carregarPalavras, abrir: () => $('novo').focus({preventS
         offline();
       }
       if (TAURI) await iniciarCel();
-      // com a fonte de reserva as linhas são mais altas: a rota rolaria até o grupo errado
-      await Promise.all(['14px Geist', '12px "Geist Mono"'].map(f => document.fonts.load(f))).catch(() => {});
     },
     abrir: () => { if (TAURI) lerCel().catch(() => {}); },
+    // quem chega pela chave (Início, ou o app sem chave) já cai no campo
+    chegar: grupo => { if (grupo === 'key') $('aju-nova')?.focus({preventScroll: true}); },
   };
 })();
 
 // ---------- partida ----------
 // A janela só aparece (`mostrar`) depois de estado, tema e Início desenhados, sem piscar.
 const SO_TAURI = ['inicio', 'hist', 'esc', 'ata'];  // o modo antigo não tem esses comandos
+// Sem `estado` não há o que mostrar, e um controle vazio gravaria por cima do que existe.
+function semResposta() {
+  $('pe').className = 'pe aviso';
+  $('pe').replaceChildren(el('i'), 'Sem resposta');
+  Object.keys(SECOES).forEach(p => delete SECOES[p]);
+  document.querySelectorAll('.pane').forEach(s => {
+    const aviso = el('div', 'vazio');
+    aviso.setAttribute('role', 'alert');
+    aviso.append(el('b', '', 'Não consegui falar com o RenanTalk.'), 'Feche a janela e abra de novo.');
+    s.replaceChildren(el('h1', 'titulo', botao(s.id).textContent.trim()), aviso);
+  });
+  mostrarSecao('pal');
+}
 async function partir() {
   if (!TAURI) SO_TAURI.forEach(esconderSecao);
+  // com a fonte de reserva as linhas são mais altas e `ir` rolaria até o grupo errado; 300 ms no máximo
+  const fontes = Promise.all(['14px Geist', '12px "Geist Mono"'].map(f => document.fonts.load(f))).catch(() => {});
   try {
     if (TAURI) {
       ajustesProntos = lerAjustes();
       ajustesProntos.catch(() => {});  // quem depende trata
     }
     est = await api('estado');
+    if (!Array.isArray(est.vocab)) throw new Error('sem estado');
     termos = est.vocab;
     limite = est.limite;
     mostrarEstado();
     await Promise.all(Object.entries(SECOES)
       .filter(([p]) => !botao(p).hidden)
       .map(([p, s]) => Promise.resolve().then(s.carregar).catch(() => esconderSecao(p))));
+    await Promise.race([fontes, new Promise(ok => setTimeout(ok, 300))]);
     ir(est.aba || 'voc');  // a janela Tauri recebe 'inicio' por padrão
+  } catch (_) {
+    semResposta();  // a casca continua de pé e diz o que houve
   } finally {
     TAURI?.invoke('mostrar');  // mesmo se algo falhar: janela que não abre é pior
   }
 }
-partir().catch(() => ir('voc'));  // backend sem resposta: a casca continua de pé
+partir();
 if (!TAURI) {  // modo antigo: avisa o servidor Python que a janela segue aberta
   setInterval(() => fetch('api/ping').catch(() => {}), 2000);
   addEventListener('pagehide', () => navigator.sendBeacon('api/fim', ''));

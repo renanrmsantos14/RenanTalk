@@ -12,14 +12,16 @@ Referência visual: `docs/features/ui-console/prints/prototipo.png` (e `prototip
 | Superfície 2 (tecla, botão) | `#1F2126` | `#ECEEF1` |
 | Linha / contorno de tecla | `#25272D` / `#30333A` | `#DCDFE4` / `#C9CDD4` |
 | Texto / apagado | `#F2F3F5` / `#8D929B` | `#111317` / `#5C626C` |
-| Azul-luz / texto sobre ele | `#5AA2FF` / `#05101F` | `#1F6FEB` / `#FFFFFF` |
-| Certo / aviso / erro | `#4ADE80` / `#F5B94A` / `#FF5A66` | `#15803D` / `#8A5C00` / `#B42318` |
+| Azul-luz / texto sobre ele | `#5AA2FF` / `#05101F` | `#1D64D8` / `#FFFFFF` |
+| Certo / aviso / erro | `#4ADE80` / `#F5B94A` / `#FF5A66` | `#137A39` / `#8A5C00` / `#B42318` |
 
 - Azul-luz só no que está ligado ou ativo (seção atual, modificador marcado, interruptor, "hoje", selo SALVO, linha de luz)
   e na ação principal da tela, no máximo uma. Botão comum é tecla, não azul.
 - Aviso e erro nunca usam azul. As cores da luz do ditado (azul, verde, roxo, âmbar) são escolha do usuário e só
   aparecem na prévia dela.
 - Cor só por variável; nada fixo fora da tabela.
+- Contraste: todo texto dá 4,5:1 ou mais sobre fundo, superfície e superfície 2, nos dois temas. Marca que é a
+  única pista de um controle (anel do rádio desmarcado) usa o apagado, não o contorno, para dar 3:1.
 
 ## Tipo
 Geist no texto; Geist Mono nos rótulos em maiúsculas espaçadas (10,5 px, +0,1 em), nas leituras numéricas, nas teclas
@@ -36,7 +38,8 @@ e na marca `renan›talk`. Leitura de estado 60/600 (−0,05 em); título de se�
 ## Movimento
 Curva de saída `cubic-bezier(.23,1,.32,1)`, 120–200 ms, só `transform` e `opacity`. Botão aperta (`scale(.97)`).
 Trocar de seção não anima (ação frequente). `prefers-reduced-motion` zera tudo. A linha de luz no pé da janela é a
-assinatura: fixa, sem pulsar.
+assinatura: fixa, sem pulsar. Exceção: a barra de progresso do popup de atualização anima a largura (o script dele
+não foi tocado).
 
 ## Texto
 - No máximo uma linha de apoio por ajuste, e só quando muda o que a pessoa faz.
