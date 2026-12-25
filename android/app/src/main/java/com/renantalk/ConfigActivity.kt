@@ -373,13 +373,16 @@ class ConfigActivity : Activity() {
         if (faltam.isEmpty()) MicService.ligar(this) else requestPermissions(faltam.toTypedArray(), PEDIDO_MICROFONE_PC)
     }
 
-    /** Atalho do ícone sem PC pareado ou sem permissão: mostra a seção e pede o que falta. */
+    /**
+     * Atalho do ícone sem PC pareado ou sem permissão: só mostra a seção. Não liga o microfone,
+     * porque a tela é exportada e o extra pode vir de qualquer app; ligar é pelo botão.
+     */
     private fun tratarAtalhoMicrofone(intent: Intent) {
         if (!intent.getBooleanExtra(EXTRA_LIGAR_MICROFONE, false)) return
         intent.removeExtra(EXTRA_LIGAR_MICROFONE) // não repetir ao voltar para a tela
         rolagem.post { rolagem.smoothScrollTo(0, micCartao.top) }
         if (cofre.lerMicrofone().isEmpty()) Toast.makeText(this, "Leia o QR do PC para parear.", Toast.LENGTH_LONG).show()
-        else if (!MicService.ligado) ligarMicrofonePc()
+        else if (!MicService.ligado) Toast.makeText(this, "Toque em Ligar para usar o microfone no PC.", Toast.LENGTH_LONG).show()
     }
 
     /** Sem notificação dá para ligar (o botão da tela desliga); sem microfone, não. */

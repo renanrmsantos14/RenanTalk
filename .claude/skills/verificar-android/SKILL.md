@@ -26,6 +26,14 @@ description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, 
 - Cápsula larga sempre escura: o vidro só aparece quando ela já é quase um círculo.
 - Escrevendo e ✓ exigem fala real: peça ao Renan um ditado de verdade.
 
+## Ditado não se perde (aparelho)
+Lógica no CI (`RegrasTest.kt`): silêncio por tempo de voz (200 ms) e nova tentativa de envio.
+1. Campo de senha em foco, tocar na bolha → "Campo de senha…", sem vibrar REC nem gravar.
+2. Logcat: a vibração de início e a luz vêm depois de `microfone abriu em N ms`.
+3. Modo avião, ditar → "Toque para reenviar"; religar a rede e tocar no aviso → o texto entra. Sem tocar, o aviso some em 10 s. Fechar e abrir o teclado antes disso traz o aviso de volta.
+4. Toque na bolha durante o ✓ começa outro ditado; durante "Escrevendo…", depois de 0,6 s, cancela (sem oferta de reenvio).
+5. Deixar gravando 5 min → envia sozinho. Perda do microfone no meio não se provoca com facilidade: só conferir se acontecer.
+
 ## Microfone do celular (com o PC na mesma rede)
 Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lógica de pacote: `MicProtocoloTest.kt` no CI, com o vetor `docs/features/microfone-pc/vetor.txt` também lido por `tests/test_microfone.py`.
 1. Ler o QR com a câmera → o app abre pareado, com a seção do microfone e o botão "Ligar".
@@ -43,7 +51,7 @@ Aparecem depois de abrir o app uma vez na versão nova (são registrados na aber
 1. Segurar o ícone do RenanTalk → menu com "Mic PC · on/off" e "Acessib. · on/off", cada um com ícone próprio: círculo azul quando ligado, cinza riscado quando desligado. O estado tem que bater com o real (bolha e notificação do microfone).
 2. "Mic PC · off" com PC pareado e microfone permitido → aviso "Ligando o microfone do PC…", notificação "Microfone do PC ligado" e o PC passa a "Recebendo áudio", sem abrir a tela do app.
 3. Segurar o ícone de novo → agora "Mic PC · on" em azul. Tocar → aviso "Microfone do PC desligado", a notificação some e o menu volta a "Mic PC · off".
-4. Sem PC pareado (ou sem permissão de microfone) → abre o app na seção "Microfone do PC" e pede o QR (ou a permissão).
+4. Sem PC pareado (ou sem permissão de microfone) → abre o app na seção "Microfone do PC" e pede o QR (ou o toque em "Ligar", que pede a permissão). Intent externo com o extra `ligar_microfone_pc` também só rola até o cartão, sem ligar.
 5. "Acessib. · on" com a bolha ligada → a bolha some, o RenanTalk aparece desligado em Configurações > Acessibilidade e o menu passa a "Acessib. · off"; com ela já desligada → só o aviso "já está desligada".
 6. Repetir o passo 2 com o celular recém-desbloqueado e outro app aberto por cima (o microfone tem que ligar mesmo assim).
 7. Limite conhecido: se o Android matar o app ou segurar a atualização em segundo plano, o estado do menu pode ficar velho até abrir o app; abrir o app corrige. Estado errado com o app recém-aberto é falha.
