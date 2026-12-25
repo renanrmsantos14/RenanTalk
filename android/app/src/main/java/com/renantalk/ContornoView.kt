@@ -99,11 +99,12 @@ class ContornoView(contexto: Context) : View(contexto) {
         caminho.close()
         medida.setPath(caminho, false)
         comprimento = medida.length
-        // cores do desktop: CENTRO 120,170,255 · PONTA 37,99,235 · BRILHO 45,110,255 · NÉVOA 30,64,200
-        azul = arrayOf(gradiente(w, h, 0xFF78AAFF.toInt(), 0xFF2563EB.toInt()),
-            gradiente(w, h, 0xFF2D6EFF.toInt(), 0xFF2D6EFF.toInt()), gradiente(w, h, 0xFF1E40C8.toInt(), 0xFF1E40C8.toInt()))
-        vermelho = arrayOf(gradiente(w, h, 0xFFFECACA.toInt(), 0xFFFECACA.toInt()),
-            gradiente(w, h, 0xFFF87171.toInt(), 0xFFF87171.toInt()), gradiente(w, h, 0xFFDC2626.toInt(), 0xFFDC2626.toInt()))
+        // o azul-luz do Console: cheio embaixo, puxando para o fundo nas pontas e na névoa; erro é chapado
+        val luz = context.getColor(R.color.azul)
+        val funda = misturar(luz, context.getColor(R.color.fundo), 0.3f)
+        val erro = context.getColor(R.color.erro)
+        azul = arrayOf(gradiente(w, h, luz, funda), gradiente(w, h, luz, luz), gradiente(w, h, funda, funda))
+        vermelho = gradiente(w, h, erro, erro).let { arrayOf(it, it, it) }
     }
 
     /**

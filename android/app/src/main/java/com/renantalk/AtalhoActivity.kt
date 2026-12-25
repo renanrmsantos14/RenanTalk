@@ -87,7 +87,7 @@ class AtalhoActivity : Activity() {
             val bitmap = Bitmap.createBitmap(lado, lado, Bitmap.Config.ARGB_8888)
             val tela = Canvas(bitmap)
             val tinta = Paint(Paint.ANTI_ALIAS_FLAG)
-            tinta.color = if (ligado) contexto.getColor(R.color.azul) else CINZA
+            tinta.color = if (ligado) contexto.getColor(R.color.azul_atalho) else CINZA
             tela.drawCircle(lado / 2f, lado / 2f, lado / 2f, tinta)
             contexto.getDrawable(glifo)?.run {
                 setBounds(inicio, inicio, fim, fim)

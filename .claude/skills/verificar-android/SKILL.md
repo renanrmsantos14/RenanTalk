@@ -6,24 +6,32 @@ description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, 
 
 ## Cobre
 - `android/app/src/main/java/com/renantalk/`: `BolhaService.kt`, `IlhaView.kt`, `ContornoView.kt`, `Gravador.kt`, `Regras.kt`.
-- Microfone do celular: `MicService.kt`, `MicProtocolo.kt`, `ConfigActivity.kt` (pareamento e botão), `AtalhoActivity.kt` (atalhos de segurar o ícone), `Cofre.kt`, `AndroidManifest.xml`.
+- Microfone do celular: `MicService.kt`, `MicProtocolo.kt`, `ConfigActivity.kt` (pareamento e interruptor), `AtalhoActivity.kt` (atalhos de segurar o ícone), `Cofre.kt`, `AndroidManifest.xml`.
+- Tela do app: `ConfigActivity.kt` e `Pecas.kt` (peças do visual Console), `res/values/cores.xml` e `tema.xml`, `res/font/`.
+- Prova sem aparelho: `android/app/src/testDebug/` (prints pela JVM), `tools/ui-proof/` e `.github/workflows/ui-proof.yml` (emulador).
 
 ## Preparar
-- Build e testes de unidade só no CI (`testDebugUnitTest`, `assembleDebug`); não há Gradle local. O APK chega pelo release depois do merge; o Renan instala.
+- Build e testes de unidade no CI (`testDebugUnitTest`, `assembleDebug`); nas máquinas do Renan não há Gradle local. O APK chega pelo release depois do merge; o Renan instala.
 - adb pelo Tailscale: `adb connect <ip-tailscale>:5555` (veja a memória do projeto). Confira a versão: `adb shell dumpsys package com.renantalk | grep versionName`.
 - Campo de texto: abra uma nota nova no Mi Notas. **Nunca** teste em conversa do WhatsApp.
+
+## Sem aparelho (desenho e tela do app)
+Prova o desenho e os textos; fluidez, som e ditado de verdade só no aparelho (roteiro abaixo).
+1. Prints pela JVM (Robolectric + Roborazzi, só no `testDebug`): `./gradlew testDebugUnitTest --tests '*PrintTest' --rerun` grava em `android/app/build/prints/` a ilha em cada estado (`ilha-*`), o contorno (`contorno-*`) e a tela do app (`tela-*`), sobre fundo escuro e claro. Olhe os PNG: o teste grava, não compara. `ConfigChaveTest` trava a máscara do campo da chave.
+2. Emulador no GitHub: todo push em branch `claude/**`, `feat/**` ou `fix/**` que mexe em `android/**` roda a "Prova de UI" no Android 14 e no 15 (`tools/ui-proof/roteiro.sh`): tela recém-instalada, "Colar a chave" abrindo o teclado, cada linha aberta, vocabulário digitado com o teclado na tela, pareamento, bolha em cima do teclado, ilha gravando e o aviso ao soltar. Os prints vão para o branch `ui-proof-prints` e para um comentário no PR. Mudou texto da tela: as tabelas ficam no topo do roteiro.
+3. Cuidados do roteiro: com a bolha na tela ele lê as janelas por `dumpsys window` (o `uiautomator dump` suspende o serviço de acessibilidade); a ilha aberta precisa ter mais que o dobro da largura da pílula; o aviso é a janela que não recebe toque; o log `microfone abriu em N ms` prova a gravação.
 
 ## Roteiro
 1. Ache a bolha: `adb exec-out screencap -p > s.png` (fica sobre a barra do teclado).
 2. Zere as métricas: `adb shell dumpsys gfxinfo com.renantalk reset`.
-3. Segure em silêncio: `adb shell input swipe X Y X Y 2500`. Esperado: bolha → ilha (✕, ondas, relógio contando, ↑) → ao soltar, contorno vermelho + "Não ouvi voz. Fale mais perto." → volta à bolha de vidro.
+3. Segure em silêncio: `adb shell input swipe X Y X Y 2500`. Esperado: pílula "Ditar" (microfone azul) → ilha (✕, ondas azuis, relógio contando, ↑, contorno e halo azuis) → ao soltar, contorno da tela vermelho + aviso vermelho "Não ouvi voz. Fale mais perto." → volta à pílula "Ditar".
 4. Logo depois: `adb shell dumpsys gfxinfo com.renantalk framestats` (guarda só os últimos 120 quadros por janela). Por janela, o intervalo entre `IntendedVsync` seguidos deve ficar em ~8,3 ms (120 Hz); travada = intervalo > 50 ms no abrir ou no soltar.
 5. `adb logcat -d -s RenanTalk` mostra `microfone abriu em N ms`.
 6. Vídeo, se precisar ver o movimento: `adb shell screenrecord --size 720x1600 --time-limit 10 /sdcard/b.mp4` (sem `--bit-rate`: o encoder do POCO falha com err=-38).
 
 ## Esperado (v0.0.39+)
 - Nenhuma travada > 50 ms ao abrir ou soltar (antes: ~400 ms e ~140 ms, microfone abrindo/liberando na thread principal).
-- Cápsula larga sempre escura: o vidro só aparece quando ela já é quase um círculo.
+- Visual Console (`DESIGN.md`): cápsula sempre escura e opaca, parada sem azul no contorno. Avisos em legenda em pílula: texto claro (recado, como "Cancelado.") ou vermelho (erro), nunca azul.
 - Escrevendo e ✓ exigem fala real: peça ao Renan um ditado de verdade.
 
 ## Ditado não se perde (aparelho)
@@ -38,8 +46,8 @@ Lógica no CI (`RegrasTest.kt`): silêncio por tempo de voz (200 ms) e nova tent
 
 ## Microfone do celular (com o PC na mesma rede)
 Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lógica de pacote: `MicProtocoloTest.kt` no CI, com o vetor `docs/features/microfone-pc/vetor.txt` também lido por `tests/test_microfone.py`.
-1. Ler o QR com a câmera → o app abre pareado, com a seção do microfone e o botão "Ligar".
-2. Ligar e falar → notificação "Microfone do PC ligado"; a janela do PC diz "Recebendo áudio" e a barra de `CABLE Output` se mexe nas configurações de som.
+1. Ler o QR com a câmera → o app abre pareado, com a linha "Microfone do PC" aberta e o interruptor à direita dela.
+2. Ligar o interruptor e falar → notificação "Microfone do PC ligado"; a janela do PC diz "Recebendo áudio" e a barra de `CABLE Output` se mexe nas configurações de som.
    Falar baixo a ~30 cm e depois perto: o volume em `CABLE Output` fica parecido nos dois, sem picotar nem som metálico.
    Números sem celular: `python3 -m unittest tests.test_microfone` (`VozTratada` mede volume e ruído; `test_fila_*`, a rede).
 3. Apagar a tela por 1 min → o áudio continua.
@@ -53,7 +61,7 @@ Aparecem depois de abrir o app uma vez na versão nova (são registrados na aber
 1. Segurar o ícone do RenanTalk → menu com "Mic PC · on/off" e "Acessib. · on/off", cada um com ícone próprio: círculo azul quando ligado, cinza riscado quando desligado. O estado tem que bater com o real (bolha e notificação do microfone).
 2. "Mic PC · off" com PC pareado e microfone permitido → aviso "Ligando o microfone do PC…", notificação "Microfone do PC ligado" e o PC passa a "Recebendo áudio", sem abrir a tela do app.
 3. Segurar o ícone de novo → agora "Mic PC · on" em azul. Tocar → aviso "Microfone do PC desligado", a notificação some e o menu volta a "Mic PC · off".
-4. Sem PC pareado (ou sem permissão de microfone) → abre o app na seção "Microfone do PC" e pede o QR (ou o toque em "Ligar", que pede a permissão). Intent externo com o extra `ligar_microfone_pc` também só rola até o cartão, sem ligar.
+4. Sem PC pareado (ou sem permissão de microfone) → abre o app com a linha "Microfone do PC" aberta e pede o QR (ou o interruptor, que pede a permissão). Intent externo com o extra `ligar_microfone_pc` também só abre a linha, sem ligar.
 5. "Acessib. · on" com a bolha ligada → a bolha some, o RenanTalk aparece desligado em Configurações > Acessibilidade e o menu passa a "Acessib. · off"; com ela já desligada → só o aviso "já está desligada".
 6. Repetir o passo 2 com o celular recém-desbloqueado e outro app aberto por cima (o microfone tem que ligar mesmo assim).
 7. Limite conhecido: se o Android matar o app ou segurar a atualização em segundo plano, o estado do menu pode ficar velho até abrir o app; abrir o app corrige. Estado errado com o app recém-aberto é falha.

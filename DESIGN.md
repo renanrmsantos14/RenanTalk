@@ -33,7 +33,7 @@ e na marca `renan›talk`. Leitura de estado 60/600 (−0,05 em); título de se�
 - Ajuste é linha com filete de 1 px e altura mínima de 68 px; não há cartão em volta de cada ajuste. Cartão (canto 14,
   contorno de 1 px, sem sombra) só em bloco de leitura ou em edição aberta.
 - Tecla: canto 10, altura 36, contorno interno e base de 2 px. Pílula só em selo e na ilha.
-- Android: margem 22 dp, linha de 56 dp, campo com canto 20, ilha em pílula de 44 dp.
+- Android: margem 22 dp, linha de 56 dp, campo com canto 20, ilha em pílula de 44 dp. O app é só escuro.
 
 ## Movimento
 Curva de saída `cubic-bezier(.23,1,.32,1)`, 120–200 ms, só `transform` e `opacity`. Botão aperta (`scale(.97)`).
@@ -46,6 +46,14 @@ não foi tocado).
 - "Salva sozinho" não se escreve: o selo SALVO aparece ao gravar.
 - Rótulo mono nomeia o dado (`ESTADO`, `HOJE`, `ÚLTIMO · 14:32 · OUTLOOK`); sem subtítulo que repete o título.
 - Erro e ação sem volta mantêm o texto completo.
+
+## Android
+- Tela do app: marca, `ESTADO` com a leitura ("Pronto." ou o que falta), três selos, os passos que faltam (só o
+  primeiro em azul), o campo de teste com a pílula "Ditar" e cinco linhas que abrem ali mesmo, uma por vez
+  (Microfone do PC, Vocabulário, Chave Groq, Acessibilidade, Atualização). O valor de cada ajuste fica na própria linha.
+- Ilha: parada é a pílula "Ditar" (microfone azul); gravando cresce com ✕, ondas azuis, relógio mono e ↑ azul, com
+  contorno e halo azuis; escrevendo e ✓ são círculos. Sempre escura e opaca.
+- Aviso da ilha: pílula escura; só o erro ganha cor (vermelho, com o contorno da tela). Recado ("Cancelado.") é neutro.
 
 ## Organização da janela
 Início · Histórico · Palavras (vocabulário, suas regras, comandos falados) · Escrita · Atalhos ·
