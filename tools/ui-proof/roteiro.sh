@@ -198,7 +198,7 @@ ilha() {
   print "15-ilha-segurando" 0
   wait "$gesto"
   if aviso_na_tela; then nota "ok: aviso na tela ao soltar"; else falha "nenhum aviso na tela ao soltar"; fi
-  print "16-aviso-ao-soltar" 0.7
+  print "16-aviso-ao-soltar" 1.3 # o aviso dura 2,5 s
   abriu=$(adb logcat -d -s RenanTalk | grep -o "microfone abriu em [0-9]* ms")
   if [ -n "$abriu" ]; then nota "ok: gravou ($abriu)"; else falha "o microfone não abriu ao segurar a bolha"; fi
   if [ "${larga:-0}" -gt $(((x2 - x1) * 2)) ]; then nota "ok: a ilha abriu (${larga} px; bolha $((x2 - x1)) px)"
