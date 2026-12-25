@@ -91,9 +91,12 @@ nav button[aria-current=page] svg{color:var(--azul)}
   background:radial-gradient(closest-side,color-mix(in srgb,var(--azul) 40%,var(--texto)),var(--azul) 55%,transparent);
   box-shadow:0 0 22px 3px color-mix(in srgb,var(--azul) 45%,transparent);
 }
-main{min-width:0;min-height:0;overflow:hidden}
+main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+#alerta{margin:16px 36px 0;padding:10px 12px;border-radius:10px;background:var(--sup);box-shadow:inset 0 0 0 1px var(--aviso);user-select:text}
+#naofechou{position:fixed;right:18px;bottom:16px;z-index:5;max-width:440px;padding:10px 14px;border-radius:10px;background:var(--sup2);box-shadow:inset 0 0 0 1px var(--erro);color:var(--erro);pointer-events:none}
+#alerta[hidden],#naofechou[hidden]{display:none}
 /* toda seção rola: `main` corta o que passar (tests/test_ui.py confere) */
-.pane{display:none;height:100%;overflow:auto;padding:34px 36px 28px}
+.pane{display:none;flex:1;min-height:0;overflow:auto;padding:34px 36px 28px}
 .pane.on{display:block}
 .titulo{font:600 28px/1 var(--fonte);letter-spacing:-.035em}
 
@@ -529,6 +532,7 @@ nav .cel-vivo{
 </aside>
 
 <main>
+  <div id="alerta" role="alert" hidden></div>
   <section class="pane" id="inicio">
     <div class="topo">
       <div>
@@ -889,6 +893,7 @@ nav .cel-vivo{
     </div>
   </section>
 </main>
+<div id="naofechou" role="alert" hidden></div>
 <div class="luz-pe" aria-hidden="true"></div>
 
 <script>
@@ -923,7 +928,7 @@ let est = null;          // resposta de `estado`
 let aj = {};             // ajustes.json, lido uma vez (ver lerAjustes)
 let gravado = {};        // o que se sabe que está no arquivo: `aj` muda antes de a gravação responder
 let dispositivos = [];   // microfones, da mesma leitura
-let termos = [], limite = 850;  // vocabulário
+let termos = [], limite = 850, vocabFalhou = false;  // vocabulário
 
 const pad = n => String(n).padStart(2, '0');
 const chaveDia = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -1004,13 +1009,33 @@ function juntando(espera, gravar) {
   };
 }
 let saida;  // Esc de novo, com a gravação ainda no ar, espera a mesma resposta
-async function fechar() {
+async function fechar(conferir) {
   if (esperando.size) {
-    const gravacoes = Promise.allSettled([...esperando].map(despachar => despachar()));
-    saida = Promise.race([gravacoes, new Promise(ok => setTimeout(ok, 1000))]);  // a janela nunca fica presa
+    const gravacoes = Promise.all([...esperando].map(despachar => despachar())).catch(() => []);
+    saida = Promise.race([gravacoes, new Promise(ok => setTimeout(ok, 1000, []))]);  // a janela nunca fica presa
   }
-  await saida;
+  const feitas = await saida || [];
+  if (conferir === true && (vocabFalhou || feitas.some(r => r === false || r?.ok === false))) {
+    saida = undefined;
+    naoFechou('não consegui salvar a última mudança');
+    return;
+  }
   TAURI ? TAURI.invoke('fechar') : window.close();
+}
+function naoFechou(motivo) {
+  const a = $('naofechou');
+  a.textContent = 'Esc não fechou: ' + motivo + '.';
+  a.hidden = false;
+  clearTimeout(a.t);
+  a.t = setTimeout(() => { a.hidden = true; }, 5000);
+}
+// o que se perderia ao fechar: nada disso se grava sozinho
+function pendencia() {
+  if (Object.keys(hRascunho).length) return 'há uma correção não salva no Histórico';
+  if (vocabFalhou) return 'o vocabulário não foi gravado';
+  const campo = [['novo', 'em Palavras'], ['rq', 'em Palavras'], ['re', 'em Palavras'], ['esc-app', 'em Escrita'],
+    ['aju-nova', 'em Ajustes, Chave']].find(([id]) => $(id)?.value.trim());
+  return campo ? 'há texto digitado e não salvo ' + campo[1] : '';
 }
 // recusado: relê o arquivo e repinta, para a tela não mostrar o que não valeu
 async function gravarAjustes(valores, salvo, msg, repintar) {
@@ -1139,7 +1164,10 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !e.repeat) {  // segurar a tecla não passa do campo para a janela
     const campo = e.target.closest('input:not([type]), input[type=password], textarea, select');
-    if (!campo) fechar();
+    if (!campo) {
+      const motivo = pendencia();
+      if (motivo) naoFechou(motivo); else fechar(true);
+    }
     else if (campo.id === 'hbusca' && campo.value) {
       campo.value = '';
       campo.dispatchEvent(new Event('input'));
@@ -1615,13 +1643,14 @@ function desenharVocab(novo) {
 }
 const salvarVocab = juntando(300, async () => {
   const r = await api('vocab', {termos});
+  vocabFalhou = !r.ok;
   $('vmsg').textContent = r.ok ? '' : r.erro || 'Não consegui salvar o vocabulário.';
   if (r.ok) selo($('vsalvo'));
   return r;
 });
 // também usado pela "Troca" do Histórico
 function addTermo(v) {
-  if (!v || termos.some(t => t.toLowerCase() === v.toLowerCase())) return;
+  if (!v || v.startsWith('#') || termos.some(t => t.toLowerCase() === v.toLowerCase())) return;
   termos.push(v);
   desenharVocab(v);
   return salvarVocab();
@@ -1682,7 +1711,7 @@ function desenharRegras() {
 }
 async function lerRegras() {
   const r = await api('subLer');
-  if (!r.regras) throw new Error('sem regras');
+  if (!r.regras) throw new Error(r.erro || 'Não consegui ler suas regras.');
   regras = r.regras;
   desenharRegras();
   $('g-regras').querySelector('.padd').hidden = false;  // sem a lista, adicionar gravaria por cima das que existem
@@ -1723,7 +1752,7 @@ async function carregarPalavras() {
   if (!TAURI) { $('g-cmd').hidden = $('g-regras').hidden = true; return; }
   await Promise.all([
     ajustesProntos.then(desenharComandos, () => { $('cmsg').textContent = 'Não consegui ler os comandos falados.'; }),
-    lerRegras().catch(() => { $('rmsg').textContent = 'Não consegui ler suas regras.'; }),
+    lerRegras().catch(e => { $('rmsg').textContent = e.message; }),
   ]);
 }
 const focarTermo = () => $('novo').focus({preventScroll: true});
@@ -2128,7 +2157,7 @@ SECOES.pal = {
     const r = await api('chave', {chave});
     validando = false;
     m.className = 'msg ' + (r.ok ? 'ok' : 'err');
-    m.textContent = r.ok ? 'Chave salva. Já está em uso.' : r.erro || 'Não consegui validar agora.';
+    m.textContent = r.ok ? `Chave salva. Agora segure ${rotuloAtalho(aj.atalho_ditar || 'ctrl+win')}, fale e solte.` : r.erro || 'Não consegui validar agora.';
     if (r.ok) $('aju-nova').value = '';
     podeSalvar();
     if (!r.ok) return;
@@ -2221,6 +2250,11 @@ async function partir() {
     if (!Array.isArray(est.vocab)) throw new Error('sem estado');
     termos = est.vocab;
     limite = est.limite;
+    if (est.ilegiveis?.length) {
+      $('alerta').hidden = false;
+      $('alerta').textContent = est.ilegiveis.map(([nome, copia]) => nome + ' está ilegível' + (copia ? ` (cópia em ${nome}.bak)` : ''))
+        .join('; ') + '. Não vou gravar por cima: corrija o arquivo e reabra a janela.';
+    }
     mostrarEstado();
     ir(est.aba || 'voc');  // a janela Tauri recebe 'inicio' por padrão; se demorar, a seção se preenche à vista
     let mexeu = false;  // carga lenta: quem já clicou, rolou ou digitou fica onde está
