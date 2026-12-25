@@ -40,7 +40,7 @@ jobs:
         # os que não precisam de GTK nem de microfone; a suíte inteira roda na VM cloud e na máquina
         run: |
           python3 -m pip install -q --user --break-system-packages numpy soundfile cryptography segno
-          python3 -m unittest tests.test_performance tests.test_microfone -v
+          python3 -m unittest tests.test_performance tests.test_microfone tests.test_ui -v
       - name: Checar sintaxe do JavaScript das telas
         # um <script> quebrado deixa a tela parada sem erro visível (aconteceu no popup de atualização)
         run: |

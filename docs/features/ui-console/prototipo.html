@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RenanTalk · protótipo de UI (descartável)</title>
+<!-- PROTÓTIPO (referência visual, não é código do app). Direção A · Console, escolhida em 25/12/2026.
+     As direções B · Papel e C · Luz foram descartadas. Dados fictícios, nada é gravado. -->
+<style>
+@font-face{font-family:'Geist';src:url(../../../app/ui/fontes/geist-latin.woff2) format('woff2');font-weight:100 900}
+@font-face{font-family:'Geist Mono';src:url(../../../app/ui/fontes/geist-mono-latin.woff2) format('woff2');font-weight:100 900}
+
+*{box-sizing:border-box;margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{cursor:pointer}
+html{background:#D5D8DE}
+body{font:14px/1.45 Geist,system-ui,sans-serif;color:#15171A;padding:26px 30px 110px;min-width:1262px;-webkit-font-smoothing:antialiased}
+svg{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.variant{display:none}
+.variant.on{display:block}
+.pitch{width:1202px;margin:0 0 20px;display:grid;grid-template-columns:auto 1fr;gap:6px 18px;align-items:baseline}
+.pitch h1{font:650 24px/1.15 Geist;letter-spacing:-.025em}
+.pitch p{color:#4C525C;font-size:13.5px;max-width:860px}
+.pitch ul{grid-column:1/-1;list-style:none;padding:0;display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.pitch li{font:500 11px/1 'Geist Mono';letter-spacing:.04em;text-transform:uppercase;color:#3B404A;background:#E6E8EC;border-radius:99px;padding:7px 11px}
+.board{display:grid;grid-template-columns:800px 370px;gap:32px;align-items:start;width:1202px}
+.col{display:grid;gap:26px;justify-items:start}
+figcaption{font:500 11px/1 'Geist Mono';letter-spacing:.08em;text-transform:uppercase;color:#5E6570;margin:0 0 10px}
+.win{width:800px;height:580px;border-radius:10px;overflow:hidden;position:relative;box-shadow:0 18px 50px -14px rgba(20,24,32,.4),0 0 0 1px rgba(20,24,32,.14)}
+.phone{width:340px;height:700px;border-radius:40px;overflow:hidden;position:relative;margin:10px 15px;box-shadow:0 0 0 9px #0E0F12,0 0 0 10px #30333A,0 26px 50px -12px rgba(20,24,32,.5)}
+.pbar{height:40px;display:flex;align-items:center;justify-content:space-between;padding:6px 26px 0;font:600 13px Geist}
+.pbar span{display:flex;gap:5px;align-items:center}
+.pbar i{display:block;width:15px;height:9px;border-radius:2px;background:currentColor;opacity:.85}
+.pbar i+i{width:9px;border-radius:50%}
+.ilhas{width:370px;border-radius:16px;padding:22px 0;display:grid;gap:14px;justify-items:center}
+
+/* barra do protótipo (não faz parte do desenho) */
+.troca{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:4px;padding:6px;border-radius:99px;background:#101114;color:#fff;box-shadow:0 14px 40px -8px rgba(0,0,0,.55);font:500 13px Geist}
+.troca button{height:36px;min-width:36px;padding:0 14px;border-radius:99px;color:#A9AEB8;transition:background .15s ease,color .15s ease}
+.troca button:hover{color:#fff}
+.troca button.on{background:#fff;color:#101114}
+.troca button:active{transform:scale(.97)}
+.troca small{font:500 10.5px 'Geist Mono';letter-spacing:.08em;color:#70757F;padding:0 12px 0 8px;text-transform:uppercase}
+body.print .troca{display:none}
+body.print{padding-bottom:30px}
+body.resumo{display:flex;gap:30px;min-width:0;width:max-content}
+body.resumo .variant{display:block}
+body.resumo .pitch p,body.resumo .pitch ul,body.resumo .col+.col,body.resumo figure+figure,body.resumo figcaption{display:none}
+body.resumo .board,body.resumo .pitch{width:800px;display:block}
+body.resumo .pitch{margin-bottom:14px}
+
+/* ───────────────────────── A · CONSOLE ───────────────────────── */
+.a{background:#0A0B0D;color:#F2F3F5;font:14px/1.4 Geist,sans-serif;--k:#15161A;--k2:#1F2126;--ln:#25272D;--mu:#8D929B;--ac:#5AA2FF}
+.a-rot{font:500 10.5px/1 'Geist Mono';letter-spacing:.1em;text-transform:uppercase;color:var(--mu)}
+.a-marca{font:500 15px/1 'Geist Mono';letter-spacing:-.02em}
+.a-marca span{color:var(--ac)}
+.a kbd{display:inline-grid;place-items:center;min-width:42px;height:36px;padding:0 12px;border-radius:10px;background:var(--k2);box-shadow:inset 0 0 0 1px #30333A,0 2px 0 #040405;font:500 12.5px 'Geist Mono';color:#E9EBEF}
+.a-teclas{display:flex;gap:6px;align-items:center}
+.a-teclas em{font:500 12px 'Geist Mono';color:var(--mu);font-style:normal;margin-left:4px}
+.win.a{display:grid;grid-template-columns:176px 1fr}
+.a-rail{border-right:1px solid var(--ln);padding:24px 12px 18px;display:flex;flex-direction:column}
+.a-rail .a-marca{padding:0 10px}
+.a-rail nav{margin-top:28px;display:grid;gap:2px}
+.a-rail nav a{display:flex;align-items:center;gap:11px;height:36px;padding:0 10px;border-radius:9px;color:var(--mu);font-size:13.5px}
+.a-rail nav a.on{background:var(--k);color:#fff;box-shadow:inset 0 0 0 1px var(--ln);font-weight:550}
+.a-rail nav a.on svg{color:var(--ac)}
+.a-rail svg{width:16px;height:16px}
+.a-pe{margin-top:auto;padding:0 10px;display:flex;align-items:center;gap:9px;font:500 10.5px/1 'Geist Mono';letter-spacing:.1em;color:#C9CDD4}
+.a-pe i{width:6px;height:6px;border-radius:50%;background:var(--ac);box-shadow:0 0 10px 1px var(--ac)}
+.a-luz{position:absolute;left:0;right:0;bottom:0;height:2px;background:radial-gradient(closest-side,#BBD8FF,var(--ac) 55%,transparent);box-shadow:0 0 22px 3px rgba(90,162,255,.45)}
+.a-main{padding:34px 36px 0;min-width:0}
+.a-topo{display:flex;justify-content:space-between;align-items:flex-end}
+.a-leitura{font:600 60px/1 Geist;letter-spacing:-.05em;margin-top:12px}
+.a-segure{display:grid;justify-items:end;gap:11px}
+.a-segure kbd{height:44px;min-width:56px;font-size:14px;border-radius:12px}
+.a-nums{display:grid;grid-template-columns:repeat(3,1fr);margin-top:30px;border-top:1px solid var(--ln);border-bottom:1px solid var(--ln)}
+.a-nums>div{padding:17px 0 17px 22px;border-left:1px solid var(--ln)}
+.a-nums>div:first-child{border-left:0;padding-left:0}
+.a-nums b{font:500 30px/1 'Geist Mono';letter-spacing:-.05em;margin-top:11px;display:inline-block}
+.a-nums span{color:var(--mu);font-size:12.5px;margin-left:7px}
+.a-medidor{margin-top:24px}
+.a-barras{display:grid;grid-template-columns:repeat(7,1fr);gap:14px;margin-top:14px}
+.a-colu{display:flex;flex-direction:column-reverse;gap:3px}
+.a-colu i{height:6px;border-radius:2px;background:var(--k)}
+.a-colu i.c{background:#3D4149}
+.a-colu.hoje i.c{background:var(--ac);box-shadow:0 0 9px rgba(90,162,255,.45)}
+.a-colu small{font:500 10.5px 'Geist Mono';letter-spacing:.08em;color:var(--mu);text-transform:uppercase;margin-top:5px}
+.a-colu.hoje small{color:#fff}
+.a-ultimo{margin-top:24px;display:grid;grid-template-columns:1fr auto;gap:9px 20px;align-items:center;padding:16px 16px 16px 18px;background:var(--k);border-radius:14px;box-shadow:inset 0 0 0 1px var(--ln)}
+.a-ultimo p{font-size:15px;line-height:1.4}
+.a-tecla{height:36px;padding:0 15px;border-radius:10px;background:var(--k2);box-shadow:inset 0 0 0 1px #30333A,0 2px 0 #040405;font:500 13px Geist;grid-row:1/3;grid-column:2}
+.a-h{font:600 28px/1 Geist;letter-spacing:-.035em}
+.a-linhas{margin-top:20px;border-top:1px solid var(--ln)}
+.a-linha{display:flex;justify-content:space-between;align-items:center;gap:18px;min-height:68px;padding:12px 0;border-bottom:1px solid var(--ln)}
+.a-linha b{display:block;font:550 14.5px Geist}
+.a-linha span{color:var(--mu);font-size:12.5px}
+.a-linha.aberta{display:block;padding:16px 0 18px}
+.a-l1{display:flex;justify-content:space-between;align-items:center}
+.a-edit{display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding:12px;border-radius:14px;background:var(--k);box-shadow:inset 0 0 0 1px var(--ln)}
+.a-mods{display:flex;gap:6px;align-items:center}
+.a-mods button{height:34px;padding:0 13px;border-radius:9px;font:500 12.5px 'Geist Mono';color:var(--mu);box-shadow:inset 0 0 0 1px #30333A}
+.a-mods button.on{background:var(--ac);color:#05101F;box-shadow:none;font-weight:600}
+.a-mods button.sel{font-family:Geist;font-size:13px;color:#D8DBE0;padding-right:11px}
+.a-mods i{font-style:normal;color:var(--mu);padding:0 3px}
+.a-salvo{font:500 10.5px 'Geist Mono';letter-spacing:.1em;color:var(--ac);padding-right:6px}
+/* Android */
+.phone.a .pbar{color:#F2F3F5}
+.a-pc{padding:22px 22px 0}
+.a-pc .a-leitura{font-size:54px}
+.a-checks{display:flex;gap:6px;margin-top:16px}
+.a-checks span{font:500 10.5px/1 'Geist Mono';letter-spacing:.06em;text-transform:uppercase;color:#C9CDD4;padding:7px 9px;border-radius:99px;box-shadow:inset 0 0 0 1px var(--ln)}
+.a-checks span::before{content:'';display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--ac);margin-right:6px;vertical-align:1.5px}
+.a-campo{margin-top:22px;height:118px;border-radius:20px;background:var(--k);box-shadow:inset 0 0 0 1px var(--ln);padding:16px 18px;color:var(--mu);font-size:15px;position:relative}
+.a-campo .a-ilha{position:absolute;left:50%;bottom:-20px;transform:translateX(-50%)}
+.a-ilha{display:inline-flex;align-items:center;gap:9px;height:44px;padding:0 20px 0 15px;border-radius:99px;background:#17181C;color:#F2F3F5;font:600 15px Geist;box-shadow:inset 0 0 0 1px #33363D,0 8px 22px -6px #000}
+.a-ilha svg{width:18px;height:18px;color:var(--ac)}
+.a-ilha.g{gap:11px;padding:0 5px;width:268px;justify-content:space-between;box-shadow:inset 0 0 0 1px rgba(90,162,255,.5),0 0 24px -4px rgba(90,162,255,.5)}
+.a-ilha.g b{font:500 13px 'Geist Mono';color:#C9CDD4}
+.a-ilha .r{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--k2)}
+.a-ilha .r svg{color:#C9CDD4;width:15px;height:15px}
+.a-ilha .r.e{background:var(--ac)}
+.a-ilha .r.e svg{color:#05101F;stroke-width:2.4}
+.onda{display:flex;gap:3px;align-items:center;height:20px;flex:1;justify-content:center}
+.onda i{width:3px;border-radius:2px;background:currentColor}
+.a-pc .a-linhas{margin-top:42px}
+.a-pc .a-linha{min-height:56px;padding:8px 0}
+.a-pc .a-linha em{font-style:normal;color:var(--mu);font-size:13.5px}
+.lig{width:44px;height:26px;border-radius:99px;background:var(--ac);position:relative;flex:none}
+.lig::after{content:'';position:absolute;right:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff}
+.ilhas.a{background:#0A0B0D}
+
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-pal" viewBox="0 0 24 24"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></symbol>
+  <symbol id="i-esc" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+  <symbol id="i-ata" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></symbol>
+  <symbol id="i-aju" viewBox="0 0 24 24"><path d="M4 6h8M18 6h2M4 12h2M12 12h8M4 18h10M20 18h0"/><circle cx="15" cy="6" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="17" cy="18" r="2.2"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-busca" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+</svg>
+
+<!-- ═════════════ A ═════════════ -->
+<section class="variant" data-v="A" data-nome="Console">
+  <div class="pitch">
+    <h1>A · Console</h1>
+    <p>Instrumento de áudio: quase preto, leituras grandes, rótulos em mono e um só azul-luz. Mesma família do RenanSkip e do RenanRemote.</p>
+    <ul><li>Trilho lateral · 6 seções</li><li>Início = leitura de estado</li><li>Ajustes em linhas, sem cartões</li><li>Nasce escuro, com tema claro</li></ul>
+  </div>
+  <div class="board">
+    <div class="col">
+      <figure><figcaption>PC · Início</figcaption>
+        <div class="win a">
+          <aside class="a-rail">
+            <div class="a-marca">renan<span>›</span>talk</div>
+            <nav>
+              <a class="on"><svg><use href="#i-home"/></svg>Início</a>
+              <a><svg><use href="#i-hist"/></svg>Histórico</a>
+              <a><svg><use href="#i-pal"/></svg>Palavras</a>
+              <a><svg><use href="#i-esc"/></svg>Escrita</a>
+              <a><svg><use href="#i-ata"/></svg>Atalhos</a>
+              <a><svg><use href="#i-aju"/></svg>Ajustes</a>
+            </nav>
+            <div class="a-pe"><i></i>PRONTO</div>
+          </aside>
+          <main class="a-main">
+            <div class="a-topo">
+              <div><div class="a-rot">Estado</div><div class="a-leitura">Pronto.</div></div>
+              <div class="a-segure"><div class="a-teclas"><kbd>Ctrl</kbd><kbd>Win</kbd></div><div class="a-rot">Segure e fale</div></div>
+            </div>
+            <div class="a-nums">
+              <div><div class="a-rot">Hoje</div><b>412</b><span>palavras</span></div>
+              <div><div class="a-rot">Semana</div><b>2.846</b><span>palavras</span></div>
+              <div><div class="a-rot">Poupado</div><b>1:11</b><span>h na semana</span></div>
+            </div>
+            <div class="a-medidor"><div class="a-rot">Palavras por dia</div><div class="a-barras" data-vu="5,3,0,7,4,6,8"></div></div>
+            <div class="a-ultimo">
+              <div class="a-rot">Último · 14:32 · Outlook</div>
+              <button class="a-tecla">Copiar</button>
+              <p>Reunião com a diretoria às dez, levar o orçamento da van executiva.</p>
+            </div>
+          </main>
+          <div class="a-luz"></div>
+        </div>
+      </figure>
+      <figure><figcaption>PC · Atalhos</figcaption>
+        <div class="win a">
+          <aside class="a-rail">
+            <div class="a-marca">renan<span>›</span>talk</div>
+            <nav>
+              <a><svg><use href="#i-home"/></svg>Início</a>
+              <a><svg><use href="#i-hist"/></svg>Histórico</a>
+              <a><svg><use href="#i-pal"/></svg>Palavras</a>
+              <a><svg><use href="#i-esc"/></svg>Escrita</a>
+              <a class="on"><svg><use href="#i-ata"/></svg>Atalhos</a>
+              <a><svg><use href="#i-aju"/></svg>Ajustes</a>
+            </nav>
+            <div class="a-pe"><i></i>PRONTO</div>
+          </aside>
+          <main class="a-main">
+            <h2 class="a-h">Atalhos</h2>
+            <div class="a-linhas">
+              <div class="a-linha aberta">
+                <div class="a-l1"><div><b>Ditar</b><span>Segure, fale e solte</span></div><div class="a-teclas"><kbd>Ctrl</kbd><kbd>Win</kbd></div></div>
+                <div class="a-edit">
+                  <div class="a-mods"><button class="on">Ctrl</button><button>Alt</button><button>Shift</button><button class="on">Win</button><i>+</i><button class="sel">sem tecla extra ▾</button></div>
+                  <span class="a-salvo">SALVO</span>
+                </div>
+              </div>
+              <div class="a-linha"><div><b>Colar o último ditado</b></div><div class="a-teclas"><kbd>Alt</kbd><kbd>Win</kbd><kbd>V</kbd></div></div>
+              <div class="a-linha"><div><b>Traduzir para inglês</b><span>Fale em português, cola em inglês</span></div><div class="a-teclas"><kbd>Shift</kbd><kbd>Win</kbd></div></div>
+              <div class="a-linha"><div><b>Corrigir falando</b><span>Até 10 s depois de colar</span></div><div class="a-teclas"><kbd>Alt</kbd><kbd>Win</kbd><kbd>C</kbd></div></div>
+              <div class="a-linha"><div><b>Mãos livres</b><span>Dois toques travam a gravação</span></div><div class="a-teclas"><kbd>Ctrl</kbd><kbd>Win</kbd><em>×2</em></div></div>
+            </div>
+          </main>
+          <div class="a-luz"></div>
+        </div>
+      </figure>
+    </div>
+    <div class="col">
+      <figure><figcaption>Android · app</figcaption>
+        <div class="phone a">
+          <div class="pbar">9:41<span><i></i><i></i></span></div>
+          <div class="a-pc">
+            <div class="a-marca">renan<span>›</span>talk</div>
+            <div class="a-rot" style="margin-top:30px">Estado</div>
+            <div class="a-leitura">Pronto.</div>
+            <div class="a-checks"><span>Microfone</span><span>Aba</span><span>Chave</span></div>
+            <div class="a-campo">Fale aqui…<div class="a-ilha"><svg><use href="#i-mic"/></svg>Ditar</div></div>
+            <div class="a-linhas">
+              <div class="a-linha"><div><b>Microfone do PC</b><span>Conectado</span></div><div class="lig"></div></div>
+              <div class="a-linha"><b>Vocabulário</b><em>12 termos ›</em></div>
+              <div class="a-linha"><b>Chave Groq</b><em>…x4Kq ›</em></div>
+              <div class="a-linha"><b>Acessibilidade</b><em>Ligada ›</em></div>
+              <div class="a-linha"><b>Atualização</b><em>Em dia</em></div>
+            </div>
+          </div>
+        </div>
+      </figure>
+      <figure><figcaption>Android · ilha de ditado</figcaption>
+        <div class="ilhas a">
+          <div class="a-ilha"><svg><use href="#i-mic"/></svg>Ditar</div>
+          <div class="a-ilha g"><span class="r"><svg><use href="#i-x"/></svg></span><span class="onda" data-onda style="color:#5AA2FF"></span><b>0:02</b><span class="r e"><svg><use href="#i-up"/></svg></span></div>
+        </div>
+      </figure>
+    </div>
+  </div>
+</section>
+
+
+<script>
+const ordem = ['A'];
+const q = new URLSearchParams(location.search);
+if (q.get('print')) document.body.classList.add('print');
+if (q.get('resumo')) document.body.classList.add('resumo');
+
+function mostrar(v, gravar) {
+  if (!ordem.includes(v)) v = 'A';
+  document.querySelectorAll('.variant').forEach(s => s.classList.toggle('on', s.dataset.v === v));
+  document.querySelectorAll('.troca button').forEach(b => b.classList.toggle('on', b.dataset.ir === v));
+  if (gravar) { q.set('v', v); try { history.replaceState(null, '', '?' + q); } catch (e) {} }
+  atual = v;
+}
+let atual = 'A';
+document.querySelectorAll('.troca button').forEach(b => b.onclick = () => mostrar(b.dataset.ir, true));
+addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea,[contenteditable]')) return;
+  const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  if (d) mostrar(ordem[(ordem.indexOf(atual) + d + ordem.length) % ordem.length], true);
+});
+
+// medidor do Console: colunas de 8 segmentos
+const dias = ['sex', 'sáb', 'dom', 'seg', 'ter', 'qua', 'hoje'];
+document.querySelectorAll('[data-vu]').forEach(el => {
+  el.dataset.vu.split(',').forEach((n, i) => {
+    const c = document.createElement('div'); c.className = 'a-colu' + (i === 6 ? ' hoje' : '');
+    const r = document.createElement('small'); r.textContent = dias[i]; c.appendChild(r);
+    for (let k = 0; k < 8; k++) { const s = document.createElement('i'); if (k < +n) s.className = 'c'; c.appendChild(s); }
+    el.appendChild(c);
+  });
+});
+// onda da ilha gravando
+const alturas = [4, 6, 10, 16, 9, 14, 20, 12, 7, 15, 18, 8, 5, 11, 6, 4, 4, 4, 4, 4, 4, 4];
+document.querySelectorAll('[data-onda]').forEach(el => alturas.forEach((h, i) => {
+  const b = document.createElement('i'); b.style.height = h + 'px'; if (i > 14) b.style.opacity = .3; el.appendChild(b);
+}));
+mostrar(q.get('v') || 'A');
+</script>
+</body>
+</html>
