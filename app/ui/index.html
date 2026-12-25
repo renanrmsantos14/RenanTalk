@@ -1309,10 +1309,40 @@ function criarAtalho([chave, nome, apoio, curto]) {
 }
 // Mostra o que está em `aj` na linha: teclas, modificadores marcados e tecla extra.
 function preencherAtalho(linha) {
-  const partes = aj[linha.dataset.chave].split('+');
-  desenharTeclas(linha.querySelector('.teclas'), aj[linha.dataset.chave]);
+  const valor = aj[linha.dataset.chave], partes = valor ? valor.split('+') : [];
+  if (valor) desenharTeclas(linha.querySelector('.teclas'), valor);
+  else linha.querySelector('.teclas').replaceChildren(el('em', '', 'Desligado'));
   linha.querySelectorAll('.mod').forEach(b => b.setAttribute('aria-pressed', partes.includes(b.dataset.m)));
   linha.querySelector('select').value = partes.find(p => !NOMES_MOD[p]) || '';
+  if (!valor) avisarDesligado(linha);
+}
+// Mesmos padrões de config/src/main.rs (ATALHOS). Atalho contido em outro se confunde com ele e fica desligado ("").
+const ATALHO_PADRAO = {atalho_ditar: 'ctrl+win', atalho_colar: 'alt+win+v', atalho_traduzir: 'shift+win', atalho_corrigir: 'alt+win+c'};
+const conflitam = (a, b) => {
+  const ca = a.split('+'), cb = b.split('+');
+  return ca.every(x => cb.includes(x)) || cb.every(x => ca.includes(x));
+};
+// Diz com qual atalho o desligado se confundia e oferece uma combinação livre: o padrão com Alt e Ctrl trocados,
+// ou Ctrl + Alt + a tecla extra do padrão.
+function avisarDesligado(linha) {
+  const chave = linha.dataset.chave, padrao = ATALHO_PADRAO[chave], msg = linha.querySelector('.msg');
+  const outros = ATALHOS.filter(([c]) => c !== chave && aj[c]);
+  const culpado = outros.find(([c]) => conflitam(padrao, aj[c]));
+  const tecla = padrao.split('+').find(p => !NOMES_MOD[p]);
+  const trocado = Object.keys(NOMES_MOD)
+    .filter(m => padrao.split('+').includes(m === 'alt' ? 'ctrl' : m === 'ctrl' ? 'alt' : m))
+    .concat(tecla ? [tecla] : []).join('+');
+  const sugestao = [trocado, tecla ? 'ctrl+alt+' + tecla : '']
+    .find(s => s && s !== padrao && !outros.some(([c]) => conflitam(s, aj[c])));
+  msg.textContent = 'Desligado: se confundia com o atalho de '
+    + (culpado ? `${culpado[3]} (${rotuloAtalho(aj[culpado[0]])})` : 'outro') + '. ';
+  if (!sugestao) { msg.append('Escolha outra combinação em Alterar.'); return; }
+  msg.append(novoBotao('btn leve', 'Usar ' + rotuloAtalho(sugestao), () => {
+    aj[chave] = sugestao;
+    msg.textContent = '';
+    preencherAtalhos();
+    salvarAtalho({[chave]: sugestao}, linha);
+  }));
 }
 function preencherAtalhos() {
   document.querySelectorAll('.atalho').forEach(preencherAtalho);
