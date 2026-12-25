@@ -571,6 +571,10 @@ class Ditado(unittest.TestCase):
 
     def test_microfone_inexistente_abre_padrao_e_loga(self):
         d = self.d
+        try:
+            d.sd.query_devices(kind="input")
+        except d.sd.PortAudioError:
+            self.skipTest("máquina sem microfone: não há entrada padrão para abrir")
         d.fluxo, d.fluxo_mic = None, None
         with mock.patch.object(d.ajustes, "ler", return_value={"microfone": "Microfone que não existe"}):
             d.garantir_fluxo()
