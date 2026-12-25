@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- Ícone do RenanTalk: microfone branco sobre o azul do app. Fonte de todos os PNG/ICO (assets/gerar_icones.py).
-       Cópias à mão do mesmo desenho: app/ui/index.html (favicon e marca), app/ui/atualizando.html e
+       Cópias à mão do mesmo desenho: o favicon de app/ui/index.html e
        android/app/src/main/res/drawable/icone_frente.xml + icone_fundo.xml. -->
   <defs>
     <linearGradient id="fundo" x1="0" y1="0" x2="0" y2="1">
