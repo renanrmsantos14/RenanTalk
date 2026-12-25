@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class RegrasTest {
     private fun pcm(vararg amostras: Int) = ByteArray(amostras.size * 2).also { b ->
@@ -24,9 +25,62 @@ class RegrasTest {
     @Test fun silencioEhIgnorado() =
         assertEquals(Regras.Decisao.SILENCIO, Regras.decidir(pcm(100, -799, 500), 2.0))
 
+    /** 1 s de PCM mudo com `ms` de voz no nível `v` a partir do começo. */
+    private fun fala(ms: Int, v: Int = 800) = pcm(*IntArray(Regras.TAXA) { if (it < Regras.TAXA / 1000 * ms) v else 0 })
+
+    @Test fun estaloCurtoEhSilencio() =
+        assertEquals(Regras.Decisao.SILENCIO, Regras.decidir(fala(40, 30000), 1.0))
+
     @Test fun vozEhEnviada() {
-        assertEquals(Regras.Decisao.ENVIAR, Regras.decidir(pcm(100, -800), 0.4))
-        assertEquals(Regras.Decisao.ENVIAR, Regras.decidir(pcm(-32768), 1.0))
+        assertEquals(Regras.Decisao.ENVIAR, Regras.decidir(fala(300), 1.0))
+        assertEquals(Regras.Decisao.ENVIAR, Regras.decidir(fala(200, -32768), 1.0))
+        assertEquals(Regras.Decisao.SILENCIO, Regras.decidir(fala(180), 1.0))
+    }
+
+    /** Groq simulada: falha com os erros dados, na ordem, e depois responde. Devolve o que foi pedido. */
+    private fun groq(vararg erros: IOException, comFlac: Boolean = true): Pair<Result<String>, List<Boolean>> {
+        val pedidos = mutableListOf<Boolean>()
+        val r = runCatching {
+            Regras.comTentativas(comFlac) { flac ->
+                pedidos.add(flac)
+                erros.getOrNull(pedidos.size - 1)?.let { throw it }
+                "texto"
+            }
+        }
+        return r to pedidos
+    }
+
+    @Test fun umaFalhaDeRedeAindaEntregaOTexto() {
+        val (r, pedidos) = groq(IOException())
+        assertEquals("texto", r.getOrNull())
+        assertEquals(listOf(true, true), pedidos)
+    }
+
+    @Test fun duasFalhasDeRedeSobemOErro() {
+        val (r, pedidos) = groq(IOException(), IOException())
+        assertTrue(r.isFailure)
+        assertEquals(2, pedidos.size)
+    }
+
+    @Test fun erro5xxTentaDeNovoMasChaveErradaNao() {
+        assertEquals("texto", groq(Groq.Erro(503, "x")).first.getOrNull())
+        assertEquals(1, groq(Groq.Erro(401, "x")).second.size)
+    }
+
+    @Test fun flacRecusadoVoltaEmWav() {
+        val (r, pedidos) = groq(Groq.Erro(415, "x"))
+        assertEquals("texto", r.getOrNull())
+        assertEquals(listOf(true, false), pedidos)
+        assertEquals(1, groq(Groq.Erro(400, "x"), comFlac = false).second.size)
+    }
+
+    @Test fun canceladoNaoTentaDeNovo() {
+        var pedidos = 0
+        val r = runCatching {
+            Regras.comTentativas<String>(true, cancelado = { true }) { pedidos++; throw IOException() }
+        }
+        assertTrue(r.isFailure)
+        assertEquals(1, pedidos)
     }
 
     @Test fun promptIgualAoDesktop() =

@@ -23,6 +23,10 @@ class Gravador(
     private val aoNivel: (Float) -> Unit,
     /** Chamado na thread principal quando o microfone não abre, só se a gravação ainda é a atual. */
     private val aoFalhar: (Throwable) -> Unit,
+    /** Thread principal: o microfone abriu e já está gravando. */
+    private val aoAbrir: () -> Unit,
+    /** Thread principal: a gravação parou sozinha (true = limite de tempo; false = microfone perdido). */
+    private val aoInterromper: (Boolean) -> Unit,
 ) {
     class Gravacao(val pcm: ByteArray, val duracaoS: Double)
 
@@ -69,12 +73,14 @@ class Gravador(
         s.inicio = SystemClock.elapsedRealtime()
         s.abriu = true
         Log.i("RenanTalk", "microfone abriu em ${s.inicio - s.criada} ms")
+        principal.post { if (atual === s) aoAbrir() }
+        var limite = false
         try {
             val amostras = ShortArray(Regras.TAXA / 50) // 20 ms
             val bytes = ByteArray(amostras.size * 2)
             while (s.gravando) {
                 val n = rec.read(amostras, 0, amostras.size)
-                if (n < 0) break // microfone tomado no meio da gravação: para de ler em vez de girar em falso
+                if (n < 0) break // microfone perdido no meio da gravação: para de ler em vez de girar em falso
                 if (n == 0) continue
                 for (i in 0 until n) {
                     bytes[2 * i] = (amostras[i].toInt() and 0xFF).toByte()
@@ -82,12 +88,15 @@ class Gravador(
                 }
                 s.buffer.write(bytes, 0, n * 2)
                 aoNivel(Regras.nivel(amostras, n))
+                if (s.buffer.size() >= Regras.LIMITE_BYTES) { limite = true; break }
             }
         } finally {
             s.leuTudo.countDown()
-            rec.stop()
+            runCatching { rec.stop() } // microfone perdido: stop pode lançar
             rec.release()
         }
+        // saiu do laço sem ninguém pedir: avisa (parar() zera atual antes, então não dispara ao soltar)
+        if (s.gravando) principal.post { if (atual === s) aoInterromper(limite) }
     }
 
     fun fechar() {

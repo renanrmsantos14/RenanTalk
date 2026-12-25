@@ -195,6 +195,9 @@ class IlhaView(contexto: Context) : View(contexto) {
     /** Toque na área do ✕ (só existe com a ilha aberta). */
     fun tocouCancelar(x: Float) = modo == Modo.GRAVANDO && x < esq + 36 * dp
 
+    /** Toque em cima da cápsula (a janela aberta é bem mais larga que o círculo). */
+    fun tocouCapsula(x: Float) = x >= esq && x <= dir
+
     // alvo das bordas da cápsula; em campos para não alocar um Pair a cada quadro
     private var alvoEsq = 0f; private var alvoDir = 0f
 

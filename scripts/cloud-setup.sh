@@ -9,28 +9,39 @@ cd "$ROOT"
 
 # ---------- Pacotes do sistema ----------
 # GTK/cairo (python3-gi) não vêm do pip, e o sounddevice do PyPI não traz a PortAudio no Linux.
-# Os testes que carregam app/ditado.pyw precisam dos dois (rodam sem display e sem microfone).
+# Os testes que carregam app/ditado.pyw precisam dos dois e de um X: o xvfb (rodam sem tela e sem microfone).
 # Best effort: sem root/apt ou sem rede, o setup segue e a suíte acusa no resumo final.
-APT_PKGS="python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 libportaudio2"
-FALTA=""
-for p in $APT_PKGS; do dpkg -s "$p" >/dev/null 2>&1 || FALTA="$FALTA $p"; done
-# O nome do pacote do venv muda com a versão (python3.12-venv); o que importa é o ensurepip.
-/usr/bin/python3 -c "import ensurepip" >/dev/null 2>&1 || FALTA="$FALTA python3-venv"
-if [ -n "$FALTA" ]; then
+APT_PKGS="python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0 libportaudio2 xvfb xauth"
+instalar() {
+  [ $# -gt 0 ] || return 0
   if [ "$(id -u)" = 0 ] && command -v apt-get >/dev/null; then
     # dpkg --configure -a: um apt morto pelo timeout numa execução anterior deixa o dpkg travado.
-    { timeout 60 dpkg --configure -a; timeout 90 apt-get update -qq && DEBIAN_FRONTEND=noninteractive timeout 180 apt-get install -y -qq --no-install-recommends $FALTA; } >/dev/null 2>&1 \
-      || log "AVISO: apt não instalou:$FALTA"
+    { timeout 60 dpkg --configure -a; timeout 90 apt-get update -qq && DEBIAN_FRONTEND=noninteractive timeout 180 apt-get install -y -qq --no-install-recommends "$@"; } >/dev/null 2>&1 \
+      || log "AVISO: apt não instalou: $*"
   else
-    log "AVISO: faltam$FALTA e não há root/apt para instalar"
+    log "AVISO: faltam $* e não há root/apt para instalar"
   fi
-fi
+}
+FALTA=""
+for p in $APT_PKGS; do dpkg -s "$p" >/dev/null 2>&1 || FALTA="$FALTA $p"; done
+# shellcheck disable=SC2086
+instalar $FALTA
 
 # ---------- Python ----------
-# Python do sistema: é para ele que o apt compila o python3-gi; o venv enxerga esses pacotes.
+# O apt compila o python3-gi para o Python da distro, e /usr/bin/python3 pode apontar para outro
+# mais novo (3.13 sobre 3.12): usa o primeiro que importa gi e cairo. O venv enxerga esses pacotes.
+PY=/usr/bin/python3
+for c in /usr/bin/python3 /usr/bin/python3.[0-9] /usr/bin/python3.[0-9][0-9]; do
+  if [ -x "$c" ] && "$c" -c "import gi, cairo" >/dev/null 2>&1; then PY="$c"; break; fi
+done
+# O nome do pacote do venv acompanha o do Python (python3.12-venv); o que importa é o ensurepip.
+"$PY" -c "import ensurepip" >/dev/null 2>&1 || instalar "$(basename "$PY")-venv"
 # Um .venv sem pip (venv interrompido por falta de ensurepip) também é recriado, senão o pip falha para sempre.
-{ grep -qs '^include-system-site-packages = true' .venv/pyvenv.cfg && .venv/bin/python -m pip --version >/dev/null 2>&1; } || rm -rf .venv
-[ -x .venv/bin/python ] || /usr/bin/python3 -m venv --system-site-packages .venv
+# Idem um .venv de outra versão do Python, que não enxergaria o gi.
+VER='import sys; print(sys.version_info[:2])'
+{ grep -qs '^include-system-site-packages = true' .venv/pyvenv.cfg && .venv/bin/python -m pip --version >/dev/null 2>&1 \
+  && [ "$(.venv/bin/python -c "$VER")" = "$("$PY" -c "$VER")" ]; } || rm -rf .venv
+[ -x .venv/bin/python ] || "$PY" -m venv --system-site-packages .venv
 # shellcheck disable=SC1091
 . .venv/bin/activate
 # No Linux só entram numpy, sounddevice e python-xlib (keyboard e pycaw são só Windows).
@@ -56,12 +67,14 @@ if command -v node >/dev/null; then
   done
 fi
 
-# Suíte leve (stdlib + mocks, ~3 s, sem display). Não derruba o setup: o resultado vai no resumo.
-if SUITE="$(env -u DISPLAY -u WAYLAND_DISPLAY timeout 120 python -m unittest discover -s tests 2>&1)"; then
+# Suíte (stdlib + mocks, ~15 s, X virtual). Não derruba o setup: o resultado vai no resumo.
+XVFB=""; command -v xvfb-run >/dev/null && XVFB="xvfb-run -a"
+# shellcheck disable=SC2086
+if SUITE="$(env -u DISPLAY -u WAYLAND_DISPLAY timeout 120 $XVFB python -m unittest discover -s tests 2>&1)"; then
   SUITE_RES="OK ($(printf '%s\n' "$SUITE" | sed -n 's/^Ran \([0-9]*\) tests\{0,1\} .*/\1/p') testes)"
 else
   printf '%s\n' "$SUITE" | grep -E '^(ERROR|FAIL):|Error:' | head -20 || true   # sem linha casada (timeout, crash) não derruba o setup
   SUITE_RES="FALHOU (detalhes acima no log)"
 fi
 
-log "Pronto. Suíte: $SUITE_RES. Rodar: python -m unittest discover -s tests. Janela (cargo), Android (Gradle) e release só no CI."
+log "Pronto. Suíte: $SUITE_RES. Rodar: xvfb-run -a python -m unittest discover -s tests. Janela (cargo), Android (Gradle) e release só no CI."
