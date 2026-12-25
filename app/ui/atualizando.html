@@ -3,87 +3,96 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>RenanTalk</title>
-<!-- Popup animado enquanto o RenanTalk se atualiza ou se instala (renantalk-config --atualizando; ver config/src/atualizando.rs).
+<!-- Popup enquanto o RenanTalk se atualiza ou se instala (renantalk-config --atualizando; ver config/src/atualizando.rs).
      Aberto direto no navegador, roda uma demonstração das fases (para preview e print). -->
 <style>
-:root{--fundo1:#16295e;--fundo2:#0b1020;--linha:#24345e;--tx:#eef3ff;--mut:#93a3c4;--ac:#3b82f6;--ac2:#60a5fa;--luz:#dbeafe;--erro:#f87171;--ok:#4ade80}
+@font-face{font-family:'Geist';src:url(fontes/geist-latin.woff2) format('woff2');font-weight:100 900;font-display:block}
+@font-face{
+  font-family:'Geist Mono';src:url(fontes/geist-mono-latin.woff2) format('woff2');
+  font-weight:100 900;font-display:block;
+}
+/* cores do DESIGN.md: o popup segue o tema do sistema */
+:root{
+  --fundo:#0A0B0D;--sup2:#1F2126;--linha:#25272D;--texto:#F2F3F5;--apagado:#8D929B;--azul:#5AA2FF;
+  --certo:#4ADE80;--erro:#FF5A66;
+  --curva:cubic-bezier(.23,1,.32,1);
+  --fonte:'Geist','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  --mono:'Geist Mono',Consolas,monospace;
+}
+@media (prefers-color-scheme:light){
+  :root{
+    --fundo:#F4F5F7;--sup2:#ECEEF1;--linha:#DCDFE4;--texto:#111317;--apagado:#5C626C;--azul:#1D64D8;
+    --certo:#137A39;--erro:#B42318;
+  }
+}
 *{box-sizing:border-box;margin:0}
-html,body{height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;cursor:default}
-body{font:14px/1.35 "Segoe UI Variable Text","Segoe UI",Inter,"Noto Sans",system-ui,sans-serif;color:var(--tx);display:grid;place-items:center}
-.card{position:relative;width:100%;height:100%;border-radius:18px;overflow:hidden;border:1px solid var(--linha);
-  background:radial-gradient(120% 90% at 18% 0%,var(--fundo1) 0%,var(--fundo2) 62%);
-  display:grid;grid-template-columns:112px 1fr;grid-template-areas:"marca texto";align-items:center;padding:0 28px 6px 18px;
-  animation:entra .32s cubic-bezier(.2,.8,.2,1) both}
-.card.sai{animation:sai .38s cubic-bezier(.4,0,1,1) both}
-@keyframes entra{from{opacity:0;transform:scale(.965) translateY(6px)}}
-@keyframes sai{to{opacity:0;transform:scale(.98) translateY(4px)}}
+html,body{
+  height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;cursor:default;
+}
+body{
+  display:grid;place-items:center;font:14px/1.35 var(--fonte);color:var(--texto);
+  -webkit-font-smoothing:antialiased;
+}
+.card{
+  --cor:var(--azul);
+  position:relative;display:flex;flex-direction:column;width:100%;height:100%;padding:22px 26px 26px;
+  border-radius:14px;overflow:hidden;border:1px solid var(--linha);background:var(--fundo);
+  animation:entra 200ms var(--curva) both;
+}
+.card.sai{animation:sai 200ms var(--curva) both}
+@keyframes entra{from{opacity:0;transform:scale(.97)}}
+@keyframes sai{to{opacity:0;transform:scale(.98)}}
 
-/* Marca: o microfone do ícone com ondas de voz saindo dele */
-.marca{grid-area:marca;position:relative;width:96px;height:96px;display:grid;place-items:center}
-.onda{position:absolute;inset:14px;border-radius:50%;border:1.5px solid var(--ac2);opacity:0;animation:onda 2.4s cubic-bezier(.2,.6,.3,1) infinite}
-.onda:nth-child(2){animation-delay:.8s}.onda:nth-child(3){animation-delay:1.6s}
-@keyframes onda{0%{transform:scale(.62);opacity:.55}100%{transform:scale(1.32);opacity:0}}
-.icone{position:relative;width:60px;height:60px;filter:drop-shadow(0 6px 18px rgba(59,130,246,.35));animation:respira 2.4s ease-in-out infinite}
-@keyframes respira{50%{transform:scale(1.04)}}
+.nome{font:500 15px/1 var(--mono);letter-spacing:-.02em}
+.nome span{color:var(--azul)}
+.texto{margin-top:auto}
+.sub{
+  font:500 10.5px/1.2 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--apagado);
+}
+.fase{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;min-height:60px;margin-top:10px}
+.fase b{font-size:22px;font-weight:600;line-height:1.2;letter-spacing:-.03em}
+.pct{font:500 30px/1 var(--mono);letter-spacing:-.05em}
 
-.texto{grid-area:texto;min-width:0}
-.nome{font-size:21px;font-weight:650;letter-spacing:-.01em}
-.sub{color:var(--mut);margin-top:2px;font-size:13px}
-.fase{margin-top:16px;font-size:13.5px;display:flex;justify-content:space-between;gap:12px;min-height:19px}
-.fase b{font-weight:600}
-.pct{font-variant-numeric:tabular-nums;color:var(--mut)}
-
-/* Barra de progresso = a linha de luz azul do RenanTalk */
-.barra{position:relative;margin-top:9px;height:4px;border-radius:4px;background:rgba(148,163,196,.14);overflow:hidden}
-.luz{position:absolute;inset:0 auto 0 0;width:0;border-radius:4px;background:linear-gradient(90deg,var(--ac),var(--luz));
-  box-shadow:0 0 12px rgba(96,165,250,.9);transition:width .25s ease-out,background .3s}
-.barra.indef .luz{width:34%;background:linear-gradient(90deg,rgba(59,130,246,0),var(--luz),rgba(59,130,246,0));animation:corre 1.35s cubic-bezier(.45,0,.55,1) infinite}
+/* a barra de progresso é a linha de luz do RenanTalk */
+.barra{position:relative;margin-top:14px;height:3px;border-radius:2px;background:var(--sup2)}
+.luz{
+  position:absolute;inset:0 auto 0 0;width:0;border-radius:2px;background:var(--cor);
+  box-shadow:0 0 14px 1px color-mix(in srgb,var(--cor) 55%,transparent);transition:width .2s var(--curva);
+}
+.barra.indef{overflow:hidden}
+.barra.indef .luz{
+  width:34%;box-shadow:none;background:linear-gradient(90deg,transparent,var(--cor),transparent);
+  animation:corre 1.3s linear infinite;
+}
 @keyframes corre{from{transform:translateX(-105%)}to{transform:translateX(300%)}}
 
-/* Pronto e erro */
-.card.pronto .onda{animation:none;opacity:0}
-.card.pronto .luz{width:100%!important;background:linear-gradient(90deg,var(--ac),var(--ok));box-shadow:0 0 14px rgba(74,222,128,.7)}
-.ok{position:absolute;right:-4px;bottom:-2px;width:26px;height:26px;border-radius:50%;background:var(--ok);display:grid;place-items:center;
-  transform:scale(0);box-shadow:0 0 0 3px var(--fundo2)}
-.card.pronto .ok{animation:pop .42s cubic-bezier(.3,1.6,.5,1) .08s forwards}
-.ok path{stroke-dasharray:20;stroke-dashoffset:20}
-.card.pronto .ok path{animation:risca .3s ease-out .3s forwards}
-@keyframes pop{to{transform:scale(1)}}
-@keyframes risca{to{stroke-dashoffset:0}}
-.card.erro .onda{border-color:var(--erro);animation-duration:3.2s}
-.card.erro .luz{width:100%!important;animation:none;transform:none;background:linear-gradient(90deg,rgba(248,113,113,0),var(--erro),rgba(248,113,113,0));box-shadow:0 0 12px rgba(248,113,113,.8)}
+/* pronto e erro */
+.card.pronto{--cor:var(--certo)}
+.card.erro{--cor:var(--erro)}
+.card.pronto .luz,.card.erro .luz{width:100%!important}
 .card.erro .fase b{color:var(--erro)}
 
 /* demonstração no navegador: tamanho real do popup sobre um "desktop" */
-.demo body{background:linear-gradient(135deg,#334155,#64748b)}.demo .card{width:440px;height:236px;box-shadow:0 24px 60px rgba(2,6,23,.55)}
-.versao{position:absolute;right:14px;bottom:9px;font-size:10.5px;color:rgba(147,163,196,.55);pointer-events:none;font-variant-numeric:tabular-nums}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition:none!important}.onda{display:none}}
+.demo body{background:#5C626C}
+.demo .card{width:440px;height:236px;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .barra.indef .luz{width:100%}
+}
 </style>
 </head>
 <body>
 <main class="card" id="card" title="Clique para esconder">
-  <div class="marca" aria-hidden="true">
-    <span class="onda"></span><span class="onda"></span><span class="onda"></span>
-    <svg class="icone" viewBox="0 0 64 64">
-      <defs>
-        <linearGradient id="fundo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4c8df7"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient>
-      </defs>
-      <rect width="64" height="64" rx="15" fill="url(#fundo)"/>
-      <rect x="23" y="8" width="18" height="29" rx="9" fill="#fff"/>
-      <g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round">
-        <path d="M16 27.5a16 16 0 0 0 32 0"/><path d="M32 44v8"/><path d="M23.5 53.5h17"/>
-      </g>
-    </svg>
-    <span class="ok"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 7.4l2.6 2.6L11 4.4" fill="none" stroke="#06290f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-  </div>
+  <div class="nome">renan<span>›</span>talk</div>
   <div class="texto" role="status" aria-live="polite">
-    <div class="nome">RenanTalk</div>
     <div class="sub" id="sub">Atualizando</div>
     <div class="fase"><b id="fase">Procurando a versão nova…</b><span class="pct" id="pct"></span></div>
     <div class="barra indef" id="barra"><div class="luz" id="luz"></div></div>
   </div>
-  <span class="versao" id="ver"></span>
+  <!-- a versão já está no rótulo -->
+  <span id="ver" hidden></span>
 </main>
 <script>
 const TAURI = window.__TAURI__ && window.__TAURI__.core;
