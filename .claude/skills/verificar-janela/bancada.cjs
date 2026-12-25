@@ -7,6 +7,8 @@
 // Forçar situações: abrir({dados: {chave: ''}}) troca dados fictícios (memoria, historico, aba...);
 // abrir({respostas: {salvar_ajustes: {ok: false, erro: '...'}}}) troca a resposta de um comando.
 // A resposta 'rejeitar' faz o comando falhar (backend caído); window.__forcadas muda isso com a tela aberta.
+// abrir({atrasos: {inicio: 2500}}) segura a resposta (window.__atrasos com a tela aberta); `esperar: false`
+// devolve a tela ainda carregando.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -82,7 +84,7 @@ const DADOS = {
 };
 
 // Roda DENTRO da página (é serializada pelo addInitScript): não pode usar nada de fora além de `dados`.
-function simulacao({dados, forcadas}) {
+function simulacao({dados, forcadas, atrasos}) {
   const copia = v => JSON.parse(JSON.stringify(v === undefined ? null : v));
   const pad = n => String(n).padStart(2, '0');
   const diaIso = atras => {
@@ -198,8 +200,10 @@ function simulacao({dados, forcadas}) {
 
   window.__chamadas = [];
   window.__forcadas = forcadas;
+  window.__atrasos = atrasos;
   window.__TAURI__ = {core: {invoke: async (comando, corpo) => {
     window.__chamadas.push({comando, corpo: copia(corpo || {})});
+    if (comando in atrasos) await new Promise(ok => setTimeout(ok, atrasos[comando]));
     if (forcadas[comando] === 'rejeitar') throw 'rejeitado pela bancada: ' + comando;
     if (comando in forcadas) return copia(forcadas[comando]);
     if (!respostas[comando]) {
@@ -218,7 +222,9 @@ async function assentar(pagina) {
     .every(a => a.playState !== 'running' || a.effect.getComputedTiming().iterations === Infinity));
 }
 
-async function abrir({tema = 'claro', largura = LARGURA, altura = ALTURA, dados = {}, respostas = {}} = {}) {
+async function abrir({
+  tema = 'claro', largura = LARGURA, altura = ALTURA, dados = {}, respostas = {}, atrasos = {}, esperar = true,
+} = {}) {
   const navegador = await chromium.launch();
   try {
     const pagina = await navegador.newPage({
@@ -228,12 +234,14 @@ async function abrir({tema = 'claro', largura = LARGURA, altura = ALTURA, dados 
     const erros = [];
     pagina.on('console', m => { if (m.type() === 'error') erros.push('console: ' + m.text()); });
     pagina.on('pageerror', e => erros.push('pageerror: ' + e.message));
-    await pagina.addInitScript(simulacao, {dados: {...DADOS, ...dados}, forcadas: respostas});
+    await pagina.addInitScript(simulacao, {dados: {...DADOS, ...dados}, forcadas: respostas, atrasos});
     await pagina.goto(pathToFileURL(TELA).href);
-    // a tela chama "mostrar" quando terminou de desenhar a primeira aba
-    await pagina.waitForFunction(() => window.__chamadas.some(c => c.comando === 'mostrar'), null, {timeout: 10000})
-      .catch(e => { throw new Error(['a tela não terminou de carregar', ...erros, e.message].join('\n')); });
-    await assentar(pagina);
+    if (esperar) {
+      // a tela chama "mostrar" quando terminou de desenhar a primeira aba
+      await pagina.waitForFunction(() => window.__chamadas.some(c => c.comando === 'mostrar'), null, {timeout: 10000})
+        .catch(e => { throw new Error(['a tela não terminou de carregar', ...erros, e.message].join('\n')); });
+      await assentar(pagina);
+    }
     return {navegador, pagina, erros, chamadas: () => pagina.evaluate(() => window.__chamadas)};
   } catch (e) {
     await navegador.close();
@@ -244,30 +252,35 @@ async function abrir({tema = 'claro', largura = LARGURA, altura = ALTURA, dados 
 // Modo antigo: sem Tauri, por HTTP, como app/configuracoes.py serve (sem as fontes).
 async function abrirAntigo({tema = 'escuro', respostas = {}} = {}) {
   const navegador = await chromium.launch();
-  const pagina = await navegador.newPage({
-    viewport: {width: LARGURA, height: ALTURA}, colorScheme: tema === 'escuro' ? 'dark' : 'light',
-  });
-  const erros = [], pedidos = [];
-  pagina.on('pageerror', e => erros.push('pageerror: ' + e.message));
-  const padrao = {
-    estado: {
-      versao: DADOS.versao, vocab: ['Betinhos'], limite: 850, chave: '', memoria: null, ditados_hoje: 0,
-      verificacao: '', aba: 'voc',
-    },
-    ping: {ok: true}, fim: {ok: true}, vocab: {ok: true}, chave: {ok: true, chave: DADOS.chave},
-    atualizar: {situacao: 'em_dia', detalhe: ''}, abrir: {ok: true},
-  };
-  await pagina.route('http://janela.teste/**', rota => {
-    const pedido = rota.request(), caminho = new URL(pedido.url()).pathname.slice(1);
-    if (!caminho) return rota.fulfill({contentType: 'text/html', body: fs.readFileSync(TELA, 'utf8')});
-    if (!caminho.startsWith('api/')) return rota.fulfill({status: 404, body: ''});
-    const nome = caminho.slice(4), r = {...padrao, ...respostas}[nome];
-    pedidos.push({rota: nome, metodo: pedido.method(), corpo: JSON.parse(pedido.postData() || 'null')});
-    return r ? rota.fulfill({json: r}) : rota.fulfill({status: 404, contentType: 'text/plain', body: 'erro'});
-  });
-  await pagina.goto('http://janela.teste/');
-  await assentar(pagina);
-  return {navegador, pagina, erros, chamadas: async () => pedidos};
+  try {
+    const pagina = await navegador.newPage({
+      viewport: {width: LARGURA, height: ALTURA}, colorScheme: tema === 'escuro' ? 'dark' : 'light',
+    });
+    const erros = [], pedidos = [];
+    pagina.on('pageerror', e => erros.push('pageerror: ' + e.message));
+    const padrao = {
+      estado: {
+        versao: DADOS.versao, vocab: ['Betinhos'], limite: 850, chave: '', memoria: null, ditados_hoje: 0,
+        verificacao: '', aba: 'voc',
+      },
+      ping: {ok: true}, fim: {ok: true}, vocab: {ok: true}, chave: {ok: true, chave: DADOS.chave},
+      atualizar: {situacao: 'em_dia', detalhe: ''}, abrir: {ok: true},
+    };
+    await pagina.route('http://janela.teste/**', rota => {
+      const pedido = rota.request(), caminho = new URL(pedido.url()).pathname.slice(1);
+      if (!caminho) return rota.fulfill({contentType: 'text/html', body: fs.readFileSync(TELA, 'utf8')});
+      if (!caminho.startsWith('api/')) return rota.fulfill({status: 404, body: ''});
+      const nome = caminho.slice(4), r = {...padrao, ...respostas}[nome];
+      pedidos.push({rota: nome, metodo: pedido.method(), corpo: JSON.parse(pedido.postData() || 'null')});
+      return r ? rota.fulfill({json: r}) : rota.fulfill({status: 404, contentType: 'text/plain', body: 'erro'});
+    });
+    await pagina.goto('http://janela.teste/');
+    await assentar(pagina);
+    return {navegador, pagina, erros, chamadas: async () => pedidos};
+  } catch (e) {
+    await navegador.close();
+    throw e;
+  }
 }
 
 async function prints(args) {

@@ -601,7 +601,7 @@ nav .cel-vivo{
       <div class="gtopo"><h2 class="rotulo">Suas regras</h2><span class="salvo" id="rsalvo" role="status"></span></div>
       <p class="apoio">Use \n para quebrar a linha. Vale antes dos comandos, sem diferenciar maiúsculas.</p>
       <div class="linhas" id="regras"></div>
-      <div class="padd">
+      <div class="padd" hidden>
         <input class="campo" id="rq" maxlength="200" placeholder="Quando eu disser" aria-label="Quando eu disser">
         <input class="campo" id="re" maxlength="500" placeholder="Escreva" aria-label="Escreva">
         <button type="button" class="btn" id="radd">Adicionar</button>
@@ -925,6 +925,7 @@ function el(tag, classe, texto) {
 
 let est = null;          // resposta de `estado`
 let aj = {};             // ajustes.json, lido uma vez (ver lerAjustes)
+let gravado = {};        // o que se sabe que está no arquivo: `aj` muda antes de a gravação responder
 let dispositivos = [];   // microfones, da mesma leitura
 let termos = [], limite = 850;  // vocabulário
 
@@ -982,34 +983,68 @@ function emDoisCliques(b, pergunta, acao) {
   b.onkeydown = e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); };  // nem Enter segurado
   return desarmar;
 }
-// várias mudanças seguidas viram uma gravação só, com o `alvo` da última
+const esperando = new Set();  // gravações que ainda não saíram: fechar a janela as despacha na hora
+// várias mudanças seguidas viram uma gravação só, com o `alvo` da última;
+// a promessa devolve o que `gravar` devolver
 function juntando(espera, gravar) {
-  let t, pendente = {};
-  return (valores, ...alvo) => {
-    pendente = {...pendente, ...valores};
+  let t, alvo, vez, entregar, pendente = {};
+  const despachar = () => {
     clearTimeout(t);
-    t = setTimeout(() => {
-      const enviar = pendente;
-      pendente = {};
-      gravar(enviar, ...alvo);
-    }, espera);
+    esperando.delete(despachar);
+    const enviar = pendente, feito = gravar(enviar, ...alvo);
+    pendente = {};
+    vez = null;
+    entregar(feito);
+    return feito;
   };
+  return (valores, ...novoAlvo) => {
+    pendente = {...pendente, ...valores};
+    alvo = novoAlvo;
+    vez ||= new Promise(ok => { entregar = ok; });
+    clearTimeout(t);
+    t = setTimeout(despachar, espera);
+    esperando.add(despachar);
+    return vez;
+  };
+}
+let saida;  // Esc de novo, com a gravação ainda no ar, espera a mesma resposta
+async function fechar() {
+  if (esperando.size) {
+    const gravacoes = Promise.allSettled([...esperando].map(despachar => despachar()));
+    saida = Promise.race([gravacoes, new Promise(ok => setTimeout(ok, 1000))]);  // a janela nunca fica presa
+  }
+  await saida;
+  TAURI ? TAURI.invoke('fechar') : window.close();
 }
 // recusado: relê o arquivo e repinta, para a tela não mostrar o que não valeu
 async function gravarAjustes(valores, salvo, msg, repintar) {
+  const enviado = structuredClone(valores);  // `modos_apps` segue mudando na tela durante a espera
   const r = await api('salvarAjustes', {valores});
-  if (r.ok) { msg.textContent = ''; selo(salvo); return true; }
-  await lerAjustes().catch(() => {});
+  if (r.ok) {
+    // `comandos` vai só com a chave mudada
+    if (enviado.comandos) enviado.comandos = {...gravado.comandos, ...enviado.comandos};
+    Object.assign(gravado, enviado);
+    msg.textContent = '';
+    selo(salvo);
+    return true;
+  }
+  await lerAjustes().catch(() => {
+    Object.keys(valores).forEach(k => { aj[k] = structuredClone(gravado[k]); });
+    aplicarTema(aj.tema);
+  });
   repintar();
   msg.textContent = r.erro || 'Não consegui salvar.';
   return false;
 }
 
 async function copiar(texto) {
-  try { await navigator.clipboard.writeText(texto); }
+  try { await navigator.clipboard.writeText(texto); return true; }
   catch (_) {
     const t = el('textarea'); t.value = texto; document.body.append(t);
-    t.select(); document.execCommand('copy'); t.remove();
+    t.select();
+    const copiou = document.execCommand('copy');
+    t.remove();
+    return copiou;
   }
 }
 
@@ -1070,6 +1105,7 @@ async function lerAjustes() {
   const r = await api('ajustes');
   if (!r.ajustes) throw new Error('sem ajustes');
   aj = r.ajustes;
+  gravado = structuredClone(aj);
   dispositivos = r.dispositivos;
   aplicarTema(aj.tema);
 }
@@ -1099,7 +1135,7 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !e.repeat) {  // segurar a tecla não passa do campo para a janela
     const campo = e.target.closest('input:not([type]), input[type=password], textarea, select');
-    if (!campo) TAURI ? TAURI.invoke('fechar') : window.close();
+    if (!campo) fechar();
     else if (campo.id === 'hbusca' && campo.value) {
       campo.value = '';
       campo.dispatchEvent(new Event('input'));
@@ -1153,9 +1189,11 @@ function desenharUltimo(u) {
   $('iultimo-texto').textContent = u.texto;
 }
 $('icopiar').onclick = async () => {
-  await copiar($('iultimo-texto').textContent);
-  $('icopiado').textContent = 'Copiado.';
-  setTimeout(() => { $('icopiado').textContent = ''; }, 2500);
+  const copiou = await copiar($('iultimo-texto').textContent), m = $('icopiado');
+  clearTimeout(m.t);
+  m.className = 'msg ' + (copiou ? 'ok' : 'err');
+  m.textContent = copiou ? 'Copiado.' : 'Não consegui copiar.';
+  if (copiou) m.t = setTimeout(() => { m.textContent = ''; }, 2500);
 };
 $('ichave').onclick = () => ir('key');
 
@@ -1410,8 +1448,8 @@ function desenharDetalhe() {
   texto.oninput = mudou;
 
   const copiarB = novoBotao('btn', 'Copiar', async () => {
-    await copiar(texto.value);
-    avisoHist('Copiado.');
+    if (await copiar(texto.value)) avisoHist('Copiado.');
+    else avisoHist('Não consegui copiar.', true);
   });
   copiarB.id = 'hcopiar';
   const excluir = novoBotao('btn perigo', 'Excluir');
@@ -1442,7 +1480,8 @@ function avisoHist(texto, erro) {
   if (!m) return;
   m.className = 'msg ' + (erro ? 'err' : 'ok');
   m.textContent = texto;
-  if (!erro) setTimeout(() => { if (m.textContent === texto) m.textContent = ''; }, 2500);
+  clearTimeout(m.t);
+  if (!erro) m.t = setTimeout(() => { m.textContent = ''; }, 2500);
 }
 function desenharTroca(caixa) {
   const {de, para, feito, nova} = hTroca;
@@ -1454,12 +1493,20 @@ function desenharTroca(caixa) {
   else if (termos.some(x => x.toLowerCase() === para.toLowerCase())) {
     texto.textContent += ' · já está no vocabulário.';
   } else {
-    linha.append(novoBotao('btn', 'Adicionar ao vocabulário', () => {
-      addTermo(para);
-      hTroca.feito = true;
+    const adicionar = novoBotao('btn', 'Adicionar ao vocabulário', async () => {
+      const troca = hTroca;
+      adicionar.disabled = true;
+      const r = await addTermo(para);
+      if (r.ok) troca.feito = true;
+      else {  // recusado: o termo sai da lista, para a tela não mostrar o que não valeu
+        termos = termos.filter(t => t !== para);
+        desenharVocab();
+      }
       desenharDetalhe();
       focarDetalhe();
-    }));
+      if (!r.ok) avisoHist(r.erro || 'Não consegui salvar o vocabulário.', true);
+    });
+    linha.append(adicionar);
   }
   linha.append(novoBotao('btn leve', 'Dispensar', () => { hTroca = null; desenharDetalhe(); focarDetalhe(); }));
   caixa.append(linha);
@@ -1543,13 +1590,14 @@ const salvarVocab = juntando(300, async () => {
   const r = await api('vocab', {termos});
   $('vmsg').textContent = r.ok ? '' : r.erro || 'Não consegui salvar o vocabulário.';
   if (r.ok) selo($('vsalvo'));
+  return r;
 });
 // também usado pela "Troca" do Histórico
 function addTermo(v) {
   if (!v || termos.some(t => t.toLowerCase() === v.toLowerCase())) return;
   termos.push(v);
   desenharVocab(v);
-  salvarVocab();
+  return salvarVocab();
 }
 function adicionarTermo() {
   addTermo($('novo').value.trim());
@@ -1610,6 +1658,7 @@ async function lerRegras() {
   if (!r.regras) throw new Error('sem regras');
   regras = r.regras;
   desenharRegras();
+  $('g-regras').querySelector('.padd').hidden = false;  // sem a lista, adicionar gravaria por cima das que existem
 }
 async function salvarRegras() {
   const r = await api('subSalvar', {regras});
@@ -1647,11 +1696,7 @@ async function carregarPalavras() {
   if (!TAURI) { $('g-cmd').hidden = $('g-regras').hidden = true; return; }
   await Promise.all([
     ajustesProntos.then(desenharComandos, () => { $('cmsg').textContent = 'Não consegui ler os comandos falados.'; }),
-    lerRegras().catch(() => {
-      // sem a lista, adicionar gravaria por cima das regras que já existem
-      $('g-regras').querySelector('.padd').hidden = true;
-      $('rmsg').textContent = 'Não consegui ler suas regras.';
-    }),
+    lerRegras().catch(() => { $('rmsg').textContent = 'Não consegui ler suas regras.'; }),
   ]);
 }
 const focarTermo = () => $('novo').focus({preventScroll: true});
@@ -2092,7 +2137,7 @@ SECOES.pal = {
     m.className = 'msg ' + (textos[r.situacao] ? 'ok' : 'err');
     m.textContent = textos[r.situacao] || 'Não consegui procurar agora. Veja o log.';
     // esta janela é da versão antiga: o ditado novo abre outra já atualizada
-    if (r.situacao === 'atualizado' && TAURI) setTimeout(() => TAURI.invoke('fechar'), 1500);
+    if (r.situacao === 'atualizado' && TAURI) setTimeout(fechar, 1500);
   };
 
   SECOES.aju = {
@@ -2150,11 +2195,18 @@ async function partir() {
     termos = est.vocab;
     limite = est.limite;
     mostrarEstado();
+    ir(est.aba || 'voc');  // a janela Tauri recebe 'inicio' por padrão; se demorar, a seção se preenche à vista
+    const chegada = document.querySelector('.pane.on');
+    let caiu = false;  // a seção de chegada falhou com a pessoa ainda nela
     await Promise.all(Object.entries(SECOES)
       .filter(([p]) => !botao(p).hidden)
-      .map(([p, s]) => s.carregar().catch(() => esconderSecao(p))));
+      .map(([p, s]) => s.carregar().catch(() => {
+        caiu ||= p === chegada.id && chegada.classList.contains('on');
+        esconderSecao(p);
+      })));
     await Promise.race([fontes, new Promise(ok => setTimeout(ok, 300))]);
-    ir(est.aba || 'voc');  // a janela Tauri recebe 'inicio' por padrão
+    // de novo, com tudo desenhado; quem já clicou em outra seção fica nela
+    if (chegada.classList.contains('on') || caiu) ir(est.aba || 'voc');
   } catch (_) {
     semResposta();  // a casca continua de pé e diz o que houve
   } finally {

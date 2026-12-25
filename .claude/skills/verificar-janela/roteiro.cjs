@@ -37,8 +37,8 @@ async function na(dados, roteiro, respostas = {}) {
   try {
     await roteiro({pagina, corpos, gravou, selo, texto});
     assert.deepEqual(tela.erros, [], 'erros de console');
-  } finally {
     (await tela.chamadas()).forEach(c => chamados.add(c.comando));
+  } finally {
     await tela.navegador.close();
   }
 }
@@ -400,6 +400,205 @@ async function backendCaido() {
   });
 }
 
+// ---------- carga lenta, gravação que falha, fechar com pendência, Troca e Copiar ----------
+// Abre sem esperar a carga terminar, com alguns comandos segurados.
+async function carregando(opcoes, roteiro) {
+  const tela = await abrir({tema: 'escuro', esperar: false, ...opcoes});
+  try {
+    await roteiro(tela.pagina);
+    assert.deepEqual(tela.erros, [], 'erros de console');
+  } finally {
+    await tela.navegador.close();
+  }
+}
+const secaoAberta = pagina => pagina.evaluate(() => [
+  document.querySelector('.pane.on')?.id, document.querySelector('nav [aria-current=page]')?.dataset.p,
+]);
+const carregou = async pagina => {
+  await pagina.waitForFunction(() => window.__chamadas.some(c => c.comando === 'mostrar'));
+  await pausa(100);
+};
+
+async function cargaLenta() {
+  for (const comando of ['historico_listar', 'inicio']) {
+    await carregando({atrasos: {[comando]: 2500}}, async pagina => {
+      passo(`carga lenta (${comando}): a seção de chegada já está à vista`);
+      await pausa(1600);
+      assert.deepEqual(await secaoAberta(pagina), ['inicio', 'inicio']);
+      assert.ok(await pagina.locator('#iestado').isVisible());
+      assert.ok(!await pagina.evaluate(() => window.__chamadas.some(c => c.comando === 'mostrar')));
+      await carregou(pagina);
+      assert.deepEqual(await secaoAberta(pagina), ['inicio', 'inicio']);
+    });
+  }
+  await carregando({atrasos: {historico_listar: 2500}}, async pagina => {
+    passo('carga lenta: quem clica em outra seção fica nela');
+    await pausa(800);
+    await pagina.click('nav button[data-p=aju]');
+    await carregou(pagina);
+    assert.deepEqual(await secaoAberta(pagina), ['aju', 'aju']);
+  });
+  await carregando({atrasos: {substituicoes_ler: 2500}, dados: {aba: 'sub'}}, async pagina => {
+    passo('carga lenta em "sub": sem formulário antes da lista; no fim as regras estão à vista');
+    await pausa(1000);
+    assert.deepEqual(await secaoAberta(pagina), ['pal', 'pal']);
+    assert.ok(await pagina.locator('#rq').isHidden(), 'adicionar agora gravaria por cima das regras');
+    await carregou(pagina);
+    assert.ok(await pagina.locator('#rq').isVisible());
+    const topo = await pagina.$eval('#g-regras', g => g.getBoundingClientRect().top);
+    assert.ok(topo > -2 && topo < 70, 'as regras não ficaram no alto: ' + topo);
+  });
+}
+
+const gravarEReler = () => na({aba: 'esc'}, async ({pagina, texto}) => {
+  passo('gravar e reler falham: o controle volta ao gravado');
+  // uma gravação certa antes: o "gravado" de volta é o dela, não o da carga
+  await pagina.click('#esc-modos [data-v=revisado]');
+  await pagina.waitForSelector('#esc-salvo.on', {state: 'attached'});
+  await pagina.click('nav button[data-p=pal]');
+  await pagina.click('#cmds [data-chave=virgula]');
+  await pagina.waitForSelector('#csalvo.on', {state: 'attached'});
+  await pagina.evaluate(() => Object.assign(window.__forcadas, {salvar_ajustes: 'rejeitar', ajustes: 'rejeitar'}));
+  const falhou = async (msg, ler, esperado) => {
+    assert.equal(await mensagem(pagina, msg), 'Não consegui salvar.');
+    assert.deepEqual(await ler(), esperado, msg);
+  };
+  await pagina.click('#cmds [data-chave=virgula]');
+  await falhou('#cmsg', () => pagina.isChecked('#cmds [data-chave=virgula]'), false);
+  await pagina.click('nav button[data-p=esc]');
+  await pagina.click('#esc-modos [data-v=formal]');
+  await falhou('#esc-msg-modo', () => pagina.getAttribute('#esc-modos [aria-checked=true]', 'data-v'), 'revisado');
+  await pagina.selectOption('[aria-label="Modo de code"]', 'formal');
+  await falhou('#esc-msg-apps', () => pagina.inputValue('[aria-label="Modo de code"]'), 'literal');
+  await pagina.click('nav button[data-p=ata]');
+  const linha = '.atalho[data-chave=atalho_ditar]';
+  await pagina.click(linha + ' .alterar');
+  await pagina.click(linha + ' [data-m=alt]');
+  await falhou(linha + ' .msg', () => texto(linha + ' .teclas'), 'CtrlWin');
+  await pagina.click('nav button[data-p=aju]');
+  await pagina.selectOption('#aju-idioma', 'en');
+  await falhou('#aju-msg-idioma', () => pagina.inputValue('#aju-idioma'), 'pt');
+  await pagina.$eval('#aju-vol', e => { e.value = '90'; e.dispatchEvent(new Event('change')); });
+  await falhou('#aju-msg-vol', () => pagina.inputValue('#aju-vol'), '60');
+  await pagina.click('#aju-tema [data-v=claro]');
+  await falhou('#aju-msg-apar', async () => [
+    await pagina.getAttribute('#aju-tema [aria-pressed=true]', 'data-v'),
+    await pagina.getAttribute('html', 'data-theme'),
+  ], ['sistema', 'sistema']);
+});
+
+async function fecharComPendencia() {
+  const vol = pagina => pagina.$eval('#aju-vol', e => { e.value = '80'; e.dispatchEvent(new Event('change')); });
+  const ordem = async corpos => (await corpos.chamadas())
+    .filter(c => /^(salvar_|fechar)/.test(c.comando)).map(c => c.comando);
+  // Esc fora de campo, 50 ms depois de `agir`; devolve a tela para conferir o que saiu
+  const escDepois = async (opcoes, agir, conferir) => {
+    const tela = await abrir({tema: 'escuro', ...opcoes});
+    try {
+      await agir(tela.pagina);
+      await tela.pagina.evaluate(() => document.activeElement.blur());
+      await pausa(50);
+      await tela.pagina.keyboard.press('Escape');
+      await conferir(tela.pagina, () => ordem(tela));
+      assert.deepEqual(tela.erros, [], 'erros de console');
+    } finally {
+      await tela.navegador.close();
+    }
+  };
+  passo('fechar logo depois de mudar: grava antes, e só fecha com a resposta');
+  await escDepois({dados: {aba: 'som'}, atrasos: {salvar_ajustes: 500}}, vol, async (pagina, saiu) => {
+    await pausa(200);
+    assert.deepEqual(await saiu(), ['salvar_ajustes'], 'fechou sem esperar a resposta');
+    await pagina.keyboard.press('Escape');
+    await pausa(100);
+    assert.deepEqual(await saiu(), ['salvar_ajustes'], 'o 2º Esc não esperou a resposta');
+    await pausa(500);
+    assert.deepEqual((await saiu()).slice(0, 2), ['salvar_ajustes', 'fechar']);
+  });
+  passo('fechar com volume e tema pendentes, e com um termo novo');
+  await escDepois({dados: {aba: 'som'}}, async pagina => {
+    await vol(pagina);
+    await pagina.click('#aju-tema [data-v=claro]');
+  }, async (pagina, saiu) => {
+    await pausa(100);
+    assert.deepEqual(await saiu(), ['salvar_ajustes', 'salvar_ajustes', 'fechar']);
+  });
+  await escDepois({dados: {aba: 'voc'}}, async pagina => {
+    await pagina.fill('#novo', 'Tenaris');
+    await pagina.press('#novo', 'Enter');
+  }, async (pagina, saiu) => {
+    await pausa(100);
+    assert.deepEqual(await saiu(), ['salvar_vocab', 'fechar']);
+  });
+  passo('gravação que nunca responde: a janela fecha em 1 s');
+  await escDepois({dados: {aba: 'som'}, atrasos: {salvar_ajustes: 1e8}}, vol, async (pagina, saiu) => {
+    await pausa(700);
+    assert.deepEqual(await saiu(), ['salvar_ajustes']);
+    await pausa(600);
+    assert.deepEqual(await saiu(), ['salvar_ajustes', 'fechar']);
+  });
+  passo('o fechar de "atualizado" também grava o que esperava');
+  await na({aba: 'som'}, async ({pagina, corpos}) => {
+    await pagina.click('#aju-atualizar');
+    await pausa(1400);
+    await vol(pagina);
+    await pausa(400);
+    const saiu = await pagina.evaluate(() => window.__chamadas.map(c => c.comando)
+      .filter(c => c === 'salvar_ajustes' || c === 'fechar'));
+    assert.deepEqual(saiu, ['salvar_ajustes', 'fechar']);
+    assert.deepEqual((await corpos('salvar_ajustes'))[0], {valores: {volume: 80}});
+  }, {atualizar: {situacao: 'atualizado', detalhe: '1.0.1'}});
+}
+
+async function trocaRecusada() {
+  const corrigir = async pagina => {
+    await pagina.fill('#htexto', 'Reunião com a Tenaris às dez, levar o orçamento da van executiva.');
+    await pagina.click('#hdet .principal');
+    await pagina.click('text=Adicionar ao vocabulário');
+  };
+  const naLista = pagina => pagina.$$eval('.chip span', e => e.some(x => x.textContent === 'Tenaris'));
+  for (const resposta of [{ok: false}, 'rejeitar']) {
+    await na({aba: 'hist'}, async ({pagina, gravou, texto}) => {
+      passo(`"Troca" com o vocabulário ${resposta === 'rejeitar' ? 'caído' : 'recusando'}: erro e tentar de novo`);
+      await corrigir(pagina);
+      await pagina.waitForFunction(() => document.querySelector('#hmsg').textContent.includes('vocabulário'));
+      assert.equal(await texto('#hmsg'), 'Não consegui salvar o vocabulário.');
+      assert.doesNotMatch(await texto('.troca p'), /adicionado|já está/);
+      assert.ok(!await naLista(pagina), 'o termo ficou em Palavras');
+      await pagina.evaluate(() => { delete window.__forcadas.salvar_vocab; });
+      await pagina.click('text=Adicionar ao vocabulário');
+      await gravou('salvar_vocab', {termos: [...DADOS.vocab, 'Tenaris']}, 2);
+      await pagina.waitForFunction(() => document.querySelector('.troca p').textContent.includes('adicionado'));
+      assert.ok(await naLista(pagina));
+    }, {salvar_vocab: resposta});
+  }
+}
+
+const copiar = () => na({}, async ({pagina, texto}) => {
+  passo('Copiar: só diz "Copiado." quando copiou; o 2º clique reinicia o tempo');
+  const lugares = [['inicio', '#icopiar', '#icopiado'], ['hist', '#hcopiar', '#hmsg']];
+  const area = copia => pagina.evaluate(copia => {
+    Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
+      writeText: () => (copia ? Promise.resolve() : Promise.reject(new Error('negado'))),
+    }});
+    document.execCommand = () => copia;
+  }, copia);
+  for (const [secao, botao, msg] of lugares) {
+    await pagina.click(`nav button[data-p=${secao}]`);
+    await area(false);
+    await pagina.click(botao);
+    assert.equal(await mensagem(pagina, msg), 'Não consegui copiar.');
+    await area(true);
+    await pagina.click(botao);
+    await pagina.waitForFunction(s => document.querySelector(s).textContent === 'Copiado.', msg);
+    await pausa(1500);
+    await pagina.click(botao);
+    await pausa(1500);  // 3 s depois do 1º clique, 1,5 s depois do 2º
+    assert.equal(await texto(msg), 'Copiado.', 'o temporizador do 1º clique apagou o aviso do 2º');
+    await pagina.waitForFunction(s => !document.querySelector(s).textContent, msg, {timeout: 2000});
+  }
+});
+
 // nome antigo de aba → [seção, grupo que tem de aparecer no alto]
 const NOMES = {
   inicio: ['inicio'], hist: ['hist'], voc: ['pal'], sub: ['pal', 'g-regras'], esc: ['esc'],
@@ -470,8 +669,12 @@ async function modoAntigo() {
 async function cobertura() {
   passo('os 19 comandos da janela foram chamados');
   const tela = await abrir();
-  const comandos = await tela.pagina.evaluate(() => Object.values(COMANDOS));
-  await tela.navegador.close();
+  let comandos;
+  try {
+    comandos = await tela.pagina.evaluate(() => Object.values(COMANDOS));
+  } finally {
+    await tela.navegador.close();
+  }
   assert.equal(comandos.length, 19);
   assert.deepEqual(comandos.filter(c => !chamados.has(c)), [], 'comando sem prova');
 }
@@ -481,7 +684,7 @@ module.exports = async () => {
     for (const parte of [
       inicioEHistorico, palavrasEEscrita, atalhosESom, restoDosAjustes, recusado, semSobrescrever, escEmCampo,
       confirmacoes, apagarRecusado, ordemEMiniatura, celularCurto, botaoDesabilitado, saidaSumida, backendCaido,
-      nomesAntigos, modoAntigo, cobertura,
+      cargaLenta, gravarEReler, fecharComPendencia, trocaRecusada, copiar, nomesAntigos, modoAntigo, cobertura,
     ]) await parte();
   } catch (e) {
     throw new Error(`FALHOU em "${passoAtual}": ${e.message}`);

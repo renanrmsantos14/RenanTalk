@@ -11,7 +11,7 @@
 - Protótipo: A · Console (B · Papel e C · Luz descartadas); `prints/prototipo.png` e `prototipo.html`
 - Go: 25/12/2026 00:48 por Renan (clique no card)
 - PROD: não se aplica (merge na `main` publica release; só com o ok do Renan)
-- Atualizado: 25/12/2026 01:59
+- Atualizado: 25/12/2026 02:19
 
 ## Decisões
 | Data | Decisão | Por quê | Quem decidiu |
@@ -31,6 +31,9 @@
 | 25/12/2026 | "Excluir" do Histórico desarma em 4 s e ao sair da seção | a tela antiga deixava armado para sempre; um clique solto apagava | Claude |
 | 25/12/2026 | Palavras: regras acima dos comandos; prévia da luz vira miniatura na linha; passos do celular em 3 linhas e firewall em "Não conectou?" | o que se edita mais fica à vista; menos texto | Claude |
 | 25/12/2026 | Ficou para depois (fora deste PR): editar regra, gravar atalho só ao fechar a edição, "Corrigir" no último ditado do Início, régua de Ajustes com grupo ativo, setas na lista do Histórico | são função nova, fora do contrato | Claude |
+| 25/12/2026 | Segurança: revisado, 0 achados (texto→HTML sem `innerHTML`, chave só mascarada, modo antigo igual, fontes locais com licença) | passo de segurança do processo, junto do code-review | Claude |
+| 25/12/2026 | Code-review: 2 achados baixos + 4 que já existiam na tela antiga, todos corrigidos (carga lenta, valor não gravado, fechar com gravação pendente, "Troca" e "Copiado." que diziam sucesso na falha) | chegam direto ao uso no merge | Claude |
+| 25/12/2026 | Pendências conhecidas, iguais à tela antiga: digitar no texto enquanto "Salvar correção" responde perde o digitado; aviso de "pelo menos 2 teclas" some quando a gravação anterior termina; fechar pelo X com gravação na espera de 200–300 ms | raros; fora do contrato | Claude |
 | 25/12/2026 | Tema claro: azul `#1D64D8` e certo `#137A39` | os anteriores davam menos de 4,5:1 sobre fundo e superfície 2 | Claude |
 | 25/12/2026 | Dois PRs em sequência: PC primeiro, Android depois do merge | o Android só se prova em emulador ou aparelho e não deve segurar o PC | Claude |
 
