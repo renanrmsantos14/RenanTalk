@@ -4,17 +4,13 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.View
@@ -23,14 +19,12 @@ import kotlin.math.exp
 import kotlin.math.sqrt
 
 /**
- * A bolha sobre o teclado, no estilo "ilha dinâmica": parada é só um microfone num círculo de
- * vidro azulado translúcido (liquid glass: reflexo na borda e brilho no topo, sem desfoque);
- * gravando, cresce com mola e vira cancelar ✕ + ondas da voz + tempo + enviar ↑;
- * escrevendo, encolhe num círculo com um anel girando; no fim mostra ✓ e volta a ser a bolha.
- * As bordas da cápsula seguem uma mola (posição e velocidade), então trocar de estado no meio
- * da animação continua suave. Tudo anda junto com a mola: o vidro se funde no fundo escuro,
- * o conteúdo antigo some enquanto o novo entra crescendo. Sombras são assadas uma vez em
- * bitmap e os gradientes são reposicionados por matriz, então com a bolha parada nada é recriado.
+ * A bolha sobre o teclado, no estilo "ilha dinâmica", no visual Console: parada é uma pílula escura
+ * com o microfone azul e "Ditar"; gravando, cresce com mola e vira cancelar ✕ + ondas da voz + tempo +
+ * enviar ↑, com contorno e halo azuis; escrevendo, encolhe num círculo com um anel girando; no fim
+ * mostra ✓ e volta a ser a pílula. As bordas da cápsula seguem uma mola (posição e velocidade), então
+ * trocar de estado no meio da animação continua suave: o halo acende e o conteúdo antigo some
+ * enquanto o novo entra crescendo. Sombra e halo são assados uma vez em bitmap.
  */
 class IlhaView(contexto: Context) : View(contexto) {
     enum class Modo { DITAR, GRAVANDO, ESCREVENDO, OK }
@@ -42,7 +36,7 @@ class IlhaView(contexto: Context) : View(contexto) {
     /** x da pílula dentro desta view, quando a janela está aberta e a pílula não está no canto. */
     var ancora = 0f
 
-    private val dp = resources.displayMetrics.density * ESCALA // tudo da ilha cresce junto
+    private val dp = resources.displayMetrics.density
     private val fonte: Typeface = resources.getFont(R.font.geist_semibold)
     var modo = Modo.DITAR
         private set
@@ -61,17 +55,26 @@ class IlhaView(contexto: Context) : View(contexto) {
     private var esq = 0f; private var dir = 0f
     private var vEsq = 0f; private var vDir = 0f
     private var repousou = true
-    /** 0 = vidro (bolha parada), 1 = fundo escuro (ilha); anda junto com a mola. */
-    private var escuro = 0f
+    /** 0 = contorno neutro, 1 = contorno e halo azuis (gravando). */
+    private var aceso = 0f
+
+    private val corSuperficie = contexto.getColor(R.color.superficie)
+    private val corSuperficie2 = contexto.getColor(R.color.superficie2)
+    private val corContorno = contexto.getColor(R.color.contorno)
+    private val corFundo = contexto.getColor(R.color.fundo)
+    private val corTexto = contexto.getColor(R.color.texto)
+    private val corAzul = contexto.getColor(R.color.azul)
+    private val corSobreAzul = contexto.getColor(R.color.sobre_azul)
+    private val corCerto = contexto.getColor(R.color.certo)
 
     private val icone = contexto.getDrawable(R.drawable.ic_mic)!!.mutate()
-    private val fundo = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val vidro = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val brilho = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val vidroEm = RectF()
-    private val matriz = Matrix()
-    private val sombraVidro: Bitmap
-    private val sombraEscura: Bitmap
+    private val corpo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = corSuperficie }
+    private val rotulo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = fonte; textSize = 15 * resources.displayMetrics.scaledDensity; color = corTexto
+    }
+    private val larguraRotulo = rotulo.measureText(ROTULO)
+    private val sombra: Bitmap
+    private val halo: Bitmap
     private val pintaSombra = Paint(Paint.FILTER_BITMAP_FLAG)
     private val corte = Rect()
     private val destino = RectF()
@@ -80,58 +83,53 @@ class IlhaView(contexto: Context) : View(contexto) {
     private var tempo = ""
     private val borda = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val relogio = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = fonte; textSize = 11.5f * resources.displayMetrics.scaledDensity * ESCALA
-        fontFeatureSettings = "tnum"; color = 0xFF94A3B8.toInt(); textAlign = Paint.Align.RIGHT
+        typeface = resources.getFont(R.font.geist_mono_medium); textSize = 13 * resources.displayMetrics.scaledDensity
+        color = corTexto; textAlign = Paint.Align.RIGHT
     }
     private var larguraTempo = relogio.measureText("0:00")
-    private val traco = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val traco = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
     private val cheio = Paint(Paint.ANTI_ALIAS_FLAG)
     private val capsula = Path()
     private val rect = RectF()
+    private val interno = RectF()
     private val visto = Path()
     private val vistoParcial = Path()
     private val vistoMedida = PathMeasure()
 
-    val margem = (10 * dp).toInt() // espaço da sombra em volta da cápsula
-    val altura = (30 * dp).toInt()
-    /** Largura da janela com a bolha parada (um círculo). */
-    val pilulaL = margem * 2 + altura
+    val margem = (14 * dp).toInt() // espaço da sombra e do halo em volta da cápsula
+    val altura = (44 * dp).toInt()
+    /** Largura da janela com a pílula parada: 15 + microfone 18 + 9 + "Ditar" + 20. */
+    val pilulaL = margem * 2 + (62 * dp + larguraRotulo).toInt()
     /** Largura da janela com a ilha aberta. */
-    val abertaL = margem * 2 + (196 * dp).toInt()
+    val abertaL = margem * 2 + (268 * dp).toInt()
     val janelaA = altura + margem * 2
-
-    // gradientes do vidro em coordenadas da cápsula (origem no topo); a matriz os leva ao lugar
-    private val vidroShader = RadialGradient(0f, altura * 1.1f, altura * 1.2f,
-        intArrayOf(0x7360A5FA, 0x1F3B82F6, 0x1F3B82F6), floatArrayOf(0f, 0.65f, 1f), Shader.TileMode.CLAMP)
-    private val brilhoShader = LinearGradient(0f, altura * 0.07f, 0f, altura * 0.45f,
-        0x8CFFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
-    private val bordaShader = LinearGradient(0f, 0f, altura.toFloat(), altura.toFloat(),
-        intArrayOf(0xD9FFFFFF.toInt(), 0x14FFFFFF, 0x0AFFFFFF, 0x80FFFFFF.toInt()),
-        floatArrayOf(0f, 0.4f, 0.6f, 1f), Shader.TileMode.CLAMP)
 
     init {
         contentDescription = DESCRICAO_DITAR
-        icone.setTint(0xFFEFF6FF.toInt())
-        fundo.color = 0xF8080B12.toInt()
-        vidro.shader = vidroShader
-        brilho.shader = brilhoShader
-        sombraVidro = assarSombra(8 * dp, 0x661E40AF)
-        sombraEscura = assarSombra(10 * dp, 0x99000000.toInt())
+        icone.setTint(corAzul)
+        sombra = assarSombra(10 * dp, 4 * dp, 2 * dp, comAlfa(corFundo, 0.8f))
+        halo = assarSombra(12 * dp, 0f, 2 * dp, comAlfa(corAzul, 0.5f))
     }
 
+    private fun comAlfa(cor: Int, alfa: Float) = (cor and 0x00FFFFFF) or ((alfa * 255).toInt() shl 24)
+
     /**
-     * Sombra de um círculo do tamanho da cápsula, desfocada uma vez só e com o miolo apagado
-     * (só fica por fora, então o vidro translúcido não escurece). Desenhada em 3 fatias:
-     * as pontas e o meio esticado, servindo para qualquer largura da cápsula.
+     * Sombra (ou halo) de um círculo da altura da cápsula, [recuo] para dentro, desfocada uma vez só
+     * e com o miolo apagado (só fica por fora). Desenhada em 3 fatias: as pontas e o meio esticado,
+     * servindo para qualquer largura da cápsula.
      */
-    private fun assarSombra(raio: Float, cor: Int): Bitmap {
+    private fun assarSombra(raio: Float, dy: Float, recuo: Float, cor: Int): Bitmap {
         // nos lados sobra 2 margens: o desfoque passa da margem e não pode terminar num corte reto
         // quando a cápsula está no meio da janela (escrevendo, ✓)
         val larg = altura + margem * 4; val alt = janelaA
         val b = Bitmap.createBitmap(larg, alt, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cor; setShadowLayer(raio, 0f, 3 * dp, cor) }
-        c.drawCircle(larg / 2f, alt / 2f, altura / 2f, p)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = cor or 0xFF000000.toInt()
+        p.setShadowLayer(raio, 0f, dy, cor)
+        c.drawCircle(larg / 2f, alt / 2f, altura / 2f - recuo, p)
         p.clearShadowLayer(); p.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         c.drawCircle(larg / 2f, alt / 2f, altura / 2f, p)
         return b
@@ -187,13 +185,13 @@ class IlhaView(contexto: Context) : View(contexto) {
         calcularAlvo()
         esq = alvoEsq; dir = alvoDir; vEsq = 0f; vDir = 0f; repousou = true
         // fundo e conteúdo também já no estado final (a aba pode voltar depois de trocar de modo escondida)
-        escuro = if (modo == Modo.DITAR) 0f else 1f
+        aceso = if (modo == Modo.GRAVANDO) 1f else 0f
         trocouEm = minOf(trocouEm, SystemClock.uptimeMillis() - 1000) // troca de 1 s atrás: já terminou
         invalidate()
     }
 
     /** Toque na área do ✕ (só existe com a ilha aberta). */
-    fun tocouCancelar(x: Float) = modo == Modo.GRAVANDO && x < esq + 36 * dp
+    fun tocouCancelar(x: Float) = modo == Modo.GRAVANDO && x < esq + 48.6f * dp
 
     /** Toque em cima da cápsula (a janela aberta é bem mais larga que o círculo). */
     fun tocouCapsula(x: Float) = x >= esq && x <= dir
@@ -245,10 +243,9 @@ class IlhaView(contexto: Context) : View(contexto) {
             historico[historico.size - 1] = nivel
             amostrouEm = if (agora - amostrouEm > AMOSTRA_MS * 2) agora else amostrouEm + AMOSTRA_MS
         }
-        val alvoEscuro = if (modo == Modo.DITAR) 0f else 1f
-        val taxa = if (alvoEscuro > escuro) 30f else 14f // escurece rápido ao abrir, clareia devagar
-        escuro += (alvoEscuro - escuro) * (1 - exp(-taxa * dt))
-        if (abs(alvoEscuro - escuro) < 0.01f || !ValueAnimator.areAnimatorsEnabled()) escuro = alvoEscuro
+        val alvoAceso = if (modo == Modo.GRAVANDO) 1f else 0f
+        aceso += (alvoAceso - aceso) * (1 - exp(-18f * dt))
+        if (abs(alvoAceso - aceso) < 0.01f || !ValueAnimator.areAnimatorsEnabled()) aceso = alvoAceso
         val t = (agora - trocouEm) / 1000f
         // o antigo some rápido; o novo entra logo depois da cápsula começar a mudar
         val sai = 1f - suave((t / 0.12f).coerceIn(0f, 1f))
@@ -260,38 +257,37 @@ class IlhaView(contexto: Context) : View(contexto) {
         rect.set(esq, topo, maxOf(dir, esq + altura), base)
         capsula.reset()
         capsula.addRoundRect(rect, raio, raio, Path.Direction.CW)
-        // cápsula larga é sempre escura: o vidro só aparece quando ela já é quase um círculo,
-        // senão o que está atrás (barra do teclado) vaza pelo vidro largo ao abrir e ao fechar
-        val opaco = maxOf(escuro, ((rect.width() - altura) / (altura * 0.6f)).coerceIn(0f, 1f))
-
-        desenharSombra(canvas, sombraEscura, (opaco * 255).toInt())
-        desenharSombra(canvas, sombraVidro, ((1 - opaco) * 255).toInt())
-        if (opaco > 0f) {
-            fundo.alpha = (0xF8 * opaco).toInt()
-            canvas.drawPath(capsula, fundo)
-        }
-        if (opaco < 1f) desenharVidro(canvas, 1 - opaco)
-        if (opaco > 0f) {
-            // contorno da cápsula: acende azul com a voz enquanto grava
-            borda.shader = null
-            borda.strokeWidth = 1 * dp
-            val gravando = modo == Modo.GRAVANDO
-            val a = if (gravando) (0.25f + nivel * 0.6f).coerceAtMost(0.9f) else 0x24 / 255f
-            borda.color = ((a * opaco * 255).toInt() shl 24) or (if (gravando) 0x3B82F6 else 0xFFFFFF)
-            canvas.drawPath(capsula, borda)
+        desenharSombra(canvas, sombra, 255)
+        desenharSombra(canvas, halo, (aceso * 255).toInt())
+        canvas.drawPath(capsula, corpo)
+        // contorno por dentro: neutro parado; azul gravando, um pouco mais forte com a voz
+        val meio = 0.5f * dp
+        borda.strokeWidth = 1 * dp
+        borda.color = corContorno
+        borda.alpha = ((1 - aceso) * 255).toInt()
+        interno.set(rect.left + meio, rect.top + meio, rect.right - meio, rect.bottom - meio)
+        canvas.drawRoundRect(interno, raio - meio, raio - meio, borda)
+        if (aceso > 0f) {
+            borda.color = corAzul
+            borda.alpha = ((0.5f + nivel * 0.4f).coerceAtMost(0.9f) * aceso * 255).toInt()
+            canvas.drawRoundRect(interno, raio - meio, raio - meio, borda)
         }
 
         canvas.save()
         canvas.clipPath(capsula)
-        if (sai > 0f && anterior != modo)
-            desenharConteudo(canvas, anterior, sai * visAnterior, 0.82f + 0.18f * visAnterior, tAnterior + t, topo, base, agora)
+        if (sai > 0f && anterior != modo) {
+            val escala = 0.82f + 0.18f * visAnterior
+            desenharConteudo(canvas, anterior, sai * visAnterior, escala, tAnterior + t, topo, base, agora)
+        }
         desenharConteudo(canvas, modo, aparece, 0.82f + 0.18f * aparece, t, topo, base, agora)
         canvas.restore()
-        if (!repousou || modo != Modo.DITAR || aparece < 1f || escuro > 0f) postInvalidateOnAnimation()
+        if (!repousou || modo != Modo.DITAR || aparece < 1f || aceso > 0f) postInvalidateOnAnimation()
     }
 
     /** Desenha o conteúdo de um modo com opacidade [vis] e escala [escala] em volta do centro da cápsula. */
-    private fun desenharConteudo(c: Canvas, m: Modo, vis: Float, escala: Float, t: Float, topo: Float, base: Float, agora: Long) {
+    private fun desenharConteudo(
+        c: Canvas, m: Modo, vis: Float, escala: Float, t: Float, topo: Float, base: Float, agora: Long,
+    ) {
         val alfa = (vis * 255).toInt()
         if (alfa <= 0) return
         if (m == Modo.GRAVANDO) { desenharGravando(c, alfa, topo, base, agora); return }
@@ -305,90 +301,70 @@ class IlhaView(contexto: Context) : View(contexto) {
         c.restore()
     }
 
-    /** Vidro azulado: corpo translúcido, borda com reflexo e brilho no topo, com opacidade [vis]. */
-    private fun desenharVidro(c: Canvas, vis: Float) {
-        val h = rect.height()
-        // os gradientes são fixos; só a matriz acompanha a cápsula (parada, nada é recriado)
-        if (!vidroEm.equals(rect)) {
-            vidroEm.set(rect)
-            matriz.setTranslate(rect.centerX(), rect.top); vidroShader.setLocalMatrix(matriz)
-            matriz.setTranslate(0f, rect.top); brilhoShader.setLocalMatrix(matriz)
-            matriz.setScale(rect.width() / h, 1f); matriz.postTranslate(rect.left, rect.top)
-            bordaShader.setLocalMatrix(matriz)
-        }
-        val alfa = (vis * 255).toInt()
-        vidro.alpha = alfa
-        c.drawPath(capsula, vidro)
-        // brilho no topo, como luz batendo numa gota (a oval já cabe dentro da cápsula)
-        brilho.alpha = alfa
-        c.drawOval(rect.left + h * 0.18f, rect.top + h * 0.07f, rect.right - h * 0.18f, rect.top + h * 0.45f, brilho)
-        // borda: clara no alto à esquerda, some no meio e volta embaixo à direita
-        borda.strokeWidth = 1 * dp
-        borda.color = 0xFFFFFFFF.toInt()
-        borda.alpha = alfa
-        borda.shader = bordaShader
-        c.drawPath(capsula, borda)
-    }
-
     private fun desenharDitar(c: Canvas, alfa: Int) {
-        val cx = rect.centerX(); val cy = rect.centerY()
+        // centrado na cápsula: enquanto ela ainda abre ou fecha, o corte pega os dois lados por igual
+        val x = rect.centerX() - (62 * dp + larguraRotulo) / 2 + 15 * dp; val cy = rect.centerY()
         icone.alpha = alfa
-        icone.setBounds((cx - 8 * dp).toInt(), (cy - 8 * dp).toInt(), (cx + 8 * dp).toInt(), (cy + 8 * dp).toInt())
+        icone.setBounds(x.toInt(), (cy - 9 * dp).toInt(), (x + 18 * dp).toInt(), (cy + 9 * dp).toInt())
         icone.draw(c)
+        rotulo.alpha = alfa
+        c.drawText(ROTULO, x + 27 * dp, cy - (rotulo.ascent() + rotulo.descent()) / 2, rotulo)
     }
 
     private fun desenharGravando(c: Canvas, alfa: Int, topo: Float, base: Float, agora: Long) {
         val cy = (topo + base) / 2
-        val r = 11.5f * dp
+        val r = 17 * dp
         // ✕ cancelar
-        val xc = margem + 3.5f * dp + r
-        cheio.color = 0x14FFFFFF; cheio.alpha = (0x14 * alfa / 255)
+        val xc = margem + 5 * dp + r
+        cheio.color = corSuperficie2; cheio.alpha = alfa
         c.drawCircle(xc, cy, r, cheio)
-        traco.color = 0xFF94A3B8.toInt(); traco.alpha = alfa; traco.strokeWidth = 1.6f * dp
-        val s = 3.5f * dp
+        traco.color = corTexto; traco.alpha = alfa * 4 / 5; traco.strokeWidth = 1.5f * dp
+        val s = 3.75f * dp
         c.drawLine(xc - s, cy - s, xc + s, cy + s, traco); c.drawLine(xc - s, cy + s, xc + s, cy - s, traco)
         // ↑ enviar
-        val xe = width - margem - 3.5f * dp - r
-        cheio.color = 0xFF3B82F6.toInt(); cheio.alpha = alfa
+        val xe = width - margem - 5 * dp - r
+        cheio.color = corAzul; cheio.alpha = alfa
         c.drawCircle(xe, cy, r * (1f + nivel * 0.08f), cheio)
-        traco.color = 0xFFFFFFFF.toInt(); traco.alpha = alfa; traco.strokeWidth = 2 * dp
-        c.drawLine(xe, cy + 4.5f * dp, xe, cy - 4.5f * dp, traco)
-        c.drawLine(xe - 4 * dp, cy - 0.5f * dp, xe, cy - 4.5f * dp, traco)
-        c.drawLine(xe + 4 * dp, cy - 0.5f * dp, xe, cy - 4.5f * dp, traco)
+        traco.color = corSobreAzul; traco.alpha = alfa; traco.strokeWidth = 1.8f * dp
+        val v4 = 4.4f * dp
+        c.drawLine(xe, cy + v4, xe, cy - v4, traco)
+        c.drawLine(xe - v4, cy, xe, cy - v4, traco)
+        c.drawLine(xe + v4, cy, xe, cy - v4, traco)
         // tempo (o texto só é refeito quando o segundo muda)
         val seg = ((agora - inicio) / 1000).toInt().coerceAtLeast(0)
         if (seg != segundos) {
             segundos = seg; tempo = "%d:%02d".format(seg / 60, seg % 60)
             larguraTempo = relogio.measureText(tempo) // "10:00" é mais largo: as ondas recuam
         }
-        val xt = xe - r - 8 * dp
-        relogio.alpha = alfa
+        val xt = xe - r - 11 * dp
+        relogio.alpha = alfa * 4 / 5
         c.drawText(tempo, xt, cy - (relogio.ascent() + relogio.descent()) / 2, relogio)
         // ondas da voz: as mais novas à direita, rolando sem saltos para a esquerda entre amostras
-        val ini = xc + r + 10 * dp
-        val fim = xt - larguraTempo - 10 * dp
-        val passo = 4.5f * dp
+        val ini = xc + r + 11 * dp
+        val fim = xt - larguraTempo - 11 * dp
+        val passo = 6 * dp
         val n = ((fim - ini) / passo).toInt().coerceIn(0, historico.size)
+        val folga = (fim - ini - n * passo + 3 * dp) / 2 // a sobra da divisão fica igual dos dois lados
         val frac = ((agora - amostrouEm).toFloat() / AMOSTRA_MS).coerceIn(0f, 1f)
-        cheio.color = 0xFFE2E8F0.toInt()
+        cheio.color = corAzul
         for (k in 0 until n) {
             val v = historico[historico.size - n + k]
-            val h = maxOf(2.5f * dp, v * 18 * dp)
-            val x = ini + (k - frac) * passo
+            val h = maxOf(3 * dp, v * 20 * dp)
+            val x = ini + folga + (k - frac) * passo
             // a mais velha some e a mais nova surge aos poucos, sem piscar
             val entra = when (k) { 0 -> 1 - frac; n - 1 -> frac; else -> 1f }
             cheio.alpha = (alfa * entra * (0.35f + 0.65f * k / maxOf(1, n - 1))).toInt()
-            c.drawRoundRect(x, cy - h / 2, x + 2.2f * dp, cy + h / 2, 1.1f * dp, 1.1f * dp, cheio)
+            c.drawRoundRect(x, cy - h / 2, x + 3 * dp, cy + h / 2, 1.5f * dp, 1.5f * dp, cheio)
         }
     }
 
     private fun desenharAnel(c: Canvas, vis: Float, t: Float) {
         val alfa = (vis * 255).toInt()
-        val cx = rect.centerX(); val cy = rect.centerY(); val r = 7 * dp
+        val cx = rect.centerX(); val cy = rect.centerY(); val r = 9 * dp
         traco.strokeWidth = 2.2f * dp
-        traco.color = 0x22FFFFFF; traco.alpha = 0x22 * alfa / 255
+        traco.color = corTexto; traco.alpha = alfa / 8
         c.drawCircle(cx, cy, r, traco)
-        traco.color = 0xFF93C5FD.toInt(); traco.alpha = alfa
+        traco.color = corAzul; traco.alpha = alfa
         arco.set(cx - r, cy - r, cx + r, cy + r)
         // uma volta a cada 0,7 s; o arco nasce junto com a entrada
         c.drawArc(arco, (t * 514f) % 360f, 100f * vis, false, traco)
@@ -397,11 +373,12 @@ class IlhaView(contexto: Context) : View(contexto) {
     private fun desenharOk(c: Canvas, alfa: Int, t: Float) {
         val cx = rect.centerX(); val cy = rect.centerY()
         visto.reset()
-        visto.moveTo(cx - 6 * dp, cy + 0.5f * dp); visto.lineTo(cx - 1.5f * dp, cy + 5 * dp); visto.lineTo(cx + 6.5f * dp, cy - 4.5f * dp)
+        visto.moveTo(cx - 7 * dp, cy + 0.5f * dp); visto.lineTo(cx - 2 * dp, cy + 5.5f * dp)
+        visto.lineTo(cx + 7 * dp, cy - 4.5f * dp)
         vistoMedida.setPath(visto, false)
         vistoParcial.reset()
         vistoMedida.getSegment(0f, vistoMedida.length * (t / 0.22f).coerceIn(0f, 1f), vistoParcial, true)
-        traco.color = 0xFF4ADE80.toInt(); traco.alpha = alfa; traco.strokeWidth = 2.5f * dp
+        traco.color = corCerto; traco.alpha = alfa; traco.strokeWidth = 2.5f * dp
         c.drawPath(vistoParcial, traco)
     }
 
@@ -413,7 +390,7 @@ class IlhaView(contexto: Context) : View(contexto) {
 
     private companion object {
         const val AMOSTRA_MS = 60L
-        const val ESCALA = 1.35f // 30 dp de altura ficou pequeno no POCO; 40,5 dp
+        const val ROTULO = "Ditar"
         const val DESCRICAO_DITAR = "Ditar com o RenanTalk: segure e fale, ou toque para começar"
     }
 }
