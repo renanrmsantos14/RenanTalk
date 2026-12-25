@@ -16,6 +16,7 @@ else:
     ANTIGA = ""
 ARQ_CHAVE = os.path.join(PASTA, "chave.txt")
 ARQ_LOG = os.path.join(PASTA, "ditado.log")
+ARQ_PID = os.path.join(PASTA, "ditado.pid")  # do ditado em execução: a janela aberta sozinha não recebe o PID
 ARQ_VOCAB = os.path.join(PASTA, "vocabulario.txt")
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 ICONES = os.path.join(APP_DIR, "icones")  # gerados de assets/icone.svg
@@ -52,6 +53,34 @@ def log(msg: str) -> None:
             f.write(time.strftime("%d/%m/%Y %H:%M:%S ") + msg + "\n")
     except OSError:
         pass
+
+
+# Volume dos outros apps muda aos poucos, não num degrau: descer rápido (a fala começa já) e subir mais devagar.
+DESCER_S, SUBIR_S, PASSOS = 0.25, 0.5, 12
+
+
+def rampa(itens: list, segundos: float, aplicar) -> set:
+    """Chama aplicar(item, t) com t subindo até 1 numa curva suave (começa e termina devagar), em `segundos`.
+
+    Todos os itens andam juntos, passo a passo. Item que falha (o app fechou) sai da rampa; devolve os
+    índices em `itens` dos que falharam."""
+    falhou = set()
+    if not itens:
+        return falhou
+    for p in range(1, PASSOS + 1):
+        t = p / PASSOS
+        t = t * t * (3 - 2 * t)
+        for i, item in enumerate(itens):
+            if i in falhou:
+                continue
+            try:
+                aplicar(item, t)
+            except Exception as e:  # noqa: BLE001 - pactl e COM levantam tipos variados; o ditado não pode parar
+                log(f"volume: {e!r}")
+                falhou.add(i)
+        if p < PASSOS:
+            time.sleep(segundos / (PASSOS - 1))
+    return falhou
 
 
 def abrir(alvo: str) -> None:
@@ -100,8 +129,9 @@ def gerar_icone() -> None:
 
 
 # ---------- início automático ----------
-_ATALHO_WIN = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs", "Startup",
-                           "RenanTalk.lnk")
+_PROGRAMAS_WIN = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs")
+_ATALHO_WIN = os.path.join(_PROGRAMAS_WIN, "Startup", "RenanTalk.lnk")
+_MENU_WIN = os.path.join(_PROGRAMAS_WIN, "RenanTalk.lnk")  # o que a busca do Iniciar acha: ela não indexa a Startup
 _AUTOSTART_LINUX = os.path.join(os.path.expanduser("~/.config/autostart"), "renantalk.desktop")
 
 
@@ -109,23 +139,40 @@ def inicio_automatico() -> bool:
     return os.path.exists(_ATALHO_WIN if WINDOWS else _AUTOSTART_LINUX)
 
 
-def definir_inicio_automatico(ligar: bool) -> None:
-    """Liga/desliga o início com o sistema (atalho na pasta Inicializar ou .desktop no autostart)."""
+def _criar_atalho_win(caminho: str) -> None:
+    """Cria um atalho .lnk que abre o ditado com o pythonw (sem janela de console)."""
     import subprocess
 
+    pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    ps = ("$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:A); $l.TargetPath=$env:P; "
+          "$l.Arguments='\"'+$env:S+'\"'; $l.WorkingDirectory=$env:D; $l.IconLocation=$env:I; "
+          "$l.Description='RenanTalk - ditado por voz (Ctrl+Win)'; $l.Save()")
+    env = dict(os.environ, A=caminho, P=pythonw, S=os.path.join(APP_DIR, "ditado.pyw"), D=APP_DIR, I=ICONE)
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps], env=env, capture_output=True,
+                   creationflags=0x08000000)
+
+
+def garantir_atalho_menu() -> None:
+    """Windows: cria o atalho no Menu Iniciar se faltar (instalações antigas só tinham o da pasta Startup).
+
+    Só pela cópia instalada: rodando de um checkout, o atalho apontaria para uma pasta que pode sumir."""
+    instalado = os.path.join(os.environ.get("LOCALAPPDATA", ""), "RenanTalk", "app")
+    if WINDOWS and os.path.normcase(APP_DIR) == os.path.normcase(instalado) and not os.path.exists(_MENU_WIN):
+        try:
+            _criar_atalho_win(_MENU_WIN)
+        except OSError as e:  # roda numa thread ao iniciar: sem PowerShell, só registra
+            log(f"atalho do Menu Iniciar não criado: {e}")
+
+
+def definir_inicio_automatico(ligar: bool) -> None:
+    """Liga/desliga o início com o sistema (atalho na pasta Inicializar ou .desktop no autostart)."""
     script = os.path.join(APP_DIR, "ditado.pyw")
     if WINDOWS:
         if not ligar:
             if os.path.exists(_ATALHO_WIN):
                 os.remove(_ATALHO_WIN)
             return
-        pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-        ps = ("$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:A); $l.TargetPath=$env:P; "
-              "$l.Arguments='\"'+$env:S+'\"'; $l.WorkingDirectory=$env:D; $l.IconLocation=$env:I; "
-              "$l.Description='RenanTalk - ditado por voz (Ctrl+Win)'; $l.Save()")
-        env = dict(os.environ, A=_ATALHO_WIN, P=pythonw, S=script, D=APP_DIR, I=ICONE)
-        subprocess.run(["powershell", "-NoProfile", "-Command", ps], env=env, capture_output=True,
-                       creationflags=0x08000000)
+        _criar_atalho_win(_ATALHO_WIN)
         return
     if not ligar:
         if os.path.exists(_AUTOSTART_LINUX):

@@ -1,0 +1,59 @@
+---
+name: verificar-android
+description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, ilha, contorno, gravador): lógica das animações e travadas medidas por quadro. Use após mudar android/**, ou quando pedirem para testar a bolha, a suavidade ou o microfone do celular no aparelho."
+---
+# Verificar Android (bolha do ditado)
+
+## Cobre
+- `android/app/src/main/java/com/renantalk/`: `BolhaService.kt`, `IlhaView.kt`, `ContornoView.kt`, `Gravador.kt`, `Regras.kt`.
+- Microfone do celular: `MicService.kt`, `MicProtocolo.kt`, `ConfigActivity.kt` (pareamento e botão), `AtalhoActivity.kt` (atalhos de segurar o ícone), `Cofre.kt`, `AndroidManifest.xml`.
+
+## Preparar
+- Build e testes de unidade só no CI (`testDebugUnitTest`, `assembleDebug`); não há Gradle local. O APK chega pelo release depois do merge; o Renan instala.
+- adb pelo Tailscale: `adb connect <ip-tailscale>:5555` (veja a memória do projeto). Confira a versão: `adb shell dumpsys package com.renantalk | grep versionName`.
+- Campo de texto: abra uma nota nova no Mi Notas. **Nunca** teste em conversa do WhatsApp.
+
+## Roteiro
+1. Ache a bolha: `adb exec-out screencap -p > s.png` (fica sobre a barra do teclado).
+2. Zere as métricas: `adb shell dumpsys gfxinfo com.renantalk reset`.
+3. Segure em silêncio: `adb shell input swipe X Y X Y 2500`. Esperado: bolha → ilha (✕, ondas, relógio contando, ↑) → ao soltar, contorno vermelho + "Não ouvi voz. Fale mais perto." → volta à bolha de vidro.
+4. Logo depois: `adb shell dumpsys gfxinfo com.renantalk framestats` (guarda só os últimos 120 quadros por janela). Por janela, o intervalo entre `IntendedVsync` seguidos deve ficar em ~8,3 ms (120 Hz); travada = intervalo > 50 ms no abrir ou no soltar.
+5. `adb logcat -d -s RenanTalk` mostra `microfone abriu em N ms`.
+6. Vídeo, se precisar ver o movimento: `adb shell screenrecord --size 720x1600 --time-limit 10 /sdcard/b.mp4` (sem `--bit-rate`: o encoder do POCO falha com err=-38).
+
+## Esperado (v0.0.39+)
+- Nenhuma travada > 50 ms ao abrir ou soltar (antes: ~400 ms e ~140 ms, microfone abrindo/liberando na thread principal).
+- Cápsula larga sempre escura: o vidro só aparece quando ela já é quase um círculo.
+- Escrevendo e ✓ exigem fala real: peça ao Renan um ditado de verdade.
+
+## Ditado não se perde (aparelho)
+Lógica no CI (`RegrasTest.kt`): silêncio por tempo de voz (200 ms) e nova tentativa de envio.
+1. Campo de senha em foco, tocar na bolha → "Campo de senha…", sem vibrar REC nem gravar.
+2. Logcat: a vibração de início e a luz vêm depois de `microfone abriu em N ms`.
+3. Modo avião, ditar → "Toque para reenviar"; religar a rede e tocar no aviso → o texto entra. Sem tocar, o aviso some em 10 s. Fechar e abrir o teclado antes disso traz o aviso de volta; depois de 5 min, não traz mais.
+   No WhatsApp (conversa consigo mesmo, sem enviar a ninguém), com o aviso na tela, tocar no campo e no botão de enviar: o aviso não pode engolir o toque nem reenviar sem querer.
+4. Toque na bolha durante o ✓ começa outro ditado; durante "Escrevendo…", depois de 0,6 s, cancela (sem oferta de reenvio).
+5. Dizer "sim" e "ok" baixo → o texto entra (o corte é de 200 ms de voz; "Não ouvi voz" aqui é falha).
+6. Deixar gravando 5 min → envia sozinho. Perda do microfone no meio não se provoca com facilidade: só conferir se acontecer.
+
+## Microfone do celular (com o PC na mesma rede)
+Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lógica de pacote: `MicProtocoloTest.kt` no CI, com o vetor `docs/features/microfone-pc/vetor.txt` também lido por `tests/test_microfone.py`.
+1. Ler o QR com a câmera → o app abre pareado, com a seção do microfone e o botão "Ligar".
+2. Ligar e falar → notificação "Microfone do PC ligado"; a janela do PC diz "Recebendo áudio" e a barra de `CABLE Output` se mexe nas configurações de som.
+   Falar baixo a ~30 cm e depois perto: o volume em `CABLE Output` fica parecido nos dois, sem picotar nem som metálico.
+   Números sem celular: `python3 -m unittest tests.test_microfone` (`VozTratada` mede volume e ruído; `test_fila_*`, a rede).
+3. Apagar a tela por 1 min → o áudio continua.
+4. Segurar a bolha com o microfone ligado → "Microfone em uso", sem travar.
+5. "Parar" na notificação → o PC volta a "Aguardando o celular".
+6. "Novo código" no PC → o celular antigo para de chegar; ler o QR novo volta a funcionar.
+7. Desligar e ligar o RenanTalk do PC no meio do envio → o áudio volta sem parear de novo.
+
+## Atalhos de segurar o ícone
+Aparecem depois de abrir o app uma vez na versão nova (são registrados na abertura).
+1. Segurar o ícone do RenanTalk → menu com "Mic PC · on/off" e "Acessib. · on/off", cada um com ícone próprio: círculo azul quando ligado, cinza riscado quando desligado. O estado tem que bater com o real (bolha e notificação do microfone).
+2. "Mic PC · off" com PC pareado e microfone permitido → aviso "Ligando o microfone do PC…", notificação "Microfone do PC ligado" e o PC passa a "Recebendo áudio", sem abrir a tela do app.
+3. Segurar o ícone de novo → agora "Mic PC · on" em azul. Tocar → aviso "Microfone do PC desligado", a notificação some e o menu volta a "Mic PC · off".
+4. Sem PC pareado (ou sem permissão de microfone) → abre o app na seção "Microfone do PC" e pede o QR (ou o toque em "Ligar", que pede a permissão). Intent externo com o extra `ligar_microfone_pc` também só rola até o cartão, sem ligar.
+5. "Acessib. · on" com a bolha ligada → a bolha some, o RenanTalk aparece desligado em Configurações > Acessibilidade e o menu passa a "Acessib. · off"; com ela já desligada → só o aviso "já está desligada".
+6. Repetir o passo 2 com o celular recém-desbloqueado e outro app aberto por cima (o microfone tem que ligar mesmo assim).
+7. Limite conhecido: se o Android matar o app ou segurar a atualização em segundo plano, o estado do menu pode ficar velho até abrir o app; abrir o app corrige. Estado errado com o app recém-aberto é falha.

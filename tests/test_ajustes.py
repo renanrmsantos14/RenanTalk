@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+import urllib.error
 from unittest import mock
 
 TMP = tempfile.mkdtemp()
@@ -266,6 +267,15 @@ class Atalho(unittest.TestCase):
         s = self.rodar(("ctrl", "alt", "d"), [("ctrl", True), ("alt", True), ("d", True), ("d", False)])
         self.assertEqual(s, [None, None, "iniciar", "parar"])
 
+    def test_maos_livres_travado_so_o_atalho_encerra(self):
+        c = ajustes.Casador()
+        ev = lambda n, d: c.evento(n, d, ("ctrl", "win"), True, travado=True)
+        self.assertEqual(ev("x", True), "digitou")  # digitar com o ditado travado não cancela
+        self.assertEqual(ev("x", False), None)
+        self.assertIsNone(ev("ctrl", True))
+        self.assertIsNone(ev("win", True))
+        self.assertEqual(ev("win", False), "parar")
+
 
 class AtalhoColar(unittest.TestCase):
     DITAR, COLAR = ("ctrl", "win"), ("alt", "win", "v")
@@ -327,22 +337,61 @@ class Ditado(unittest.TestCase):
     def corpo(self, idioma):
         capturado = {}
 
-        class Resp(io.BytesIO):
-            def __enter__(self): return self
-            def __exit__(self, *a): return False
-
-        def falso(req, timeout=0):
-            capturado["corpo"] = req.data
-            return Resp(b'{"text": "oi"}')
+        def falso(caminho, corpo, cabecalhos, timeout=30):
+            capturado["corpo"] = corpo
+            return b'{"text": "oi"}'
 
         with mock.patch.object(self.d.ajustes, "ler", return_value={"idioma": idioma}), \
-                mock.patch.object(self.d.urllib.request, "urlopen", falso):
+                mock.patch.object(self.d.rede, "post", falso):
             self.d.transcrever(b"\0\0")
         return capturado["corpo"]
 
     def test_idioma_no_multipart(self):
         self.assertNotIn(b'name="language"', self.corpo("auto"))
         self.assertRegex(self.corpo("en"), rb'name="language"\r\n\r\nen\r\n')
+
+    def test_prompt_cabe_no_limite_com_contexto(self):
+        vocab = ", ".join(f"Palavra{i}" for i in range(300))
+        with mock.patch.object(self.d, "prompt_vocabulario", return_value=vocab):
+            p = self.d.prompt("fim do pedaço anterior")
+        self.assertLessEqual(len(p), self.d.LIMITE_VOCAB)
+        self.assertTrue(p.endswith("fim do pedaço anterior"))
+
+    def test_sem_rede_com_modelo_baixado_transcreve_offline(self):
+        d, info = self.d, {}
+        with mock.patch.object(d.ajustes, "ler", return_value={"idioma": "pt"}), \
+                mock.patch.object(d.rede, "post", side_effect=urllib.error.URLError("sem dns")), \
+                mock.patch.object(d.som, "offline_pronto", return_value=True), \
+                mock.patch.object(d.som, "transcrever_offline", return_value="olá offline") as off:
+            self.assertEqual(d.transcrever(b"\0\0" * 100, info=info), "olá offline")
+        off.assert_called_once()
+        self.assertTrue(info["offline"])
+
+    def test_erro_da_groq_nao_vai_para_o_offline(self):
+        d = self.d
+        erro = urllib.error.HTTPError("u", 401, "chave", None, None)
+        with mock.patch.object(d.ajustes, "ler", return_value={"idioma": "pt"}), \
+                mock.patch.object(d.rede, "post", side_effect=erro), \
+                mock.patch.object(d.som, "offline_pronto", return_value=True), \
+                mock.patch.object(d.som, "transcrever_offline") as off, self.assertRaises(urllib.error.HTTPError):
+            d.transcrever(b"\0\0")
+        off.assert_not_called()
+
+    def test_sem_rede_sem_modelo_levanta(self):
+        d = self.d
+        with mock.patch.object(d.ajustes, "ler", return_value={"idioma": "pt"}), \
+                mock.patch.object(d.rede, "post", side_effect=urllib.error.URLError("sem dns")), \
+                mock.patch.object(d.som, "offline_pronto", return_value=False), \
+                self.assertRaises(urllib.error.URLError):
+            d.transcrever(b"\0\0")
+
+    def test_linha_tempos(self):
+        linha = self.d.linha_tempos(4.25, 100.0, {"whisper": 100.61, "ia": 100.99, "colar": 101.035},
+                                    {"formato": "flac", "bytes": 81234, "offline": False, "pedacos": None})
+        self.assertEqual(linha, "tempos: gravar=4.2s whisper=610ms ia=380ms colar=45ms total=1035ms "
+                                "formato=flac bytes=81234")
+        self.assertEqual(self.d.linha_tempos(1, 5.0, {}, {"erro": "URLError"}),
+                         "tempos: gravar=1.0s total=0ms erro=URLError")
 
     def colar_ultimo(self, itens, gravando=False):
         d = self.d
@@ -394,6 +443,34 @@ class Ditado(unittest.TestCase):
             volumes[50] = volumes.pop(36)  # e outro app fechou e abriu
             plat.restaurar_outros(feitos)
         self.assertEqual(volumes, {50: [19661, 19661], 40: [16384]})
+
+    @unittest.skipIf(sys.platform == "win32", "usa o pactl do Linux")
+    def test_volume_desce_e_sobe_aos_poucos(self):
+        """Sem degrau: vários passos, sempre no mesmo sentido, terminando no valor exato."""
+        plat = self.d.plat
+        volumes = {36: [65536]}
+        passos = []
+
+        def pactl(cmd, **_):
+            if cmd[1] == "set-sink-input-volume":
+                volumes[int(cmd[2])] = [int(v) for v in cmd[3:]]
+                passos.append(volumes[int(cmd[2])][0])
+                return mock.Mock()
+            lista = [{"index": i, "properties": {}, "volume": {"mono": {"value": v[0]}}} for i, v in volumes.items()]
+            return mock.Mock(stdout=json.dumps(lista).encode())
+
+        with mock.patch.object(plat.subprocess, "run", side_effect=pactl), \
+                mock.patch("comum.time.sleep") as dorme:
+            feitos = plat.abaixar_outros(0.45)
+            descida, passos[:] = passos[:], []
+            plat.restaurar_outros(feitos)
+        self.assertGreater(len(descida), 5)
+        self.assertEqual(descida, sorted(descida, reverse=True))
+        self.assertEqual(descida[-1], round(65536 * 0.45))
+        self.assertGreater(len(passos), 5)
+        self.assertEqual(passos, sorted(passos))
+        self.assertEqual(passos[-1], 65536)
+        self.assertAlmostEqual(sum(c.args[0] for c in dorme.call_args_list), plat.DESCER_S + plat.SUBIR_S)
 
     @unittest.skipIf(sys.platform == "win32", "usa o pactl do Linux")
     def test_abaixar_sem_pactl_nao_impede_o_ditado(self):
@@ -529,6 +606,29 @@ class Ditado(unittest.TestCase):
                 d.garantir_fluxo()
             self.assertEqual(d.fluxo, esperado)
         d.fluxo = None
+
+    def test_dois_toques_travam_e_o_terceiro_encerra(self):
+        d, agora = self.d, [100.0]
+        with mock.patch.object(d.time, "time", lambda: agora[0]), \
+                mock.patch.object(d.ajustes, "ler", return_value={"microfone_pronto": True}), \
+                mock.patch.object(d, "fila_volume"), mock.patch.object(d, "LUZ"), \
+                mock.patch.object(d.threading, "Timer") as timer, \
+                mock.patch.object(d.plat, "bipe") as bipe:
+            d.quadros, d.ultimo_toque, d.travado = [], 0.0, False
+            for comeco, fim in ((100.0, 100.1), (100.4, 100.5)):  # dois toques curtos
+                d.gravando, d.tipo, d.inicio, agora[0] = True, "iniciar", comeco, fim
+                d.parar()
+            self.assertTrue(d.gravando and d.travado)
+            bipe.assert_called_once_with(1100, 60)
+            timer.assert_called_once_with(d.LIMITE_TRAVADO_S, d.parar_travado, (100.4,))
+            agora[0] = 103.0
+            d.parar()  # terceiro toque
+            self.assertFalse(d.gravando or d.travado)
+            d.inicio, agora[0] = 104.0, 104.1  # toque isolado depois: não trava
+            d.gravando = True
+            d.parar()
+            self.assertFalse(d.travado)
+        d.gravando = False
 
     def test_microfone_pronto_comeca_sem_ligar_e_nao_desliga_ao_parar(self):
         fluxo, ordem = self._comecar_e_parar(pronto=True, ativo=True, quadro_ha=0.01)

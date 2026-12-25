@@ -26,8 +26,8 @@ from Xlib.protocol import rq  # noqa: E402
 
 import ajustes  # noqa: E402
 import bandeira  # noqa: E402
-from comum import (ARQ_LOG, ICONE_PNG, NOME, PASTA, TERMINAIS, abrir, abrir_configuracoes,  # noqa: E402
-                   definir_inicio_automatico, inicio_automatico, log)
+from comum import (ARQ_LOG, DESCER_S, ICONE_PNG, NOME, PASTA, SUBIR_S, TERMINAIS, abrir,  # noqa: E402
+                   abrir_configuracoes, definir_inicio_automatico, inicio_automatico, log, rampa)
 
 _trava_arquivo = None
 
@@ -55,54 +55,79 @@ def _app(e: dict) -> str | None:
     return (e.get("properties") or {}).get("application.name")
 
 
+def _canais(e: dict | None) -> list[int]:
+    return [c["value"] for c in (e or {}).get("volume", {}).values()]
+
+
+def _rampa(itens: list, segundos: float) -> set:
+    """Leva cada (indice, de, para) ao volume `para` aos poucos. Devolve os índices dos fluxos que falharam."""
+    falhou = rampa(itens, segundos, lambda it, t: _definir_volume(
+        it[0], [round(a + (b - a) * t) for a, b in zip(it[1], it[2])]))
+    return {itens[i][0] for i in falhou}
+
+
 def abaixar_outros(fator: float) -> list:
-    """Põe cada app que toca som em `fator` do volume atual. Devolve o que mudou, para restaurar_outros.
+    """Põe cada app que toca som em `fator` do volume atual, aos poucos. Devolve o que mudou, para restaurar_outros.
 
     O bipe de início ainda pode estar tocando: pula o fluxo do nosso processo quando o servidor informa o
     `application.process.id`. O bipe de fim sai num fluxo novo, que não está nesta lista."""
-    feitos = []
     try:
         entradas = _sink_inputs()
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         log(f"abaixar volume: {e!r}")
-        return feitos
-    for e in entradas:  # um fluxo que sumiu ou sem volume não impede abaixar os outros
+        return []
+    alvos = []
+    for e in entradas:  # um fluxo sem volume ou malformado não impede abaixar os outros
         try:
             if str(e.get("properties", {}).get("application.process.id")) == str(os.getpid()):
                 continue  # os bipes do RenanTalk ficam no volume dos ajustes
-            antes = [c["value"] for c in e["volume"].values()]
-            if not antes:
+            atual = _canais(e)
+            if not atual:
                 continue
+            antes = atual
             pendente = _pendentes.get(_app(e))
-            if pendente and len(pendente) == len(antes):
+            if pendente and len(pendente) == len(atual):
                 antes = pendente
-            _definir_volume(e["index"], [round(v * fator) for v in antes])
-            _pendentes.pop(_app(e), None)  # só some depois de abaixar: se o fluxo sumiu no meio, continua pendente
-            feitos.append((e["index"], _app(e), antes))
-        except (OSError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as err:
+            alvos.append((e["index"], _app(e), atual, antes, [round(v * fator) for v in antes]))
+        except (KeyError, TypeError, AttributeError) as err:
             log(f"abaixar volume: {err!r}")
+    falhou = _rampa([(i, atual, depois) for i, _, atual, _, depois in alvos], DESCER_S)
+    feitos = []
+    for indice, app, _, antes, _ in alvos:
+        if indice not in falhou:
+            _pendentes.pop(app, None)  # se o fluxo sumiu no meio, continua pendente
+        feitos.append((indice, app, antes))  # mesmo na falha: pode ter descido parte do caminho, a restauração acerta
     return feitos
 
 
 def restaurar_outros(feitos: list) -> None:
-    """Volta sempre o volume de antes. Não dá para respeitar o que mudou no meio: o Spotify reage à mudança
-    de fora e mexe no próprio volume, e ficaria no valor errado.
+    """Volta sempre o volume de antes, aos poucos. Não dá para respeitar o que mudou no meio: o Spotify reage à
+    mudança de fora e mexe no próprio volume, e ficaria no valor errado.
 
     Fluxo que sumiu (o app fechou ou trocou de fluxo): acerta o fluxo novo do mesmo app ou fica pendente."""
+    try:
+        entradas = _sink_inputs()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        entradas = None  # sem a lista, tenta cada fluxo direto no volume de antes
+    atuais = {e.get("index"): e for e in entradas or []}
     sumiram = {}
-    restaurados = set()
+    itens = []
     for indice, app, antes in feitos:
-        try:
-            _definir_volume(indice, antes)
-            restaurados.add(indice)
-        except (OSError, subprocess.SubprocessError) as e:
-            log(f"restaurar volume: {e!r}")
+        if entradas is not None and indice not in atuais:
             if app:
                 sumiram[app] = antes
+            continue
+        atual = _canais(atuais.get(indice))
+        itens.append((indice, atual if len(atual) == len(antes) else antes, antes))
+    falhou = _rampa(itens, SUBIR_S)
+    restaurados = {it[0] for it in itens} - falhou
+    for indice, app, antes in feitos:
+        if indice in falhou and app:
+            sumiram[app] = antes
     if not sumiram:
         return
     try:
-        entradas = _sink_inputs()
+        entradas = _sink_inputs()  # de novo: o app pode ter reaberto durante a rampa
     except (OSError, ValueError, subprocess.SubprocessError):
         entradas = []
     for e in entradas:
@@ -193,6 +218,50 @@ def colar(texto: str) -> bool:
     return copiou
 
 
+def enter() -> None:
+    _teclar(XK.XK_Return)
+
+
+def copiar_selecao() -> str:
+    """Texto selecionado no app em foco (Ctrl+C; Ctrl+Shift+C no terminal), ou vazio. A área de transferência volta
+    como estava. Quem chama espera os modificadores soltarem antes (`modificador_apertado`)."""
+    marca = f"renantalk-{time.time_ns()}"  # continua lá se o Ctrl+C não copiar nada (sem seleção)
+    estado = {}
+
+    def no_gtk(funcao):
+        pronto = threading.Event()
+
+        def rodar_uma():
+            try:
+                funcao(Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD))
+            finally:
+                pronto.set()
+            return False
+
+        GLib.idle_add(rodar_uma)
+        return pronto.wait(3)
+
+    def marcar(clip):
+        estado["anterior"] = clip.wait_for_text()
+        clip.set_text(marca, -1)
+        clip.store()
+
+    if not no_gtk(marcar):
+        return ""
+    time.sleep(0.05)
+    terminal = any(t in _classe_janela_ativa() for t in TERMINAIS)
+    _teclar(XK.XK_Control_L, *((XK.XK_Shift_L,) if terminal else ()), XK.XK_c)
+    time.sleep(0.2)
+
+    def ler_e_devolver(clip):
+        estado["texto"] = clip.wait_for_text() or ""
+        clip.set_text(estado["anterior"], -1) if estado.get("anterior") is not None else clip.clear()
+
+    no_gtk(ler_e_devolver)
+    texto = estado.get("texto", "")
+    return "" if texto == marca else texto
+
+
 _SHIFT_KC, _ESQUERDA_KC = _xd.keysym_to_keycode(XK.XK_Shift_L), _xd.keysym_to_keycode(XK.XK_Left)
 _MODIFICADORES_KC = [kc for ks in (XK.XK_Control_L, XK.XK_Control_R, XK.XK_Alt_L, XK.XK_Alt_R, XK.XK_Shift_L,
                                     XK.XK_Shift_R, XK.XK_Super_L, XK.XK_Super_R) if (kc := _xd.keysym_to_keycode(ks))]
@@ -236,9 +305,11 @@ def _codigos(local, alvo) -> dict[int, str]:
     return mapa
 
 
-def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digitar=None) -> None:
+def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digitar=None, esta_travado=None) -> None:
     """Escuta os atalhos de ditar, traduzir, corrigir e colar o último (RECORD do X11) numa thread e roda o laço do GTK
-    na principal. `ao_iniciar(tipo)` recebe 'iniciar', 'traduzir' ou 'corrigir'; `ao_digitar()` avisa tecla comum."""
+    na principal. `ao_iniciar(tipo)` recebe 'iniciar', 'traduzir' ou 'corrigir'; `ao_digitar()` avisa tecla comum;
+    `esta_travado()` diz se o ditado está em mãos livres."""
+    esta_travado = esta_travado or (lambda: False)
     def escutar() -> None:
         local, rec = display.Display(), display.Display()
         casador = ajustes.Casador()
@@ -264,7 +335,7 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digit
                 nome = estado["codigos"].get(ev.detail, "outra")
                 ditar, colar, traduzir, corrigir = alvos
                 descer, gravando = ev.type == X.KeyPress, esta_gravando()
-                r = casador.evento(nome, descer, ditar, gravando, colar, traduzir, corrigir)
+                r = casador.evento(nome, descer, ditar, gravando, colar, traduzir, corrigir, esta_travado())
                 if r == "colar" and ao_colar:
                     ajustes.colar_ao_soltar(casador, ao_colar)
                 elif r in ("iniciar", "traduzir", "corrigir"):

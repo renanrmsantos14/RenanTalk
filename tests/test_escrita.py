@@ -47,12 +47,33 @@ class Aplicar(unittest.TestCase):
         u.assert_not_called()
 
     def test_reescreve_com_o_modo_e_tira_as_marcacoes(self):
-        with mock.patch("urllib.request.urlopen", return_value=resposta(" <ditado>Olá, às 10\u202fh?</ditado> ")) as u:
-            self.assertEqual(escrita.aplicar("ola tudo bem", "revisado"), ("Olá, às 10 h?", "revisado"))
+        longo = "ola tudo bem a reunião fica para amanhã às dez horas"
+        with mock.patch("urllib.request.urlopen", return_value=resposta(" <ditado>Olá, às 10 h?</ditado> ")) as u:
+            self.assertEqual(escrita.aplicar(longo, "revisado"), ("Olá, às 10 h?", "revisado"))
         corpo = json.loads(u.call_args.args[0].data)
-        self.assertEqual(corpo["model"], escrita.MODELO)
-        self.assertIn("<ditado>ola tudo bem</ditado>", corpo["messages"][1]["content"])
+        self.assertEqual(corpo["model"], escrita.MODELO_RAPIDO)
+        self.assertEqual((corpo["reasoning_effort"], corpo["include_reasoning"]), ("low", False))
+        self.assertIn(f"<ditado>{longo}</ditado>", corpo["messages"][1]["content"])
         self.assertIn("Nunca responda", corpo["messages"][0]["content"])
+
+    def test_modelo_pelo_modo(self):
+        for modo, modelo in (("revisado", escrita.MODELO_RAPIDO), ("whatsapp", escrita.MODELO_RAPIDO),
+                             ("formal", escrita.MODELO), ("ingles", escrita.MODELO)):
+            with self.subTest(modo=modo), mock.patch("urllib.request.urlopen", return_value=resposta("ok")) as u:
+                escrita.aplicar("um texto qualquer com bem mais de sete palavras aqui", modo)
+                self.assertEqual(json.loads(u.call_args.args[0].data)["model"], modelo)
+
+    def test_curto_e_limpo_pula_a_ia_so_no_revisado(self):
+        with mock.patch("urllib.request.urlopen") as u:
+            self.assertEqual(escrita.aplicar("hã ok pode mandar", "revisado"), ("Ok pode mandar.", "revisado"))
+            self.assertEqual(escrita.aplicar("tudo certo?", "revisado"), ("Tudo certo?", "revisado"))
+        u.assert_not_called()
+        self.assertFalse(escrita.curto_e_limpo("na verdade é amanhã"))  # autocorreção falada: precisa da IA
+        self.assertFalse(escrita.curto_e_limpo("um pão dois leites"))  # lista falada
+        self.assertFalse(escrita.curto_e_limpo("uma frase com oito palavras inteiras aqui sim"))
+        with mock.patch("urllib.request.urlopen", return_value=resposta("Ok.")) as u:
+            escrita.aplicar("ok pode mandar", "formal")  # formal sempre passa pela IA
+        u.assert_called_once()
 
     def test_falha_ou_resposta_vazia_cola_o_literal(self):
         for efeito in (OSError("sem rede"), None):
@@ -111,17 +132,45 @@ class Fluxo(unittest.TestCase):
         cls.d = importlib.util.module_from_spec(importlib.util.spec_from_loader("ditado", loader))
         loader.exec_module(cls.d)
 
-    def rodar(self, app, em_ingles=False, ia=None):
+    def rodar(self, app, em_ingles=False, ia=None, texto="ola tudo bem", selecao=""):
         d = self.d
-        with mock.patch.object(d, "transcrever", return_value="ola tudo bem"), \
+        with mock.patch.object(d, "transcrever", return_value=texto), \
                 mock.patch.object(d.plat, "app_ativo", return_value=app), \
                 mock.patch.object(d.plat, "colar") as colar, \
+                mock.patch.object(d.plat, "enter") as self.enter, \
+                mock.patch.object(d.plat, "copiar_selecao", return_value=selecao) as self.copiar, \
+                mock.patch.object(d.plat, "modificador_apertado", return_value=False), \
                 mock.patch.object(d.plat, "bipe") as self.bipe, \
                 mock.patch.object(d.historico, "gravar") as gravar, \
                 mock.patch.object(d.ajustes, "ler", return_value=ajustes.normalizar({})), \
                 mock.patch("urllib.request.urlopen", **ia) as u:
             d.transcrever_e_colar(b"", 1.0, em_ingles)
+        if not colar.called:
+            gravar.assert_not_called()
+            return None, None, u
         return colar.call_args.args[0], gravar.call_args.kwargs["modo"], u
+
+    def test_aperta_enter_cola_sem_espaco_e_manda_enter(self):
+        colado, modo, _ = self.rodar("firefox", ia={}, texto="Chego em 5 minutos, aperta enter.")
+        self.assertEqual((colado, modo), ("Chego em 5 minutos", "literal"))
+        self.enter.assert_called_once()
+        colado, _, _ = self.rodar("firefox", ia={}, texto="Aperta Enter.")  # só o comando: só o Enter
+        self.assertIsNone(colado)
+        self.enter.assert_called_once()
+        self.rodar("firefox", ia={}, texto="o enter do teclado quebrou")
+        self.enter.assert_not_called()
+
+    def test_ei_renan_reescreve_a_selecao(self):
+        colado, modo, u = self.rodar("firefox", ia={"return_value": resposta("Prezado João,")},
+                                     texto="Ei Renan, deixa isso formal.", selecao="fala joão")
+        self.assertEqual((colado, modo), ("Prezado João, ", "comando"))
+        self.copiar.assert_called_once()
+        self.assertIn("fala joão", json.loads(u.call_args.args[0].data)["messages"][1]["content"])
+
+    def test_ei_renan_com_ia_fora_nao_cola_a_instrucao(self):
+        colado, _, _ = self.rodar("firefox", ia={"side_effect": OSError("x")}, texto="Ei Renan, deixa formal.")
+        self.assertIsNone(colado)
+        self.bipe.assert_called_once_with(300, 150)
 
     def test_app_com_modo_reescreve_e_grava_o_modo(self):
         colado, modo, _ = self.rodar("OUTLOOK.EXE", ia={"return_value": resposta("Olá, tudo bem?")})
@@ -164,6 +213,30 @@ class ConferirModelos(unittest.TestCase):
         linhas, rede = self.conferir([], chave="")
         self.assertEqual(linhas, [])
         rede.assert_not_called()
+
+
+class Comando(unittest.TestCase):
+    def test_separar_comando(self):
+        self.assertEqual(escrita.separar_comando("Ei, Renan, deixa mais formal."), "deixa mais formal.")
+        self.assertEqual(escrita.separar_comando("ok renan escreve um convite"), "escreve um convite")
+        self.assertIsNone(escrita.separar_comando("o Renan disse ei"))
+        self.assertIsNone(escrita.separar_comando("Ei Renan"))  # sem instrução não é comando
+
+    def test_com_e_sem_selecao(self):
+        with mock.patch("urllib.request.urlopen", return_value=resposta("Prezado,")) as u:
+            self.assertEqual(escrita.comandar("deixa formal", "oi cara"), "Prezado,")
+        corpo = json.loads(u.call_args.args[0].data)
+        self.assertEqual(corpo["model"], escrita.MODELO)
+        self.assertIn("oi cara", corpo["messages"][1]["content"])
+        self.assertIn("deixa formal", corpo["messages"][1]["content"])
+        with mock.patch("urllib.request.urlopen", return_value=resposta("Convite")) as u:
+            self.assertEqual(escrita.comandar("escreve um convite", ""), "Convite")
+        self.assertEqual(json.loads(u.call_args.args[0].data)["messages"][0]["content"], escrita.GERAR)
+
+    def test_falha_devolve_none_sem_logar_conteudo(self):
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("x")), mock.patch.object(escrita, "log") as log:
+            self.assertIsNone(escrita.comandar("deixa formal", "segredo"))
+        self.assertNotIn("segredo", log.call_args.args[0])
 
 
 if __name__ == "__main__":

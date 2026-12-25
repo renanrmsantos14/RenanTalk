@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class RegrasTest {
     private fun pcm(vararg amostras: Int) = ByteArray(amostras.size * 2).also { b ->
@@ -24,9 +25,62 @@ class RegrasTest {
     @Test fun silencioEhIgnorado() =
         assertEquals(Regras.Decisao.SILENCIO, Regras.decidir(pcm(100, -799, 500), 2.0))
 
+    /** 1 s de PCM mudo com `ms` de voz no nível `v` a partir do começo. */
+    private fun fala(ms: Int, v: Int = 800) = pcm(*IntArray(Regras.TAXA) { if (it < Regras.TAXA / 1000 * ms) v else 0 })
+
+    @Test fun estaloCurtoEhSilencio() =
+        assertEquals(Regras.Decisao.SILENCIO, Regras.decidir(fala(40, 30000), 1.0))
+
     @Test fun vozEhEnviada() {
-        assertEquals(Regras.Decisao.ENVIAR, Regras.decidir(pcm(100, -800), 0.4))
-        assertEquals(Regras.Decisao.ENVIAR, Regras.decidir(pcm(-32768), 1.0))
+        assertEquals(Regras.Decisao.ENVIAR, Regras.decidir(fala(300), 1.0))
+        assertEquals(Regras.Decisao.ENVIAR, Regras.decidir(fala(200, -32768), 1.0))
+        assertEquals(Regras.Decisao.SILENCIO, Regras.decidir(fala(180), 1.0))
+    }
+
+    /** Groq simulada: falha com os erros dados, na ordem, e depois responde. Devolve o que foi pedido. */
+    private fun groq(vararg erros: IOException, comFlac: Boolean = true): Pair<Result<String>, List<Boolean>> {
+        val pedidos = mutableListOf<Boolean>()
+        val r = runCatching {
+            Regras.comTentativas(comFlac) { flac ->
+                pedidos.add(flac)
+                erros.getOrNull(pedidos.size - 1)?.let { throw it }
+                "texto"
+            }
+        }
+        return r to pedidos
+    }
+
+    @Test fun umaFalhaDeRedeAindaEntregaOTexto() {
+        val (r, pedidos) = groq(IOException())
+        assertEquals("texto", r.getOrNull())
+        assertEquals(listOf(true, true), pedidos)
+    }
+
+    @Test fun duasFalhasDeRedeSobemOErro() {
+        val (r, pedidos) = groq(IOException(), IOException())
+        assertTrue(r.isFailure)
+        assertEquals(2, pedidos.size)
+    }
+
+    @Test fun erro5xxTentaDeNovoMasChaveErradaNao() {
+        assertEquals("texto", groq(Groq.Erro(503, "x")).first.getOrNull())
+        assertEquals(1, groq(Groq.Erro(401, "x")).second.size)
+    }
+
+    @Test fun flacRecusadoVoltaEmWav() {
+        val (r, pedidos) = groq(Groq.Erro(415, "x"))
+        assertEquals("texto", r.getOrNull())
+        assertEquals(listOf(true, false), pedidos)
+        assertEquals(1, groq(Groq.Erro(400, "x"), comFlac = false).second.size)
+    }
+
+    @Test fun canceladoNaoTentaDeNovo() {
+        var pedidos = 0
+        val r = runCatching {
+            Regras.comTentativas<String>(true, cancelado = { true }) { pedidos++; throw IOException() }
+        }
+        assertTrue(r.isFailure)
+        assertEquals(1, pedidos)
     }
 
     @Test fun promptIgualAoDesktop() =
@@ -84,5 +138,56 @@ class RegrasTest {
         assertEquals("oi", Regras.textoDoCampo("oi", "Message", mostrandoDica = false))
         assertEquals("oi", Regras.textoDoCampo("oi", null, mostrandoDica = false))
         assertEquals("ok" to 2, Regras.inserir(Regras.textoDoCampo("Message", "Message", false), 7, 7, "ok"))
+    }
+}
+
+class TemposEMultipartTest {
+    @Test fun segundosUsaPontoEDuasCasas() {
+        assertEquals("0.00", Regras.segundos(0))
+        assertEquals("1.23", Regras.segundos(1234))
+        assertEquals("12.50", Regras.segundos(12_500))
+    }
+
+    @Test fun linhaDeTemposSomaOTotal() {
+        assertEquals(
+            "tempos: gravar=3.00s codificar=0.10s envio+whisper=0.80s colar=0.05s total=3.95s bytes=1234 formato=flac",
+            Regras.linhaTempos(3000, 100, 800, 50, 1234, "flac"),
+        )
+    }
+
+    @Test fun nomeEMimeEscolheFlacOuWav() {
+        assertEquals("audio.flac" to "audio/flac", Regras.nomeEMime(true))
+        assertEquals("audio.wav" to "audio/wav", Regras.nomeEMime(false))
+    }
+
+    @Test fun cabecaDoArquivoUsaNomeEMime() {
+        assertEquals(
+            "--X\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.flac\"\r\nContent-Type: audio/flac\r\n\r\n",
+            Regras.cabecaArquivo("X", "audio.flac", "audio/flac"),
+        )
+    }
+
+    @Test fun cabecalhoFlacAceitaFormasConhecidasDoCsd() {
+        val info = ByteArray(34) { 1 }
+        val comMarca = "fLaC".toByteArray() + byteArrayOf(0x80.toByte(), 0, 0, 34) + info
+        assertEquals(42, Flac.cabecalho(comMarca)!!.size)
+        assertEquals(42, Flac.cabecalho(comMarca.copyOfRange(4, 42))!!.size)
+        val cru = Flac.cabecalho(info)!!
+        assertEquals(42, cru.size)
+        assertEquals("fLaC", String(cru, 0, 4))
+        assertEquals(34, cru[7].toInt())
+        assertEquals(null, Flac.cabecalho(ByteArray(10)))
+    }
+
+    @Test fun reenviaEmWavSoSeFlacRecusado() {
+        assertTrue(Regras.reenviarEmWav(true, 400))
+        assertTrue(Regras.reenviarEmWav(true, 415))
+        assertFalse(Regras.reenviarEmWav(true, 401))
+        assertFalse(Regras.reenviarEmWav(true, 429))
+        assertFalse(Regras.reenviarEmWav(false, 400))
+    }
+
+    @Test fun linhaDeTemposComErro() {
+        assertTrue(Regras.linhaTempos(1, 1, 1, 1, 5, "wav", erro = "Erro").endsWith("formato=wav erro=Erro"))
     }
 }

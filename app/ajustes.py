@@ -9,6 +9,7 @@ import io
 import json
 import math
 import os
+import sys
 import threading
 import wave
 
@@ -24,6 +25,9 @@ PADROES = {"volume": 60, "microfone": "", "idioma": "pt", "atalho_ditar": "ctrl+
            "luz": {"ligada": True, "cor": "azul", "espessura": "media", "posicao": "embaixo"},
            "tema": "sistema", "notificacoes": True, "abaixar_outros": False, "volume_outros": 30,
            "microfone_pronto": False,  # True = microfone sempre ligado: começa na hora, mas o ícone de mic fica aceso
+           "microfone_pc": False,  # Windows: recebe a voz do celular e toca no VB-CABLE (microfone.py)
+           "microfone_ouvir": False,  # Windows: toca a voz do celular também nos fones/caixas deste PC
+           "microfone_ouvir_saida": "",  # nome da saída para ouvir; "" = automática (nunca o cabo virtual)
            "saida_aberta_min": 5,  # minutos que a saída do bipe fica aberta após o último bipe; 0 = abre a cada bipe
            "comandos": {c: True for c in COMANDOS},
            "atalho_traduzir": "shift+win", "atalho_corrigir": "alt+win+c", "modo": "literal",
@@ -85,6 +89,8 @@ class Casador:
     fale e solte): traduzir cola em inglês, corrigir aplica o que foi dito ao último trecho colado.
     Regra herdada do Ctrl+Win: com o ditado em andamento, qualquer tecla fora do atalho segurado cancela.
     O atalho de colar só vale com o ditado parado. Todo atalho dispara uma vez por vez apertada (sem repetição da tecla).
+    Mãos livres (`travado`, dois toques rápidos no atalho): o atalho de ditar ou de traduzir apertado de novo encerra
+    ao soltar ('parar'), e as outras teclas não cancelam: viram 'digitou' (o cursor pode ter mudado).
     """
 
     def __init__(self) -> None:
@@ -94,7 +100,7 @@ class Casador:
 
     def evento(self, nome: str, descer: bool, alvo: tuple[str, ...], gravando: bool,
                alvo_colar: tuple[str, ...] | None = None, alvo_traduzir: tuple[str, ...] | None = None,
-               alvo_corrigir: tuple[str, ...] | None = None) -> str | None:
+               alvo_corrigir: tuple[str, ...] | None = None, travado: bool = False) -> str | None:
         if alvo_colar == alvo:  # iguais: o de ditar manda
             alvo_colar = None
         if alvo_traduzir in (alvo, alvo_colar):
@@ -107,10 +113,19 @@ class Casador:
         colar, traduzir, corrigir = alvo_colar or (), alvo_traduzir or (), alvo_corrigir or ()
         if descer:
             if nome not in alvo + colar + traduzir + corrigir and nome not in MODIFICADORES:
-                return "outra" if gravando else "digitou"
+                return "outra" if gravando and not travado else "digitou"
             self.apertadas.add(nome)
             if gravando:
-                return None if nome in self._segurado else "outra"
+                if nome in self._segurado:
+                    return None
+                if not travado:
+                    return "outra"
+                for combo in (alvo, traduzir):
+                    if nome in combo:
+                        if self.apertadas == set(combo):
+                            self._segurado = combo  # ao soltar: 'parar'
+                        return None
+                return None if nome in MODIFICADORES else "digitou"
             if self._segurado:
                 if set(self._segurado) <= self.apertadas:  # repetição da tecla (atalho recusado não avisa de novo)
                     return None
@@ -197,7 +212,9 @@ def normalizar(bruto) -> dict:
     dados["comandos"] = _normalizar_comandos(dados["comandos"])
     if dados["tema"] not in TEMAS:
         dados["tema"] = PADROES["tema"]
-    for chave in ("notificacoes", "abaixar_outros", "microfone_pronto"):
+    if not isinstance(dados["microfone_ouvir_saida"], str):
+        dados["microfone_ouvir_saida"] = ""
+    for chave in ("notificacoes", "abaixar_outros", "microfone_pronto", "microfone_pc", "microfone_ouvir"):
         if not isinstance(dados[chave], bool):
             dados[chave] = PADROES[chave]
     return dados
@@ -376,6 +393,18 @@ def listar_entradas() -> list[dict]:
     return lista
 
 
+def listar_saidas() -> list[str]:
+    """Saídas reais (sem cabo virtual) para "Ouvir o microfone do celular"; só Windows."""
+    if not sys.platform.startswith("win"):
+        return []
+    try:
+        import microfone
+
+        return [n for _, n in microfone.saidas_reais()]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def _abre_a_16k(d: dict) -> bool:
     """No Windows, entradas WDM-KS e saídas listadas como entrada não abrem a 16 kHz: ficam fora da lista."""
     import sounddevice as sd
@@ -390,7 +419,7 @@ def _abre_a_16k(d: dict) -> bool:
 def escrever_dispositivos() -> None:
     """Grava `dispositivos.json` para a janela (que é Rust e não enxerga o sounddevice)."""
     try:
-        _gravar_json(ARQ_DISPOSITIVOS, {"dispositivos": listar_entradas()})
+        _gravar_json(ARQ_DISPOSITIVOS, {"dispositivos": listar_entradas(), "saidas": listar_saidas()})
     except Exception as e:  # noqa: BLE001
         _log(f"dispositivos: não consegui listar ({e!r})")
 

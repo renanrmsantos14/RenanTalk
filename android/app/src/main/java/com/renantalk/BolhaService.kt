@@ -1,12 +1,14 @@
 package com.renantalk
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.animation.PathInterpolator
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +25,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.service.quicksettings.TileService
 import android.widget.TextView
 import android.widget.Toast
 import java.util.concurrent.Executors
@@ -30,17 +33,25 @@ import kotlin.math.abs
 
 /**
  * O RenanTalk flutua sobre o teclado que estiver aberto (o Gboard, por exemplo):
- * - parado: a pílula "Ditar" em cima do teclado (arrastável para os lados, a posição fica salva);
- * - gravando: a pílula vira a ilha (✕ · ondas · tempo · ↑) e uma luz contorna a tela, reagindo à voz;
- * - avisos: uma legenda acima da pílula; nos erros a luz da tela fica vermelha.
+ * - parado: a bolha do microfone em cima do teclado (arrastável para os lados, a posição fica salva);
+ * - gravando: a bolha vira a ilha (✕ · ondas · tempo · ↑) e uma luz contorna a tela, reagindo à voz;
+ * - avisos: uma legenda acima da bolha; nos erros a luz da tela fica vermelha.
  * Segurar = fala e solta para enviar (arrastar para cima cancela); tocar = começa, tocar de novo = envia (✕ cancela).
+ * Envio que falha duas vezes deixa o áudio em memória e a legenda vira "toque para reenviar".
  * O texto entra no campo focado pela acessibilidade (ACTION_SET_TEXT; se o app recusar, cola).
  */
 class BolhaService : AccessibilityService() {
     private enum class Fase { OCIOSA, GRAVANDO, TRANSCREVENDO }
 
+    /** Áudio que não chegou à Groq, só em memória, com o aviso que oferece o reenvio. */
+    private class Pendente(val pcm: ByteArray, val gravarMs: Long, val aviso: String) {
+        private val criado = SystemClock.elapsedRealtime()
+        /** Com o teclado fechado o áudio espera, mas não para sempre: ditado velho não cai em outro app. */
+        fun venceu() = SystemClock.elapsedRealtime() - criado > VALIDADE_MS
+    }
+
     private val principal = Handler(Looper.getMainLooper())
-    private val fundo = Executors.newSingleThreadExecutor()
+    private val fundo = Executors.newCachedThreadPool() // envio cancelado não segura o seguinte
     private val dp get() = resources.displayMetrics.density
     private fun px(v: Int) = (v * dp).toInt()
     private lateinit var wm: WindowManager
@@ -72,17 +83,36 @@ class BolhaService : AccessibilityService() {
     private var comecouNesteToque = false
     private var tocando = false // o DOWN foi aceito: só então MOVE/UP valem
     private var gravouEm = 0L
+    private var gravouRealEm = 0L // elapsedRealtime do início da gravação (medição dos tempos)
     private var alvo: AccessibilityNodeInfo? = null
-    private val gravador = Gravador { n -> contorno.audio(n); aba.audio(n) }
+    private val gravador = Gravador(
+        aoNivel = { n -> contorno.audio(n); aba.audio(n) },
+        aoFalhar = { e -> microfoneFalhou(e) },
+        aoAbrir = { microfoneAbriu() },
+        aoInterromper = { limite -> gravacaoInterrompida(limite) },
+    )
     private val suave = PathInterpolator(0.23f, 1f, 0.32f, 1f)
     private val prefs by lazy { getSharedPreferences("bolha", MODE_PRIVATE) }
 
     private val iniciar = Runnable { comecar() }
-    private val apagarAviso = Runnable { esconderLegenda() }
+    private val apagarAviso = Runnable {
+        if (ofertaNaTela) pendente = null // ninguém tocou a tempo: descarta o áudio
+        esconderLegenda()
+    }
+
+    @Volatile private var pedido = 0 // muda a cada envio ou cancelamento; resposta de pedido velho é ignorada
+    private var enviouEm = 0L
+    private var tocouNoEnvio = false // o DOWN foi durante "Escrevendo…": o UP só pode cancelar
+    private var pendente: Pendente? = null
+    private var ofertaNaTela = false
 
     override fun onServiceConnected() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         montar()
+        ligado = true
+        AtalhoActivity.publicar(this)
+        instancia = this
+        TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
     }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
@@ -101,11 +131,17 @@ class BolhaService : AccessibilityService() {
 
     override fun onDestroy() {
         principal.removeCallbacksAndMessages(null)
+        pedido++
+        pendente = null
         fundo.shutdown()
-        if (gravador.ativo) gravador.parar()
+        gravador.fechar()
         esconderAba()
         esconderLegenda()
         esconderContorno()
+        ligado = false
+        AtalhoActivity.publicar(this)
+        if (instancia === this) instancia = null
+        TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
         super.onDestroy()
     }
 
@@ -118,7 +154,23 @@ class BolhaService : AccessibilityService() {
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             (if (tocavel) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
         PixelFormat.TRANSLUCENT,
-    ).apply { gravity = Gravity.TOP or Gravity.START }
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        semAnimarMovimento()
+    }
+
+    /**
+     * O sistema anima a troca de x da janela, mas a cápsula já é redesenhada no x novo:
+     * ao recolher a ilha a bolha era puxada para a esquerda e deslizava de volta.
+     */
+    private fun WindowManager.LayoutParams.semAnimarMovimento() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setCanPlayMoveAnimation(false)
+        // antes do Android 14 só existe a flag privada PRIVATE_FLAG_NO_MOVE_ANIMATION; falhou, fica como estava
+        else runCatching {
+            val campo = WindowManager.LayoutParams::class.java.getField("privateFlags")
+            campo.setInt(this, campo.getInt(this) or (1 shl 6))
+        }
+    }
 
     private fun montar() {
         aba = IlhaView(this).apply {
@@ -148,6 +200,7 @@ class BolhaService : AccessibilityService() {
             }
         }
         pLegenda = janela(-2, -2, tocavel = false)
+        legenda.setOnClickListener { reenviar() }
     }
 
     /** x da aba em px, a partir da fração salva (0 = canto esquerdo do teclado, 1 = direito). */
@@ -183,6 +236,7 @@ class BolhaService : AccessibilityService() {
             aba.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(suave).start()
         } else wm.updateViewLayout(aba, pAba)
         if (legendaVisivel) posicionarLegenda()
+        else if (fase == Fase.OCIOSA) pendenteValido()?.let { avisar(it.aviso, reenvio = true) } // teclado voltou
     }
 
     private fun esconderAba() {
@@ -265,6 +319,7 @@ class BolhaService : AccessibilityService() {
 
     private fun esconderLegenda() {
         principal.removeCallbacks(apagarAviso)
+        ofertaNaTela = false
         if (!legendaVisivel) return
         legendaVisivel = false
         runCatching { wm.removeView(legenda) }
@@ -277,7 +332,14 @@ class BolhaService : AccessibilityService() {
         if (ev.actionMasked != MotionEvent.ACTION_DOWN && !tocando) return
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (recolhendo || fase == Fase.TRANSCREVENDO) return
+                if (recolhendo) { // ✓ ou recolhendo: o toque na cápsula já começa o próximo ditado
+                    if (!aba.tocouCapsula(ev.x)) return
+                    terminarRecolher()
+                    if (!abaVisivel) return
+                }
+                tocouNoEnvio = fase == Fase.TRANSCREVENDO
+                // o começo ignorado evita que um toque duplo sem querer jogue o ditado fora
+                if (tocouNoEnvio && (SystemClock.uptimeMillis() - enviouEm < IGNORAR_MS || !aba.tocouCapsula(ev.x))) return
                 tocando = true
                 aba.animate().scaleX(0.96f).scaleY(0.96f).setDuration(100).setInterpolator(suave).start()
                 tocouEm = SystemClock.uptimeMillis()
@@ -303,7 +365,10 @@ class BolhaService : AccessibilityService() {
                     fase == Fase.GRAVANDO && !modoToque && dy > px(CANCELAR_DP) -> cancelar()
                 }
             }
-            MotionEvent.ACTION_UP -> { tocando = false; soltar(ev.x) }
+            MotionEvent.ACTION_UP -> {
+                tocando = false
+                soltar(ev.x, parado = abs(ev.rawX - xToque) <= folga && abs(ev.rawY - yToque) <= folga)
+            }
             MotionEvent.ACTION_CANCEL -> {
                 tocando = false
                 aba.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(suave).start()
@@ -314,14 +379,16 @@ class BolhaService : AccessibilityService() {
         }
     }
 
-    private fun soltar(x: Float) {
+    private fun soltar(x: Float, parado: Boolean) {
         aba.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(suave).start()
         when {
+            tocouNoEnvio -> if (parado && fase == Fase.TRANSCREVENDO) cancelarEnvio()
             arrastando -> {
                 arrastando = false
                 val min = xAba(0f); val max = xAba(1f)
                 if (max > min) prefs.edit().putFloat(POSICAO, (pAba.x - min).toFloat() / (max - min)).apply()
             }
+            fase == Fase.OCIOSA && comecouNesteToque -> Unit // a gravação já acabou com o dedo na bolha
             fase == Fase.OCIOSA -> { // toque rápido: começa no modo toque
                 principal.removeCallbacks(iniciar)
                 comecar()
@@ -334,24 +401,48 @@ class BolhaService : AccessibilityService() {
         }
     }
 
+    private fun focado(): AccessibilityNodeInfo? =
+        rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+
     private fun comecar() {
-        alvo = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        runCatching { gravador.comecar() }.onFailure {
-            avisar(if (it is IllegalStateException) it.message ?: "Microfone indisponível."
-                else "Sem acesso ao microfone. Abra o RenanTalk e permita o microfone.", erro = true)
-            return
-        }
+        comecouNesteToque = true // mesmo recusado: soltar o dedo não tenta de novo
+        if (MicService.ligado) return avisar("Microfone em uso") // indo para o PC
+        val foco = focado()
+        if (foco?.isPassword == true) return avisar(AVISO_SENHA)
+        alvo = foco
+        gravador.comecar()
         fase = Fase.GRAVANDO
         modoToque = false
-        comecouNesteToque = true
         gravouEm = SystemClock.uptimeMillis()
+        gravouRealEm = SystemClock.elapsedRealtime()
+        Groq.aquecer(Cofre(this).ler())
         esconderLegenda()
         aba.inicio = gravouEm
         abrirIlha()
         aba.definir(IlhaView.Modo.GRAVANDO)
+    }
+
+    /** Só agora o que se fala é gravado: é aqui que a luz acende e o celular vibra. */
+    private fun microfoneAbriu() {
+        if (fase != Fase.GRAVANDO) return
+        aba.inicio = SystemClock.uptimeMillis()
         mostrarContorno()
         contorno.definir(ContornoView.Estado.REC)
         vibrar(forte = true)
+    }
+
+    private fun gravacaoInterrompida(limite: Boolean) {
+        if (fase != Fase.GRAVANDO) return
+        if (parar()) avisar(if (limite) "Limite de 5 minutos: enviando." else "Microfone interrompido: enviando o que gravei.")
+        else if (!limite) avisar("Microfone interrompido.", erro = true)
+    }
+
+    private fun microfoneFalhou(e: Throwable) {
+        if (fase != Fase.GRAVANDO) return
+        gravador.parar()
+        voltar()
+        avisar(if (e is IllegalStateException) e.message ?: "Microfone indisponível."
+            else "Sem acesso ao microfone. Abra o RenanTalk e permita o microfone.", erro = true)
     }
 
     private fun cancelar() {
@@ -362,37 +453,98 @@ class BolhaService : AccessibilityService() {
         avisar("Cancelado.")
     }
 
-    private fun parar() {
+    /** true se a gravação seguiu para a Groq. */
+    private fun parar(): Boolean {
         val g = gravador.parar()
         when (Regras.decidir(g.pcm, g.duracaoS)) {
             Regras.Decisao.CURTO -> { voltar(); contorno.definir(ContornoView.Estado.PARADA); avisar("Segure a aba enquanto fala, ou toque para começar.") }
             Regras.Decisao.SILENCIO -> { voltar(); avisar("Não ouvi voz. Fale mais perto.", erro = true) }
-            Regras.Decisao.ENVIAR -> enviar(g.pcm)
+            Regras.Decisao.ENVIAR -> { enviar(g.pcm, SystemClock.elapsedRealtime() - gravouRealEm); return true }
         }
+        return false
     }
 
-    private fun enviar(pcm: ByteArray) {
+    private fun enviar(pcm: ByteArray, gravarMs: Long) {
         fase = Fase.TRANSCREVENDO
+        enviouEm = SystemClock.uptimeMillis()
+        val id = ++pedido
+        pendente = null // ditado novo substitui o áudio que esperava reenvio
         contorno.definir(ContornoView.Estado.PROC)
         aba.definir(IlhaView.Modo.ESCREVENDO)
         vibrar()
         val chave = Cofre(this).ler()
         val prompt = Vocabulario(this).prompt()
         fundo.execute {
-            val resultado = runCatching { Groq.transcrever(chave, Regras.wav(pcm), prompt) }
+            val t0 = SystemClock.elapsedRealtime()
+            val flac = Flac.codificar(pcm) // null em qualquer falha: segue com WAV como antes
+            val t1 = SystemClock.elapsedRealtime()
+            var formato = "wav"
+            var tamanho = 0
+            val resultado = runCatching {
+                Regras.comTentativas(flac != null, cancelado = { id != pedido }, esperar = { Thread.sleep(PAUSA_MS) }) { comFlac ->
+                    val bytes = if (comFlac) flac!! else Regras.wav(pcm)
+                    formato = if (comFlac) "flac" else "wav"
+                    tamanho = bytes.size
+                    val (nome, mime) = Regras.nomeEMime(comFlac)
+                    Groq.transcrever(chave, bytes, nome, mime, prompt)
+                }
+            }
+            val t2 = SystemClock.elapsedRealtime()
             principal.post {
+                if (id != pedido) return@post // cancelado
+                val c0 = SystemClock.elapsedRealtime()
                 resultado.onSuccess { texto ->
                     when {
                         Regras.semFala(texto) -> { voltar(); avisar("Não entendi. Tente de novo.", erro = true) }
                         !inserir(texto) -> { voltar(); contorno.definir(ContornoView.Estado.FIM); avisar("Texto copiado: cole no campo.") }
                         else -> { voltar(IlhaView.Modo.OK); contorno.definir(ContornoView.Estado.FIM) }
                     }
+                    Log.i("RenanTalk", Regras.linhaTempos(gravarMs, t1 - t0, t2 - t1, SystemClock.elapsedRealtime() - c0, tamanho, formato))
                 }.onFailure { erro ->
+                    val motivo = if (erro is Groq.Erro) erro.message!! else "Sem conexão com a Groq."
+                    val p = Pendente(pcm, gravarMs, "$motivo Toque para reenviar.")
+                    pendente = p
                     voltar()
-                    avisar(if (erro is Groq.Erro) erro.message!! else "Sem conexão com a Groq.", erro = true)
+                    avisar(p.aviso, erro = true, reenvio = true)
+                    Log.i("RenanTalk", Regras.linhaTempos(gravarMs, t1 - t0, t2 - t1, SystemClock.elapsedRealtime() - c0, tamanho, formato,
+                        erro = erro.javaClass.simpleName))
                 }
             }
         }
+    }
+
+    private fun cancelarEnvio() {
+        pedido++
+        vibrar()
+        voltar()
+        contorno.definir(ContornoView.Estado.PARADA)
+        avisar("Cancelado.")
+    }
+
+    private fun pendenteValido(): Pendente? {
+        if (pendente?.venceu() == true) pendente = null
+        return pendente
+    }
+
+    /** Toque na legenda: manda de novo o mesmo áudio, para o campo que estiver focado agora. */
+    private fun reenviar() {
+        val p = pendenteValido() ?: return esconderLegenda()
+        if (fase != Fase.OCIOSA) return
+        val foco = focado()
+        if (foco?.isPassword == true) return avisar(AVISO_SENHA)
+        if (recolhendo) terminarRecolher()
+        if (!abaVisivel) return
+        alvo = foco
+        esconderLegenda()
+        abrirIlha()
+        mostrarContorno()
+        enviar(p.pcm, p.gravarMs)
+    }
+
+    /** Fecha já a ilha que ainda estava recolhendo (✓ na tela), para aceitar o próximo toque. */
+    private fun terminarRecolher() {
+        aba.definir(IlhaView.Modo.DITAR)
+        recolhido()
     }
 
     private fun voltar(modo: IlhaView.Modo = IlhaView.Modo.DITAR) {
@@ -405,7 +557,7 @@ class BolhaService : AccessibilityService() {
     // ---------- avisos ----------
 
     /** Aviso numa legenda acima da pílula (erro também acende a tela em vermelho); sem teclado, toast. */
-    private fun avisar(texto: String, erro: Boolean = false) {
+    private fun avisar(texto: String, erro: Boolean = false, reenvio: Boolean = false) {
         if (erro) { mostrarContorno(); contorno.definir(ContornoView.Estado.ERRO); vibrar() }
         if (!abaVisivel) {
             esconderLegenda()
@@ -414,8 +566,12 @@ class BolhaService : AccessibilityService() {
         }
         legenda.text = texto
         legenda.setTextColor(if (erro) 0xFFFECACA.toInt() else 0xFFDBEAFE.toInt())
+        ofertaNaTela = reenvio
+        // só a oferta de reenvio recebe toque; os outros avisos deixam o toque passar
+        pLegenda.flags = if (reenvio) pLegenda.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            else pLegenda.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         mostrarLegenda()
-        principal.postDelayed(apagarAviso, AVISO_MS)
+        principal.postDelayed(apagarAviso, if (reenvio) REENVIO_MS else AVISO_MS)
     }
 
     // ---------- inserir ----------
@@ -424,6 +580,7 @@ class BolhaService : AccessibilityService() {
     private fun inserir(texto: String): Boolean {
         val campo = alvo?.takeIf { it.refresh() } ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?: return copiar(texto)
+        if (campo.isPassword) return copiar(texto) // o foco mudou para uma senha: nunca escreve nem cola nela
         if (campo.isEditable) {
             val atual = Regras.textoDoCampo(campo.text?.toString(), campo.hintText?.toString(), campo.isShowingHintText)
             val (novo, cursor) = Regras.inserir(atual, campo.textSelectionStart, campo.textSelectionEnd, texto)
@@ -454,14 +611,26 @@ class BolhaService : AccessibilityService() {
         else v.vibrate(VibrationEffect.createOneShot(if (forte) 30 else 15, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
-    private companion object {
-        const val SEGURAR_MS = 350L
-        const val ESPERA_MS = 120L // tempo para decidir entre arrastar a aba e segurar para falar
-        const val AVISO_MS = 2500L
-        const val CANCELAR_DP = 72
-        const val ABA_FOLGA = 6 // a pílula flutua acima do teclado
-        const val ABA_TOPO_MIN = 120 // acima do campo só se sobrar espaço abaixo da barra de status
-        const val ABA_LADO = 12 // distância mínima da pílula até a lateral da tela
-        const val POSICAO = "posicao" // fração 0..1 da pílula sobre o teclado (0,5 = centro)
+    companion object {
+        /** Estado para a tela principal e o tile; o serviço roda no mesmo processo. */
+        @Volatile var ligado = false
+            private set
+        @Volatile private var instancia: BolhaService? = null
+        /** Só a pedido (tile ou botão; API 24+): o Android tira o RenanTalk das acessibilidades ativas. */
+        fun desligarAgora() { instancia?.disableSelf() }
+
+        private const val SEGURAR_MS = 350L
+        private const val ESPERA_MS = 120L // tempo para decidir entre arrastar a aba e segurar para falar
+        private const val AVISO_MS = 2500L
+        private const val REENVIO_MS = 10_000L
+        private const val VALIDADE_MS = 5 * 60_000L // do áudio que espera reenvio
+        private const val IGNORAR_MS = 600L // começo do "Escrevendo…" em que o toque não cancela
+        private const val PAUSA_MS = 500L // antes da nova tentativa de envio
+        private const val AVISO_SENHA = "Campo de senha: o RenanTalk não dita aqui."
+        private const val CANCELAR_DP = 72
+        private const val ABA_FOLGA = 6 // a pílula flutua acima do teclado
+        private const val ABA_TOPO_MIN = 120 // acima do campo só se sobrar espaço abaixo da barra de status
+        private const val ABA_LADO = 12 // distância mínima da pílula até a lateral da tela
+        private const val POSICAO = "posicao" // fração 0..1 da pílula sobre o teclado (0,5 = centro)
     }
 }

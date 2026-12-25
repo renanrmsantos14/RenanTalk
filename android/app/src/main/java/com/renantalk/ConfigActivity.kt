@@ -3,6 +3,7 @@ package com.renantalk
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -28,9 +30,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.util.concurrent.Executors
 
-/** Configurações: primeiros passos, chave Groq, vocabulário, teste, atualização e versão. */
+/** Configurações: primeiros passos, chave Groq, vocabulário, teste, microfone do PC, atualização e versão. */
 class ConfigActivity : Activity() {
     private val principal = Handler(Looper.getMainLooper())
     private val fundo = Executors.newSingleThreadExecutor()
@@ -42,9 +47,21 @@ class ConfigActivity : Activity() {
     private lateinit var contador: TextView
     private lateinit var atualizacaoStatus: TextView
     private lateinit var atualizacaoBotao: Button
+    private lateinit var acessStatus: TextView
+    private lateinit var acessBotao: Button
+    private lateinit var micStatus: TextView
+    private lateinit var micBotao: Button
+    private lateinit var micCartao: View
+    private lateinit var rolagem: ScrollView
     private var novidade: Atualizador.Novidade? = null
     private val dp get() = resources.displayMetrics.density
     private fun px(v: Int) = (v * dp).toInt()
+
+    companion object {
+        const val EXTRA_EXPLICAR = "explicar_acessibilidade"
+        const val EXTRA_LIGAR_MICROFONE = "ligar_microfone_pc"
+        private const val PEDIDO_MICROFONE_PC = 2
+    }
 
     override fun onCreate(estado: Bundle?) {
         super.onCreate(estado)
@@ -57,19 +74,36 @@ class ConfigActivity : Activity() {
         coluna.addView(cabecalho())
         passos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         coluna.addView(cartao("Primeiros passos", passos))
+        coluna.addView(cartao("Acessibilidade", secaoAcessibilidade()))
         coluna.addView(cartao("Chave Groq", secaoChave()))
         coluna.addView(cartao("Vocabulário", secaoVocabulario()))
         coluna.addView(cartao("Testar", secaoTeste()))
+        micCartao = cartao("Microfone do PC", secaoMicrofonePc())
+        coluna.addView(micCartao)
         coluna.addView(cartao("Atualização", secaoAtualizacao()))
         coluna.addView(texto("O áudio de cada ditado vai só para a Groq transcrever; nada é gravado no aparelho. " +
             "A chave fica cifrada pelo Android Keystore e não sai do celular.", 12f, fraco = true))
-        setContentView(ScrollView(this).apply { addView(coluna); isFillViewport = true })
+        rolagem = ScrollView(this).apply { addView(coluna); isFillViewport = true }
+        setContentView(rolagem)
         tratarResultadoInstalacao(intent)
+        if (intent.getBooleanExtra(EXTRA_EXPLICAR, false)) explicarAcessibilidade()
+        if (estado == null) {
+            tratarPareamento(intent)
+            tratarAtalhoMicrofone(intent)
+        }
+        AtalhoActivity.publicar(this)
     }
 
     override fun onResume() {
         super.onResume()
         atualizarPassos()
+        MicService.aoMudar = { mostrarMicrofonePc() }
+        mostrarMicrofonePc()
+    }
+
+    override fun onPause() {
+        MicService.aoMudar = null
+        super.onPause()
     }
 
     override fun onWindowFocusChanged(temFoco: Boolean) {
@@ -80,6 +114,9 @@ class ConfigActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         tratarResultadoInstalacao(intent)
+        if (intent.getBooleanExtra(EXTRA_EXPLICAR, false)) explicarAcessibilidade()
+        tratarPareamento(intent)
+        tratarAtalhoMicrofone(intent)
     }
 
     override fun onDestroy() {
@@ -91,22 +128,61 @@ class ConfigActivity : Activity() {
 
     private fun atualizarPassos() {
         passos.removeAllViews()
-        val bolha = ComponentName(this, BolhaService::class.java)
-        val ligada = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-            .split(':').any { ComponentName.unflattenFromString(it) == bolha }
+        val ligada = acessibilidadeLigada()
+        atualizarAcessibilidade(ligada)
         val microfone = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         passo("Microfone permitido", microfone, "Permitir") {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         }
-        passo("Aba ligada", ligada, "Ligar", "Acessibilidade › Apps baixados › RenanTalk") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
+        passo("Aba ligada", ligada, "Ligar", "Acessibilidade › Apps baixados › RenanTalk") { explicarAcessibilidade() }
         passo("Chave Groq cadastrada", cofre.ler().isNotEmpty(), null, "Cole a chave logo abaixo") {}
+    }
+
+    private fun acessibilidadeLigada(): Boolean {
+        val bolha = ComponentName(this, BolhaService::class.java)
+        return Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            .split(':').any { ComponentName.unflattenFromString(it) == bolha }
+    }
+
+    private fun secaoAcessibilidade(): View {
+        val c = coluna()
+        acessStatus = texto("", 15f)
+        c.addView(acessStatus)
+        c.addView(texto("A aba só funciona com a acessibilidade ligada. Ela fica ligada até você desligar " +
+            "aqui ou no atalho das configurações rápidas.", 12f, fraco = true))
+        acessBotao = botao("Ligar") { }
+        c.addView(acessBotao, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
+        return c
+    }
+
+    private fun atualizarAcessibilidade(ligada: Boolean) {
+        acessStatus.text = if (ligada) "Acessibilidade: ligada" else "Acessibilidade: desligada"
+        acessBotao.text = if (ligada) "Desligar agora" else "Ligar"
+        acessBotao.setOnClickListener {
+            if (ligada) {
+                BolhaService.desligarAgora()
+                // o Android leva um instante para tirar o serviço da lista
+                principal.postDelayed({ atualizarPassos() }, 600)
+            } else explicarAcessibilidade()
+        }
+    }
+
+    /** Explica por que a acessibilidade precisa estar ligada e leva às configurações do sistema. */
+    private fun explicarAcessibilidade() {
+        AlertDialog.Builder(this)
+            .setTitle("Ligar a acessibilidade")
+            .setMessage("O RenanTalk usa o serviço de acessibilidade para mostrar a aba em cima do teclado e escrever " +
+                "o texto ditado no campo. Ele fica ligado até você desligar.\n\n" +
+                "Nas configurações, abra Apps baixados › RenanTalk e ligue.")
+            .setPositiveButton("Abrir configurações") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .setNegativeButton("Agora não", null)
+            .show()
     }
 
     override fun onRequestPermissionsResult(codigo: Int, permissoes: Array<out String>, resultados: IntArray) {
         super.onRequestPermissionsResult(codigo, permissoes, resultados)
         atualizarPassos()
+        if (codigo == PEDIDO_MICROFONE_PC) return respostaMicrofonePc(permissoes, resultados)
         if (resultados.firstOrNull() == PackageManager.PERMISSION_DENIED && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
             // negado de vez: só pelas configurações do sistema
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
@@ -254,6 +330,124 @@ class ConfigActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         })
         return caixa
+    }
+
+    // ---------- microfone do PC ----------
+
+    private fun secaoMicrofonePc(): View {
+        val c = coluna()
+        micStatus = texto("", 15f)
+        c.addView(micStatus)
+        c.addView(texto("No PC, abra Configurações → Celular e leia o QR aqui. Ligado, a voz deste celular vira o microfone do PC pelo Wi-Fi, " +
+            "cifrada, mesmo com a tela apagada.", 12f, fraco = true))
+        micBotao = botao("Ligar") { if (MicService.ligado) MicService.desligar(this) else ligarMicrofonePc() }
+        c.addView(micBotao, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
+        c.addView(botao("Ler QR do PC") { lerQr() })
+        c.addView(botao("Colar código") { colarCodigo() })
+        return c
+    }
+
+    private fun mostrarMicrofonePc() {
+        val pareado = cofre.lerMicrofone().isNotEmpty()
+        val estado = when {
+            !pareado -> MicProtocolo.Estado.NAO_PAREADO
+            else -> MicService.estado
+        }
+        micStatus.text = when (estado) {
+            MicProtocolo.Estado.NAO_PAREADO -> "Não pareado"
+            MicProtocolo.Estado.DESLIGADO -> "Pareado, desligado"
+            MicProtocolo.Estado.CONECTANDO -> "Conectando…"
+            MicProtocolo.Estado.CONECTADO -> "Conectado"
+            MicProtocolo.Estado.SEM_RESPOSTA -> "PC não responde"
+        }
+        micStatus.setTextColor(getColor(if (estado == MicProtocolo.Estado.SEM_RESPOSTA) R.color.erro else R.color.texto))
+        micBotao.text = if (MicService.ligado) "Desligar" else "Ligar"
+        micBotao.visibility = if (pareado) View.VISIBLE else View.GONE
+    }
+
+    private fun ligarMicrofonePc() {
+        val faltam = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (faltam.isEmpty()) MicService.ligar(this) else requestPermissions(faltam.toTypedArray(), PEDIDO_MICROFONE_PC)
+    }
+
+    /**
+     * Atalho do ícone sem PC pareado ou sem permissão: só mostra a seção. Não liga o microfone,
+     * porque a tela é exportada e o extra pode vir de qualquer app; ligar é pelo botão.
+     */
+    private fun tratarAtalhoMicrofone(intent: Intent) {
+        if (!intent.getBooleanExtra(EXTRA_LIGAR_MICROFONE, false)) return
+        intent.removeExtra(EXTRA_LIGAR_MICROFONE) // não repetir ao voltar para a tela
+        rolagem.post { rolagem.smoothScrollTo(0, micCartao.top) }
+        if (cofre.lerMicrofone().isEmpty()) Toast.makeText(this, "Leia o QR do PC para parear.", Toast.LENGTH_LONG).show()
+        else if (!MicService.ligado) Toast.makeText(this, "Toque em Ligar para usar o microfone no PC.", Toast.LENGTH_LONG).show()
+    }
+
+    /** Sem notificação dá para ligar (o botão da tela desliga); sem microfone, não. */
+    private fun respostaMicrofonePc(permissoes: Array<out String>, resultados: IntArray) {
+        if (resultados.isEmpty()) return // pedido interrompido
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            MicService.ligar(this)
+        } else if (Manifest.permission.RECORD_AUDIO in permissoes &&
+            !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
+
+    /** O QR do PC abre o app com renantalk://mic?…: valida, guarda cifrado e mostra a seção. */
+    private fun tratarPareamento(intent: Intent?) {
+        val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString ?: return
+        // reaberto pelos recentes: o link antigo não pode sobrescrever um pareamento mais novo
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        parear(uri)
+    }
+
+    /** Leitor do Google (Play Services): não pede permissão de câmera. A câmera do celular nem sempre abre o link. */
+    private fun lerQr() {
+        val opcoes = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(this, opcoes).startScan()
+            .addOnSuccessListener { parear(it.rawValue.orEmpty()) }
+            .addOnFailureListener {
+                Toast.makeText(this, "Leitor indisponível. Use \"Colar código\".", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun colarCodigo() {
+        val campo = EditText(this).apply { hint = "renantalk://mic?…" }
+        AlertDialog.Builder(this)
+            .setTitle("Colar código do PC")
+            .setView(campo)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("OK") { _, _ -> parear(campo.text.toString().trim()) }
+            .show()
+    }
+
+    private fun parear(uri: String) {
+        val par = MicProtocolo.ler(uri)
+        if (par == null) {
+            Toast.makeText(this, "QR do PC inválido.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (uri == cofre.lerMicrofone()) return concluirPareamento()
+        // qualquer página ou app pode abrir este link: só troca de PC com o seu toque
+        AlertDialog.Builder(this)
+            .setTitle("Parear com este PC?")
+            .setMessage("${par.hosts.joinToString()}\n\nSua voz passará a ser enviada para ele. Só aceite se você acabou de ler o QR no seu computador.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Parear") { _, _ ->
+                MicService.desligar(this) // ligado com o pareamento antigo
+                cofre.salvarMicrofone(uri)
+                concluirPareamento()
+            }
+            .show()
+    }
+
+    private fun concluirPareamento() {
+        Toast.makeText(this, "PC pareado.", Toast.LENGTH_SHORT).show()
+        mostrarMicrofonePc()
+        rolagem.post { rolagem.smoothScrollTo(0, micCartao.top) }
     }
 
     // ---------- atualização ----------

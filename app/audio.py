@@ -1,0 +1,233 @@
+"""Áudio do ditado: detectar fala (Silero VAD), aparar silêncio, achar pausas, codificar em FLAC e transcrever offline
+(Parakeet). Tudo opcional: sem sherpa-onnx, sem soundfile ou sem os modelos, cai no comportamento antigo (pico, WAV,
+só Groq). O áudio é sempre PCM 16 kHz mono int16 em bytes.
+"""
+import io
+import os
+import shutil
+import tarfile
+import threading
+import urllib.request
+import wave
+
+import numpy as np
+
+from comum import PASTA, log
+
+TAXA = 16000
+SILENCIO = 800  # pico abaixo disso (de 32767) é silêncio, quando não há VAD
+MODELOS = os.path.join(PASTA, "modelos")
+ARQ_VAD = os.path.join(MODELOS, "silero_vad.onnx")
+URL_VAD = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+NOME_PARAKEET = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
+PASTA_PARAKEET = os.path.join(MODELOS, NOME_PARAKEET)
+URL_PARAKEET = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{NOME_PARAKEET}.tar.bz2"
+TAMANHO_PARAKEET_MB = 488
+ARQS_PARAKEET = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
+MARGEM_INI = int(0.25 * TAXA)  # amostras mantidas antes da primeira fala e depois da última
+MARGEM_FIM = int(0.4 * TAXA)
+PAUSA_MIN = int(0.3 * TAXA)  # silêncio entre falas que conta como pausa para cortar o pedaço
+
+_sherpa = None
+_sherpa_tentado = False
+
+
+def sherpa():
+    """O módulo sherpa_onnx, ou None se não instalou (o ditado segue sem VAD e sem offline)."""
+    global _sherpa, _sherpa_tentado
+    if not _sherpa_tentado:
+        _sherpa_tentado = True
+        try:
+            import sherpa_onnx
+            _sherpa = sherpa_onnx
+        except Exception as e:  # noqa: BLE001 - wheel ausente ou quebrada
+            log(f"sherpa-onnx indisponível ({type(e).__name__}): sem VAD e sem modo offline")
+    return _sherpa
+
+
+def _baixar(url: str, destino: str, progresso=None) -> None:
+    """Baixa para destino.parcial e renomeia no fim: arquivo pela metade nunca fica com o nome final."""
+    parcial = destino + ".parcial"
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "RenanTalk"}), timeout=30) as r, \
+            open(parcial, "wb") as f:
+        total, feito = int(r.headers.get("Content-Length") or 0), 0
+        while bloco := r.read(1 << 20):
+            f.write(bloco)
+            feito += len(bloco)
+            if progresso and total:
+                progresso(feito / total)
+    os.replace(parcial, destino)
+
+
+def garantir_vad() -> None:
+    """Baixa o Silero VAD (644 KB) na primeira vez. Chamado em thread na abertura; falha fica no log."""
+    if os.path.exists(ARQ_VAD) or sherpa() is None:
+        return
+    try:
+        os.makedirs(MODELOS, exist_ok=True)
+        _baixar(URL_VAD, ARQ_VAD)
+        log("VAD baixado")
+    except Exception as e:  # noqa: BLE001
+        log(f"VAD não baixou ({e!r}): segue pelo pico")
+
+
+def _amostras(pcm: bytes) -> np.ndarray:
+    return np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+
+
+def trechos_de_fala(pcm: bytes) -> list[tuple[int, int]] | None:
+    """[(início, fim)] em amostras de cada trecho com fala, pelo Silero VAD; None sem VAD disponível."""
+    so = sherpa()
+    if so is None or not os.path.exists(ARQ_VAD) or not pcm:
+        return None
+    try:
+        cfg = so.VadModelConfig()
+        cfg.silero_vad.model = ARQ_VAD
+        cfg.silero_vad.threshold = 0.5
+        cfg.silero_vad.min_silence_duration = 0.25
+        cfg.silero_vad.min_speech_duration = 0.15
+        cfg.silero_vad.max_speech_duration = 3600
+        cfg.sample_rate = TAXA
+        cfg.num_threads = 1
+        x = _amostras(pcm)
+        vad = so.VoiceActivityDetector(cfg, buffer_size_in_seconds=len(x) / TAXA + 5)
+        janela = cfg.silero_vad.window_size
+        for i in range(0, len(x), janela):
+            vad.accept_waveform(x[i:i + janela])
+        vad.flush()
+        trechos = []
+        while not vad.empty():
+            s = vad.front
+            trechos.append((s.start, s.start + len(s.samples)))
+            vad.pop()
+        return trechos
+    except Exception as e:  # noqa: BLE001 - modelo corrompido ou API mudou: segue sem VAD
+        log(f"VAD falhou ({e!r})")
+        return None
+
+
+def tem_voz(pcm: bytes, trechos: list[tuple[int, int]] | None) -> bool:
+    """Há fala? Pelo VAD quando há; sem ele, pelo pico (o critério antigo)."""
+    if not pcm:
+        return False
+    if trechos is not None:
+        return bool(trechos)
+    return int(np.abs(np.frombuffer(pcm, np.int16).astype(np.int32)).max()) >= SILENCIO
+
+
+def aparar(pcm: bytes, trechos: list[tuple[int, int]] | None) -> bytes:
+    """Corta o silêncio antes da primeira fala e depois da última (menos bytes para subir, menos alucinação)."""
+    if not trechos:
+        return pcm
+    n = len(pcm) // 2
+    ini = max(0, trechos[0][0] - MARGEM_INI)
+    fim = min(n, trechos[-1][1] + MARGEM_FIM)
+    return pcm[2 * ini:2 * fim]
+
+
+def _trechos_energia(pcm: bytes) -> list[tuple[int, int]]:
+    """Trechos com som pela energia em janelas de 30 ms: o reserva das pausas quando não há VAD."""
+    x = np.frombuffer(pcm, np.int16).astype(np.float32)
+    passo = int(0.03 * TAXA)
+    n = len(x) // passo
+    if n == 0:
+        return []
+    rms = np.sqrt(np.mean(x[:n * passo].reshape(n, passo) ** 2, axis=1))
+    ativo = rms >= 300
+    trechos, ini = [], None
+    for i, a in enumerate(ativo):
+        if a and ini is None:
+            ini = i
+        elif not a and ini is not None:
+            trechos.append((ini * passo, i * passo))
+            ini = None
+    if ini is not None:
+        trechos.append((ini * passo, n * passo))
+    return trechos
+
+
+def pausa(pcm: bytes, a_partir: int) -> int | None:
+    """Amostra no meio da primeira pausa (≥ 0,3 s entre falas) que começa depois de `a_partir`; None se não há."""
+    trechos = trechos_de_fala(pcm)
+    if trechos is None:
+        trechos = _trechos_energia(pcm)
+    for (_, fim), (ini, _) in zip(trechos, trechos[1:]):
+        if ini - fim >= PAUSA_MIN and fim >= a_partir:
+            return (fim + ini) // 2
+    return None
+
+
+def wav(pcm: bytes) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(TAXA)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+def codificar(pcm: bytes) -> tuple[bytes, str, str]:
+    """(bytes, nome do arquivo, MIME) para o envio: FLAC (~metade do WAV) se o soundfile existir; senão WAV."""
+    try:
+        import soundfile
+        buf = io.BytesIO()
+        soundfile.write(buf, np.frombuffer(pcm, np.int16), TAXA, format="FLAC", subtype="PCM_16")
+        return buf.getvalue(), "audio.flac", "audio/flac"
+    except Exception:  # noqa: BLE001 - sem soundfile ou libsndfile: WAV como sempre
+        return wav(pcm), "audio.wav", "audio/wav"
+
+
+# ---------- offline (Parakeet) ----------
+_reconhecedor = None
+_trava_offline = threading.Lock()
+
+
+def offline_pronto() -> bool:
+    return sherpa() is not None and all(os.path.exists(os.path.join(PASTA_PARAKEET, a)) for a in ARQS_PARAKEET)
+
+
+def transcrever_offline(pcm: bytes) -> str:
+    """Transcreve no próprio PC com o Parakeet TDT 0.6B v3 (25 línguas, pt incluso). Carrega na primeira vez."""
+    global _reconhecedor
+    so = sherpa()
+    with _trava_offline:
+        if _reconhecedor is None:
+            def arq(nome: str) -> str:
+                return os.path.join(PASTA_PARAKEET, nome)
+            _reconhecedor = so.OfflineRecognizer.from_transducer(
+                encoder=arq("encoder.int8.onnx"), decoder=arq("decoder.int8.onnx"), joiner=arq("joiner.int8.onnx"),
+                tokens=arq("tokens.txt"), model_type="nemo_transducer", num_threads=2)
+        s = _reconhecedor.create_stream()
+        s.accept_waveform(TAXA, _amostras(pcm))
+        _reconhecedor.decode_stream(s)
+        return s.result.text.strip()
+
+
+_FILTRO = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}  # Python sem o filtro: nomes já achatados
+
+
+def baixar_offline(progresso=None) -> None:
+    """Baixa e extrai o Parakeet (~488 MB) em MODELOS. Levanta em falha; o arquivo baixado é apagado no fim."""
+    os.makedirs(MODELOS, exist_ok=True)
+    pacote = os.path.join(MODELOS, NOME_PARAKEET + ".tar.bz2")
+    try:
+        _baixar(URL_PARAKEET, pacote, lambda p: progresso and progresso(p * 0.9))
+        temporaria = PASTA_PARAKEET + ".extraindo"
+        shutil.rmtree(temporaria, ignore_errors=True)
+        with tarfile.open(pacote, "r:bz2") as t:
+            membros = [m for m in t.getmembers() if m.isfile() and os.path.basename(m.name) in ARQS_PARAKEET]
+            for m in membros:
+                m.name = os.path.basename(m.name)  # sem caminhos do pacote: nada escapa da pasta
+                t.extract(m, temporaria, **_FILTRO)
+        faltando = [a for a in ARQS_PARAKEET if not os.path.exists(os.path.join(temporaria, a))]
+        if faltando:
+            raise RuntimeError(f"pacote sem {', '.join(faltando)}")
+        shutil.rmtree(PASTA_PARAKEET, ignore_errors=True)
+        os.replace(temporaria, PASTA_PARAKEET)
+        if progresso:
+            progresso(1.0)
+    finally:
+        for resto in (pacote, pacote + ".parcial"):
+            if os.path.exists(resto):
+                os.remove(resto)

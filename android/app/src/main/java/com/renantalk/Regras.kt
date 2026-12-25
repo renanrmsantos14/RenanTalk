@@ -1,8 +1,10 @@
 package com.renantalk
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.sqrt
@@ -12,6 +14,9 @@ object Regras {
     const val TAXA = 16000
     const val MINIMO_S = 0.4 // gravações mais curtas são ignoradas (toque acidental)
     const val SILENCIO = 800 // pico abaixo disso (de 32767) é tratado como silêncio
+    const val FALA_MINIMA_MS = 200 // um estalo passa de SILENCIO, mas não dura isso
+    private const val JANELA = TAXA / 50 // 20 ms em amostras
+    const val LIMITE_BYTES = TAXA * 2 * 300 // 5 min de PCM; chegou aqui, envia sozinho
     const val LIMITE_VOCAB = 850 // caracteres; o Whisper só aproveita ~224 tokens de contexto
 
     val VOCAB_PADRAO = listOf(
@@ -27,14 +32,19 @@ object Regras {
     /** pcm = PCM 16 bits little-endian mono. */
     fun decidir(pcm: ByteArray, duracaoS: Double): Decisao {
         if (duracaoS < MINIMO_S) return Decisao.CURTO
-        return if (pico(pcm) < SILENCIO) Decisao.SILENCIO else Decisao.ENVIAR // o Whisper inventa texto no silêncio
+        return if (msComVoz(pcm) < FALA_MINIMA_MS) Decisao.SILENCIO else Decisao.ENVIAR // o Whisper inventa texto no silêncio
     }
 
-    fun pico(pcm: ByteArray): Int {
+    /** Soma das janelas de 20 ms cujo pico chega a SILENCIO (não precisam ser seguidas: fala tem pausas). */
+    fun msComVoz(pcm: ByteArray): Int {
         val b = ByteBuffer.wrap(pcm, 0, pcm.size - pcm.size % 2).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        var max = 0
-        while (b.hasRemaining()) max = maxOf(max, abs(b.get().toInt()))
-        return max
+        var janelas = 0
+        while (b.hasRemaining()) {
+            var pico = 0
+            repeat(minOf(JANELA, b.remaining())) { pico = maxOf(pico, abs(b.get().toInt())) }
+            if (pico >= SILENCIO) janelas++
+        }
+        return janelas * 20
     }
 
     /** Brilho da luz (0..1) a partir do RMS das amostras. */
@@ -78,6 +88,54 @@ object Regras {
         cab.put("data".toByteArray()).putInt(pcm.size)
         return ByteArrayOutputStream(44 + pcm.size).apply { write(cab.array()); write(pcm) }.toByteArray()
     }
+
+    /** Milissegundos em segundos com 2 casas e ponto decimal ("1.23"), independente do idioma do aparelho. */
+    fun segundos(ms: Long): String = String.format(Locale.US, "%.2f", ms / 1000.0)
+
+    /** Linha do Logcat com os tempos de cada etapa do ditado; total = soma das etapas. */
+    fun linhaTempos(gravarMs: Long, codificarMs: Long, envioMs: Long, colarMs: Long, bytes: Int, formato: String, erro: String? = null): String =
+        "tempos: gravar=${segundos(gravarMs)}s codificar=${segundos(codificarMs)}s " +
+            "envio+whisper=${segundos(envioMs)}s colar=${segundos(colarMs)}s " +
+            "total=${segundos(gravarMs + codificarMs + envioMs + colarMs)}s bytes=$bytes formato=$formato" + (if (erro != null) " erro=$erro" else "")
+
+    /** A Groq recusou o FLAC (400/415): vale reenviar uma vez em WAV. */
+    fun reenviarEmWav(eraFlac: Boolean, codigoHttp: Int): Boolean = eraFlac && (codigoHttp == 400 || codigoHttp == 415)
+
+    /** Falha que pode passar sozinha: rede (IOException) ou erro 5xx da Groq. */
+    fun tentarDeNovo(erro: IOException): Boolean = erro !is Groq.Erro || erro.codigo >= 500
+
+    /**
+     * Envia com até uma nova tentativa em falha passageira; FLAC recusado (400/415) volta em WAV.
+     * enviar recebe true para mandar FLAC. Cancelado, não tenta mais nada.
+     */
+    fun <T> comTentativas(
+        comFlac: Boolean,
+        cancelado: () -> Boolean = { false },
+        esperar: () -> Unit = {},
+        enviar: (Boolean) -> T,
+    ): T {
+        var flac = comFlac
+        var repetiu = false
+        while (true) {
+            try {
+                return enviar(flac)
+            } catch (e: IOException) {
+                if (cancelado()) throw e
+                if (e is Groq.Erro && reenviarEmWav(flac, e.codigo)) flac = false
+                else if (!repetiu && tentarDeNovo(e)) { repetiu = true; esperar() }
+                else throw e
+            }
+        }
+    }
+
+    /** Nome e MIME do arquivo no multipart: FLAC quando o codificador funcionou, senão WAV. */
+    fun nomeEMime(flac: Boolean): Pair<String, String> =
+        if (flac) "audio.flac" to "audio/flac" else "audio.wav" to "audio/wav"
+
+    /** Cabeçalho da parte "file" do multipart (termina na linha em branco; o áudio vem logo depois). */
+    fun cabecaArquivo(limite: String, nome: String, mime: String): String =
+        "--$limite\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$nome\"\r\n" +
+            "Content-Type: $mime\r\n\r\n"
 
     /** "0.0.12" > "0.0.9"; aceita prefixo "v". */
     fun versaoMaior(nova: String, atual: String): Boolean {
