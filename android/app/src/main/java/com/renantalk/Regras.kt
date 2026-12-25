@@ -17,7 +17,7 @@ object Regras {
     const val FALA_MINIMA_MS = 200 // um estalo passa de SILENCIO, mas não dura isso
     private const val JANELA = TAXA / 50 // 20 ms em amostras
     const val LIMITE_BYTES = TAXA * 2 * 300 // 5 min de PCM; chegou aqui, envia sozinho
-    const val LIMITE_VOCAB = 850 // caracteres; o Whisper só aproveita ~224 tokens de contexto
+    const val LIMITE_VOCAB = 600 // caracteres; o Whisper só aproveita ~224 tokens de contexto
 
     val VOCAB_PADRAO = listOf(
         "Betinhos", "Betinhos Executive Service", "Dataverse", "Power Apps", "Power Automate", "Power BI",

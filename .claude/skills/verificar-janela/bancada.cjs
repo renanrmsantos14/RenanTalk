@@ -72,9 +72,9 @@ const DADOS = {
     luz: {ligada: true, cor: 'azul', espessura: 'media', posicao: 'embaixo'},
     comandos: {
       nova_linha: true, ponto_final: true, virgula: true, interrogacao: true, abre_parenteses: true,
-      fecha_parenteses: true,
+      fecha_parenteses: true, enter: false,
     },
-    tema: 'sistema', notificacoes: true, abaixar_outros: false,
+    tema: 'sistema', notificacoes: true, abaixar_outros: false, microfone_pronto: false,
     microfone_pc: true, microfone_ouvir: false, microfone_ouvir_saida: '',
   },
   dispositivos: [{nome: 'Microfone (USB Audio Device)', padrao: true}, {nome: 'Headset (Bluetooth)', padrao: false}],
@@ -120,7 +120,7 @@ function simulacao({dados, forcadas, atrasos}) {
   // Uma resposta por comando do Tauri.
   const respostas = {
     estado: () => ({
-      versao: s.versao, vocab: s.vocab, limite: 850, chave: s.chave, memoria: s.memoria,
+      versao: s.versao, vocab: s.vocab, limite: 600, chave: s.chave, memoria: s.memoria,
       ditados_hoje: s.historico.filter(h => h.criado_em.startsWith(diaIso(0))).length,
       verificacao: `${hojeBr()} 08:00 · em dia`, aba: s.aba,
     }),
@@ -258,7 +258,7 @@ async function abrirAntigo({tema = 'escuro', respostas = {}} = {}) {
     pagina.on('pageerror', e => erros.push('pageerror: ' + e.message));
     const padrao = {
       estado: {
-        versao: DADOS.versao, vocab: ['Betinhos'], limite: 850, chave: '', memoria: null, ditados_hoje: 0,
+        versao: DADOS.versao, vocab: ['Betinhos'], limite: 600, chave: '', memoria: null, ditados_hoje: 0,
         verificacao: '', aba: 'voc',
       },
       ping: {ok: true}, fim: {ok: true}, vocab: {ok: true}, chave: {ok: true, chave: DADOS.chave},

@@ -21,7 +21,8 @@ from escrita import INSTRUCOES
 
 ARQ_AJUSTES = os.path.join(PASTA, "ajustes.json")
 ARQ_DISPOSITIVOS = os.path.join(PASTA, "dispositivos.json")
-COMANDOS = ("nova_linha", "ponto_final", "virgula", "interrogacao", "abre_parenteses", "fecha_parenteses")  # falados, ver substituicoes.py
+# falados, ver substituicoes.py
+COMANDOS = ("nova_linha", "ponto_final", "virgula", "interrogacao", "abre_parenteses", "fecha_parenteses", "enter")
 PADROES = {"volume": 60, "microfone": "", "idioma": "pt", "atalho_ditar": "ctrl+win", "atalho_colar": "alt+win+v",
            "luz": {"ligada": True, "cor": "azul", "espessura": "media", "posicao": "embaixo"},
            "tema": "sistema", "notificacoes": True, "abaixar_outros": False, "volume_outros": 30,
@@ -30,7 +31,7 @@ PADROES = {"volume": 60, "microfone": "", "idioma": "pt", "atalho_ditar": "ctrl+
            "microfone_ouvir": False,  # Windows: toca a voz do celular também nos fones/caixas deste PC
            "microfone_ouvir_saida": "",  # nome da saída para ouvir; "" = automática (nunca o cabo virtual)
            "saida_aberta_min": 5,  # minutos que a saída do bipe fica aberta após o último bipe; 0 = abre a cada bipe
-           "comandos": {c: True for c in COMANDOS},
+           "comandos": {c: c != "enter" for c in COMANDOS},  # Enter envia mensagem: só se ligado
            "atalho_traduzir": "shift+win", "atalho_corrigir": "alt+win+c", "modo": "literal",
            "modos_apps": {"outlook": "formal", "olk": "formal", "whatsapp": "whatsapp", "code": "literal"}}  # olk = Outlook novo
 MODOS = ("literal", *(m for m in INSTRUCOES if m != "ingles"))  # "ingles" só pelo atalho de traduzir; igual ao MODOS do main.rs
@@ -173,11 +174,11 @@ def _normalizar_luz(bruto) -> dict:
 
 
 def _normalizar_comandos(bruto) -> dict:
-    """Liga/desliga dos comandos falados: o que faltar ou não for booleano fica ligado (chaves extras ficam)."""
+    """Liga/desliga dos comandos falados: o que faltar ou não for booleano volta ao padrão (chaves extras ficam)."""
     comandos = dict(bruto) if isinstance(bruto, dict) else {}
     for c in COMANDOS:
         if not isinstance(comandos.get(c), bool):
-            comandos[c] = True
+            comandos[c] = PADROES["comandos"][c]
     return comandos
 
 

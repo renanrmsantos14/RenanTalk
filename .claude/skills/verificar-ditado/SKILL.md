@@ -62,3 +62,8 @@ description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, 
 
 ## Evidências
 - `.verificacao/<data>-<branch>/` (prints e o trecho do `ditado.log`).
+
+## Texto certo (sem microfone nem Groq real)
+- `tests/test_lote3.py`: vocabulário em 600 caracteres, segmento com `no_speech_prob` alto descartado, silêncio longo no meio encurtado.
+- `tests/test_substituicoes.py`: "aperta enter" só ligado e depois de pontuação; "uma vírgula" e "nova linha de crédito" ficam como ditas; "Oi/Ei Renan" é texto comum (`test_escrita.py`).
+- Com áudio real (só numa máquina com chave): pausa de 5 s no meio não come palavra; ruído sem fala não vira "Obrigado.".

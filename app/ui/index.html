@@ -640,15 +640,6 @@ nav .cel-vivo{
       </div>
     </div>
 
-    <div class="esc-cab"><h2 class="rotulo">Ao falar</h2></div>
-    <div class="linhas">
-      <div class="linha"><div class="nome"><b>Ei Renan</b>
-        <small>“Ei Renan, deixa mais formal” muda o texto selecionado; sem seleção, escreve no cursor.</small>
-      </div></div>
-      <div class="linha"><div class="nome"><b>Aperta enter</b>
-        <small>Termine o ditado com “aperta enter” para colar e mandar Enter.</small>
-      </div></div>
-    </div>
   </section>
 
   <section class="pane" id="ata">
@@ -702,6 +693,12 @@ nav .cel-vivo{
           <small>A lista é atualizada quando a janela abre.</small></div>
           <select class="seletor" id="aju-mic" aria-label="Microfone"></select>
           <p class="msg err" id="aju-msg-mic" role="alert"></p>
+        </div>
+        <div class="linha">
+          <div class="nome"><b>Começar a gravar na hora</b>
+          <small>O microfone fica sempre aberto e o ícone dele no sistema, aceso.</small></div>
+          <input type="checkbox" class="interruptor" role="switch" id="aju-pronto" aria-label="Começar a gravar na hora">
+          <p class="msg err" id="aju-msg-pronto" role="alert"></p>
         </div>
         <div class="linha">
           <div class="nome"><b>Idioma</b>
@@ -928,7 +925,7 @@ let est = null;          // resposta de `estado`
 let aj = {};             // ajustes.json, lido uma vez (ver lerAjustes)
 let gravado = {};        // o que se sabe que está no arquivo: `aj` muda antes de a gravação responder
 let dispositivos = [];   // microfones, da mesma leitura
-let termos = [], limite = 850, vocabFalhou = false;  // vocabulário
+let termos = [], limite = 600, vocabFalhou = false;  // vocabulário
 
 const pad = n => String(n).padStart(2, '0');
 const chaveDia = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -1670,6 +1667,7 @@ const COMANDOS_FALADOS = [
   ['interrogacao', 'ponto de interrogação', 'Escreve ?'],
   ['abre_parenteses', 'abre parênteses', 'Escreve ('],
   ['fecha_parenteses', 'fecha parênteses', 'Escreve )'],
+  ['enter', 'aperta enter', 'No fim do ditado, sozinho ou depois de pontuação: cola e manda Enter'],
 ];
 function desenharComandos() {
   $('cmds').replaceChildren(...COMANDOS_FALADOS.map(([chave, fala, faz]) => {
@@ -1911,6 +1909,7 @@ SECOES.pal = {
     porcento('aju-vol', 'aju-volv');
     porcento('aju-volo', 'aju-volov');
     $('aju-abaixar').checked = aj.abaixar_outros;
+    $('aju-pronto').checked = aj.microfone_pronto;
     $('aju-volo').disabled = !aj.abaixar_outros;
     const mic = $('aju-mic');
     mic.replaceChildren(
@@ -1941,6 +1940,7 @@ SECOES.pal = {
       $('aju-mic').title = $('aju-mic').selectedOptions[0].text;
       salvarSom({microfone: $('aju-mic').value}, 'aju-msg-mic');
     };
+    $('aju-pronto').onchange = () => salvarSom({microfone_pronto: $('aju-pronto').checked}, 'aju-msg-pronto');
     $('aju-idioma').onchange = () => salvarSom({idioma: $('aju-idioma').value}, 'aju-msg-idioma');
   }
 

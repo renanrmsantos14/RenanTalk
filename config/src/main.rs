@@ -18,7 +18,7 @@ use tauri::Manager;
 
 mod atualizando;
 
-const LIMITE_VOCAB: usize = 850;
+const LIMITE_VOCAB: usize = 600;
 const REPO_URL: &str = "https://github.com/renanrmsantos14/RenanTalk";
 const VOCAB_PADRAO: &[&str] = &[
     "Betinhos", "Betinhos Executive Service", "Dataverse", "Power Apps", "Power Automate", "Power BI",
@@ -317,14 +317,15 @@ const ATALHOS: [(&str, &str, &str); 4] = [
     ("atalho_traduzir", "shift+win", "traduzir"),
     ("atalho_corrigir", "alt+win+c", "corrigir falando"),
 ];
-const COMANDOS: [&str; 6] = ["nova_linha", "ponto_final", "virgula", "interrogacao", "abre_parenteses", "fecha_parenteses"];
+const COMANDOS: [&str; 7] = ["nova_linha", "ponto_final", "virgula", "interrogacao", "abre_parenteses", "fecha_parenteses", "enter"];
 
-/// Liga/desliga dos comandos falados: o que faltar ou não for booleano fica ligado; chaves extras ficam.
+/// Liga/desliga dos comandos falados: o que faltar ou não for booleano volta ao padrão (só `enter` nasce desligado);
+/// chaves extras ficam.
 fn comandos_normalizados(bruto: Option<&Value>) -> serde_json::Map<String, Value> {
     let mut c = bruto.and_then(Value::as_object).cloned().unwrap_or_default();
     for chave in COMANDOS {
         if !c.get(chave).map_or(false, Value::is_boolean) {
-            c.insert(chave.into(), json!(true));
+            c.insert(chave.into(), json!(chave != "enter"));
         }
     }
     c
@@ -398,7 +399,7 @@ fn ajustes() -> Value {
     if !a.get("tema").and_then(Value::as_str).map_or(false, |t| TEMAS.contains(&t)) {
         a.insert("tema".into(), json!("sistema"));
     }
-    for (chave, padrao) in [("notificacoes", true), ("abaixar_outros", false), ("microfone_pc", false), ("microfone_ouvir", false)] {
+    for (chave, padrao) in [("notificacoes", true), ("abaixar_outros", false), ("microfone_pronto", false), ("microfone_pc", false), ("microfone_ouvir", false)] {
         if !a.get(chave).map_or(false, Value::is_boolean) {
             a.insert(chave.into(), json!(padrao));
         }
@@ -468,7 +469,7 @@ fn salvar_ajustes(valores: serde_json::Map<String, Value>) -> Value {
         }
         a.insert("tema".into(), json!(t));
     }
-    for chave in ["notificacoes", "abaixar_outros", "microfone_pc", "microfone_ouvir"] {
+    for chave in ["notificacoes", "abaixar_outros", "microfone_pronto", "microfone_pc", "microfone_ouvir"] {
         if let Some(n) = valores.get(chave).and_then(Value::as_bool) {
             a.insert(chave.into(), json!(n));
         }
@@ -1199,6 +1200,7 @@ mod testes {
     fn comandos_faltando_ficam_ligados() {
         let c = comandos_normalizados(Some(&json!({ "nova_linha": false, "virgula": "x", "extra": 1 })));
         assert_eq!((c["nova_linha"].as_bool(), c["virgula"].as_bool(), c["ponto_final"].as_bool(), c["extra"].as_i64()), (Some(false), Some(true), Some(true), Some(1)));
-        assert_eq!(comandos_normalizados(None).len(), 6);
+        let padrao = comandos_normalizados(None);
+        assert_eq!((padrao.len(), padrao["enter"].as_bool(), padrao["virgula"].as_bool()), (7, Some(false), Some(true)));
     }
 }
