@@ -23,7 +23,7 @@ description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, 
 
 ## Esperado (v0.0.39+)
 - Nenhuma travada > 50 ms ao abrir ou soltar (antes: ~400 ms e ~140 ms, microfone abrindo/liberando na thread principal).
-- Visual Console (`DESIGN.md`): cápsula sempre escura e opaca, parada sem azul no contorno. Avisos em legenda em pílula: âmbar (aviso) ou vermelho (erro), nunca azul.
+- Visual Console (`DESIGN.md`): cápsula sempre escura e opaca, parada sem azul no contorno. Avisos em legenda em pílula: texto claro (recado, como "Cancelado.") ou vermelho (erro), nunca azul.
 - Escrevendo e ✓ exigem fala real: peça ao Renan um ditado de verdade.
 
 ## Ditado não se perde (aparelho)

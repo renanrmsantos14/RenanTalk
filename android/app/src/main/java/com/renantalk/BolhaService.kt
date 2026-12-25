@@ -564,9 +564,10 @@ class BolhaService : AccessibilityService() {
             return
         }
         legenda.text = texto
-        val cor = getColor(if (erro) R.color.erro else R.color.aviso)
-        legenda.setTextColor(cor)
-        (legenda.background as GradientDrawable).setStroke(px(1), cor and 0x00FFFFFF or 0x80000000.toInt())
+        // só o erro ganha cor: "Cancelado." e as dicas são recado, não alerta
+        legenda.setTextColor(getColor(if (erro) R.color.erro else R.color.texto))
+        val traco = if (erro) getColor(R.color.erro) and 0x00FFFFFF or 0x80000000.toInt() else getColor(R.color.contorno)
+        (legenda.background as GradientDrawable).setStroke(px(1), traco)
         ofertaNaTela = reenvio
         // só a oferta de reenvio recebe toque; os outros avisos deixam o toque passar
         pLegenda.flags = if (reenvio) pLegenda.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
