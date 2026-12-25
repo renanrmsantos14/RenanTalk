@@ -71,7 +71,6 @@ ultimo_toque = 0.0  # início do último toque curto, para reconhecer o segundo
 limite_travado: threading.Timer | None = None  # encerra o mãos livres esquecido
 trava = threading.Lock()
 trava_teclas = threading.Lock()  # colar, Enter, copiar a seleção e trocar o trecho: um de cada vez
-trava_teclado = threading.Lock()  # a leitura dos modificadores no Linux usa uma conexão X que não é thread-safe
 fim_teclas = 0.0  # monotonic do fim da última ação que mandou teclas
 vezes = fila.Fila()  # os textos saem na ordem em que foram ditados
 avisados: dict[str, float] = {}  # motivo do erro -> monotonic da última notificação
@@ -301,11 +300,6 @@ def colar(texto: str, app: str, enter: bool = False) -> corrigir.Trecho:
     return trecho
 
 
-def modificadores() -> bool:
-    with trava_teclado:
-        return plat.modificador_apertado()
-
-
 def esperar_livre() -> bool:
     """Espera não haver atalho segurado: as nossas teclas cancelariam o ditado novo e, com Win ou Alt apertados, o
     Ctrl+V vira outro atalho. No mãos livres as teclas não cancelam: basta soltar os modificadores.
@@ -314,7 +308,7 @@ def esperar_livre() -> bool:
     while True:
         if gravando and not travado:
             fim = time.monotonic() + TECLAS_S
-        elif not modificadores():
+        elif not plat.modificador_apertado():
             return True
         elif time.monotonic() > fim:
             log("teclas do atalho continuaram apertadas")
@@ -352,7 +346,7 @@ def soltar() -> None:
 
     def conferir() -> None:
         esperar(lambda: not teclando, 5)
-        esperar(lambda: not modificadores(), LIMITE_TRAVADO_S)
+        esperar(lambda: not plat.modificador_apertado(), LIMITE_TRAVADO_S)
         if inicio == sessao:
             parar()
 
@@ -617,7 +611,7 @@ def trocar_trecho(audio: bytes, quando: float, vez: object) -> str | None:
     if novo == anterior:
         return "a IA devolveu o mesmo texto"
     vezes.esperar(vez, VEZ_S)
-    if not esperar(lambda: not modificadores(), 2):  # com Win/Shift apertados, Shift+← vira outro atalho
+    if not esperar(lambda: not plat.modificador_apertado(), 2):  # com Win/Shift apertados, Shift+← vira outro atalho
         return "as teclas do atalho continuaram apertadas"
     texto = antes + novo + depois
     mudou = False

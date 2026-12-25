@@ -334,5 +334,27 @@ class Fluxo(unittest.TestCase):
         self.assertNotIn("segredo", str(self.logs) + str(self.avisos()))
 
 
+@unittest.skipIf(sys.platform == "win32", "conexão X do Linux")
+class ConexaoX(unittest.TestCase):
+    def test_duas_threads_na_mesma_conexao(self):
+        plat = carregar("ditado_conexao_x").plat
+        erros, fim = [], time.time() + 0.5
+
+        def repetir(funcao):
+            try:
+                while time.time() < fim:
+                    funcao()
+            except Exception as e:  # noqa: BLE001
+                erros.append(e)
+
+        ts = [threading.Thread(target=repetir, args=(f,), daemon=True)
+              for f in (plat.modificador_apertado, plat.app_ativo, plat.modificador_apertado)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(5)
+        self.assertEqual((erros, [t.is_alive() for t in ts]), ([], [False] * 3))
+
+
 if __name__ == "__main__":
     unittest.main()
