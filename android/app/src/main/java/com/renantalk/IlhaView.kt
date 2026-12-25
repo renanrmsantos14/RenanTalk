@@ -87,7 +87,9 @@ class IlhaView(contexto: Context) : View(contexto) {
         color = corTexto; textAlign = Paint.Align.RIGHT
     }
     private var larguraTempo = relogio.measureText("0:00")
-    private val traco = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val traco = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
     private val cheio = Paint(Paint.ANTI_ALIAS_FLAG)
     private val capsula = Path()
     private val rect = RectF()
@@ -124,7 +126,9 @@ class IlhaView(contexto: Context) : View(contexto) {
         val larg = altura + margem * 4; val alt = janelaA
         val b = Bitmap.createBitmap(larg, alt, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cor or 0xFF000000.toInt(); setShadowLayer(raio, 0f, dy, cor) }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = cor or 0xFF000000.toInt()
+        p.setShadowLayer(raio, 0f, dy, cor)
         c.drawCircle(larg / 2f, alt / 2f, altura / 2f - recuo, p)
         p.clearShadowLayer(); p.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         c.drawCircle(larg / 2f, alt / 2f, altura / 2f, p)
@@ -271,15 +275,19 @@ class IlhaView(contexto: Context) : View(contexto) {
 
         canvas.save()
         canvas.clipPath(capsula)
-        if (sai > 0f && anterior != modo)
-            desenharConteudo(canvas, anterior, sai * visAnterior, 0.82f + 0.18f * visAnterior, tAnterior + t, topo, base, agora)
+        if (sai > 0f && anterior != modo) {
+            val escala = 0.82f + 0.18f * visAnterior
+            desenharConteudo(canvas, anterior, sai * visAnterior, escala, tAnterior + t, topo, base, agora)
+        }
         desenharConteudo(canvas, modo, aparece, 0.82f + 0.18f * aparece, t, topo, base, agora)
         canvas.restore()
         if (!repousou || modo != Modo.DITAR || aparece < 1f || aceso > 0f) postInvalidateOnAnimation()
     }
 
     /** Desenha o conteúdo de um modo com opacidade [vis] e escala [escala] em volta do centro da cápsula. */
-    private fun desenharConteudo(c: Canvas, m: Modo, vis: Float, escala: Float, t: Float, topo: Float, base: Float, agora: Long) {
+    private fun desenharConteudo(
+        c: Canvas, m: Modo, vis: Float, escala: Float, t: Float, topo: Float, base: Float, agora: Long,
+    ) {
         val alfa = (vis * 255).toInt()
         if (alfa <= 0) return
         if (m == Modo.GRAVANDO) { desenharGravando(c, alfa, topo, base, agora); return }
