@@ -175,6 +175,16 @@ diagnostico() {
   adb logcat -d -s RenanTalk:V AndroidRuntime:E | tail -n 30
 }
 
+# o aviso é uma janela pequena que não recebe toque (o contorno ocupa a tela toda); espera até ~5 s por ela
+aviso_na_tela() {
+  local i
+  for i in $(seq 1 10); do
+    if janelas | awk '$5 == "passa" && $4 - $2 < 600 { a = 1 } END { exit !a }'; then return 0; fi
+    sleep 0.3
+  done
+  return 1
+}
+
 # segura a bolha parada: ilha gravando; solta sem falar (emulador sem som): aviso com contorno
 ilha() {
   local caixa x1 y1 x2 y2 x y larga gesto abriu=""
@@ -182,19 +192,17 @@ ilha() {
   read -r x1 y1 x2 y2 <<< "$caixa"
   x=$(((x1 + x2) / 2)); y=$(((y1 + y2) / 2))
   adb logcat -c
-  adb shell input swipe "$x" "$y" "$x" "$y" 3500 & gesto=$!
-  sleep 1.5
+  adb shell input swipe "$x" "$y" "$x" "$y" 6000 & gesto=$!
+  sleep 3.5 # sem GPU o emulador leva segundos para terminar a animação de abrir
   larga=$(janelas | awk '$5 == "toca" { print $3 - $1; exit }')
   print "15-ilha-segurando" 0
   wait "$gesto"
-  print "16-aviso-ao-soltar" 0.3
+  if aviso_na_tela; then nota "ok: aviso na tela ao soltar"; else falha "nenhum aviso na tela ao soltar"; fi
+  print "16-aviso-ao-soltar" 0.7
   abriu=$(adb logcat -d -s RenanTalk | grep -o "microfone abriu em [0-9]* ms")
   if [ -n "$abriu" ]; then nota "ok: gravou ($abriu)"; else falha "o microfone não abriu ao segurar a bolha"; fi
   if [ "${larga:-0}" -gt $(((x2 - x1) * 2)) ]; then nota "ok: a ilha abriu (${larga} px; bolha $((x2 - x1)) px)"
   else falha "a ilha não abriu (${larga:-0} px; bolha $((x2 - x1)) px)"; fi
-  # o aviso é uma janela pequena que não recebe toque (o contorno ocupa a tela toda)
-  if janelas | awk '$5 == "passa" && $4 - $2 < 600 { a = 1 } END { exit !a }'; then nota "ok: aviso na tela ao soltar"
-  else falha "nenhum aviso na tela ao soltar"; fi
   sleep 6
   print "17-bolha-depois-do-aviso"
 }
