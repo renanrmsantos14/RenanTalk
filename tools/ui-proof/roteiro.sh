@@ -21,9 +21,10 @@ LIBERADO=("Primeiros passos" "Microfone permitido" "Aba ligada" "Acessibilidade:
 PASSOS=("Primeiros passos" "Microfone permitido" "Aba ligada" "Chave Groq cadastrada")
 ACESSIBILIDADE=("Acessibilidade" "Acessibilidade: ligada" "Desligar agora")
 CHAVE=("Chave Groq" "Chave salva, termina em …${CHAVE_FALSA: -4}" "Validar e salvar")
+VOCAB_PADRAO=("Vocabulário" "Remover Betinhos" "Adicionar")
 VOCAB_VAZIO=("Vocabulário" "Nenhum termo ainda." "Adicionar")
-TERMOS=(Betinhos Galeao)
-VOCAB_CHEIO=("Vocabulário" "Remover Betinhos" "Remover Galeao")
+TERMOS=(Galeao Congonhas)
+VOCAB_CHEIO=("Vocabulário" "Remover ${TERMOS[0]}" "Remover ${TERMOS[1]}")
 TESTAR=("Testar" "Fale aqui…")
 MIC_SEM_PC=("Microfone do PC" "Não pareado" "Ler QR do PC" "Colar código")
 MIC_DIALOGO=("Parear com este PC?" "Parear" "Cancelar")
@@ -110,8 +111,9 @@ liberado() {
   confere "${LIBERADO[@]}"
 }
 
-com_chave() {
-  adb shell am broadcast -n "$PKG/com.renantalk.ProvaChave" --es chave "$CHAVE_FALSA" >/dev/null
+# grava no app pelo receptor do APK debug ($@ = extras) e recria a tela
+prova() {
+  adb shell am broadcast -n "$PKG/com.renantalk.ProvaChave" "$@" >/dev/null
   sleep 1
   abrir
 }
@@ -120,12 +122,14 @@ tela_inteira() {
   secao "03-primeiros-passos-prontos" "${PASSOS[@]}"
   secao "04-acessibilidade" "${ACESSIBILIDADE[@]}"
   secao "05-chave" "${CHAVE[@]}"
-  secao "06-vocabulario-vazio" "${VOCAB_VAZIO[@]}"
+  secao "06-vocabulario-padrao" "${VOCAB_PADRAO[@]}"
+  prova --ez sem_vocabulario true
+  secao "07-vocabulario-vazio" "${VOCAB_VAZIO[@]}"
   vocabulario
-  secao "07-vocabulario-2-termos" "${VOCAB_CHEIO[@]}"
-  secao "08-testar" "${TESTAR[@]}"
-  secao "09-microfone-nao-pareado" "${MIC_SEM_PC[@]}"
-  secao "10-atualizacao" "${ATUALIZACAO[@]}"
+  secao "08-vocabulario-2-termos" "${VOCAB_CHEIO[@]}"
+  secao "09-testar" "${TESTAR[@]}"
+  secao "10-microfone-nao-pareado" "${MIC_SEM_PC[@]}"
+  secao "11-atualizacao" "${ATUALIZACAO[@]}"
 }
 
 vocabulario() {
@@ -141,10 +145,10 @@ vocabulario() {
 parear() {
   adb shell "am start -W -a android.intent.action.VIEW -d '$PAREAR' -n $PKG/com.renantalk.ConfigActivity" >/dev/null
   sleep 2
-  print "11-microfone-dialogo-parear"
+  print "12-microfone-dialogo-parear"
   confere "${MIC_DIALOGO[@]}"
   toque "Parear" 4 # espera o aviso "PC pareado." sair
-  secao "12-microfone-pareado" "${MIC_PAREADO[@]}"
+  secao "13-microfone-pareado" "${MIC_PAREADO[@]}"
 }
 
 # campo "Fale aqui…" com o teclado aberto e a bolha em cima dele
@@ -158,10 +162,17 @@ teclado_e_bolha() {
     sleep 4 # o serviço volta depois da leitura da tela
     adb shell input tap $p; sleep 3
     if teclado_aberto && bolha >/dev/null; then nota "ok: teclado aberto e bolha na tela"; break; fi
-    if [ "$i" = 3 ]; then falha "a bolha não apareceu em cima do teclado"; fi
-    fechar_teclado
+    if [ "$i" = 3 ]; then diagnostico; falha "a bolha não apareceu em cima do teclado"; else fechar_teclado; fi
   done
-  print "13-teclado-e-bolha" 0.5
+  print "14-teclado-e-bolha" 0.5
+}
+
+# o que ajuda a entender uma bolha ausente
+diagnostico() {
+  adb shell dumpsys input_method | grep -o "mInputShown=[a-z]*"
+  adb shell dumpsys accessibility | grep -E "Bound services|Enabled services|Crashed services|Binding services"
+  adb shell dumpsys window windows | grep -E "Window #|ty=|mHasSurface| frame=|mFrame="| grep -A4 -E "renantalk|InputMethod"
+  adb logcat -d -s RenanTalk:V AndroidRuntime:E | tail -n 30
 }
 
 # segura a bolha parada: ilha gravando; solta sem falar (emulador sem som): aviso com contorno
@@ -174,9 +185,9 @@ ilha() {
   adb shell input swipe "$x" "$y" "$x" "$y" 3500 & gesto=$!
   sleep 1.5
   larga=$(janelas | awk '$5 == "toca" { print $3 - $1; exit }')
-  print "14-ilha-segurando" 0
+  print "15-ilha-segurando" 0
   wait "$gesto"
-  print "15-aviso-ao-soltar" 0.3
+  print "16-aviso-ao-soltar" 0.3
   abriu=$(adb logcat -d -s RenanTalk | grep -o "microfone abriu em [0-9]* ms")
   if [ -n "$abriu" ]; then nota "ok: gravou ($abriu)"; else falha "o microfone não abriu ao segurar a bolha"; fi
   if [ "${larga:-0}" -gt $(((x2 - x1) * 2)) ]; then nota "ok: a ilha abriu (${larga} px; bolha $((x2 - x1)) px)"
@@ -185,7 +196,7 @@ ilha() {
   if janelas | awk '$5 == "passa" && $4 - $2 < 600 { a = 1 } END { exit !a }'; then nota "ok: aviso na tela ao soltar"
   else falha "nenhum aviso na tela ao soltar"; fi
   sleep 6
-  print "16-bolha-depois-do-aviso"
+  print "17-bolha-depois-do-aviso"
 }
 
 adb install -r "$APK" >/dev/null || { echo "::error::não instalou o APK"; exit 1; }
@@ -195,13 +206,12 @@ adb shell settings put global hide_error_dialogs 1
 
 recem_instalado
 liberado
-com_chave
+prova --es chave "$CHAVE_FALSA"
 tela_inteira
 parear
 teclado_e_bolha
 ilha
 
-[ "$falhas" -eq 0 ] || { echo '--- janelas ---'; janelas; adb logcat -d -s RenanTalk AndroidRuntime | tail -n 60; }
 rm -f "$OUT/ui.xml" "$OUT/janelas.txt"
 n=$(find "$OUT" -name '*.png' | wc -l)
 nota "$n prints, $falhas falhas"
