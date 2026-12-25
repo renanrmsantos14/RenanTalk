@@ -3,6 +3,7 @@ package com.renantalk
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.SystemClock
+import android.view.View
 import android.view.View.MeasureSpec
 import android.view.WindowManager
 import android.widget.TextView
@@ -34,10 +35,10 @@ class IlhaPrintTest {
     private fun print(nome: String, aba: IlhaView) =
         salvarSobreApps("ilha-$nome", aba.janelaA + 80) { it.centralizar(aba, 40f) }
 
-    private fun Canvas.centralizar(aba: IlhaView, y: Float) {
+    private fun Canvas.centralizar(v: View, y: Float) {
         save()
-        translate((LARGURA - aba.width) / 2f, y)
-        aba.draw(this)
+        translate((LARGURA - v.width) / 2f, y)
+        v.draw(this)
         restore()
     }
 
@@ -77,10 +78,7 @@ class IlhaPrintTest {
         val aba = ilha(IlhaView.Modo.DITAR, aberta = false)
         val abaY = 40 + legenda.height + (8 * dp).toInt() - aba.margem
         salvarSobreApps("ilha-$nome", abaY + aba.janelaA + 40) {
-            it.save()
-            it.translate((LARGURA - legenda.width) / 2f, 40f)
-            legenda.draw(it)
-            it.restore()
+            it.centralizar(legenda, 40f)
             it.centralizar(aba, abaY.toFloat())
         }
     }

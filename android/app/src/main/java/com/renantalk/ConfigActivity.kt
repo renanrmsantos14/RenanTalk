@@ -230,17 +230,9 @@ class ConfigActivity : Activity() {
 
     /** Passo que falta; o primeiro da lista leva o botão azul (ação principal da tela). */
     private fun passo(rotulo: String, acao: String, dica: String? = null, aoClicar: (View) -> Unit) {
-        val linha = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = px(56)
-            setPadding(0, px(8), 0, px(8))
-        }
-        val textos = coluna()
-        textos.addView(texto(rotulo, 15f, fonte = R.font.geist_semibold))
-        if (dica != null) textos.addView(texto(dica, 12.5f, R.color.apagado))
-        linha.addView(textos, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            .apply { marginEnd = px(12) })
-        linha.addView(tecla(acao, principal = passos.childCount == 0, aoClicar = aoClicar))
+        val linha = linhaDeTexto(rotulo, dica?.let { texto(it, 12.5f, R.color.apagado) })
+        linha.addView(tecla(acao, principal = passos.childCount == 0, aoClicar = aoClicar),
+            LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
         passos.addView(filete())
         passos.addView(linha)
     }

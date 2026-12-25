@@ -47,7 +47,7 @@ fun Context.forma(raio: Int, cor: Int? = null, contorno: Int? = null) = Gradient
 }
 
 /** Fundo de tudo que se toca: a ondulação também marca o foco do teclado. */
-fun Context.toque(fundo: Drawable?, raio: Int) = RippleDrawable(
+private fun Context.toque(fundo: Drawable?, raio: Int) = RippleDrawable(
     ColorStateList.valueOf(getColor(R.color.contorno)), fundo, forma(raio, R.color.texto))
 
 /** Fundo de botão: [folga] em cima e embaixo deixa o toque maior que o desenho. */
@@ -131,6 +131,17 @@ fun Context.filete() = View(this).apply {
     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(1))
 }
 
+/** Linha de 56 dp com nome e, embaixo, o apoio; o que for somado depois fica à direita. */
+fun Context.linhaDeTexto(nome: String, apoio: View?) = LinearLayout(this).apply {
+    gravity = Gravity.CENTER_VERTICAL
+    minimumHeight = px(56)
+    setPadding(0, px(8), 0, px(8))
+    val textos = coluna()
+    textos.addView(texto(nome, 15f, fonte = R.font.geist_semibold))
+    apoio?.let(textos::addView)
+    addView(textos, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+}
+
 /** Ajuste numa linha de 56 dp; tocar abre a edição ([bloco]) ali embaixo. */
 @SuppressLint("ViewConstructor")
 class Linha(contexto: Context, nome: String, aoTocar: (Linha) -> Unit) : LinearLayout(contexto) {
@@ -144,10 +155,7 @@ class Linha(contexto: Context, nome: String, aoTocar: (Linha) -> Unit) : LinearL
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         gravity = Gravity.CENTER
     }
-    val cabeca = LinearLayout(contexto).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = contexto.px(56)
-        setPadding(0, contexto.px(8), 0, contexto.px(8))
+    val cabeca = contexto.linhaDeTexto(nome, apoio).apply {
         background = contexto.toque(null, 8)
         apertar()
         setOnClickListener { aoTocar(this@Linha) }
@@ -183,10 +191,6 @@ class Linha(contexto: Context, nome: String, aoTocar: (Linha) -> Unit) : LinearL
 
     init {
         orientation = VERTICAL
-        val nomes = contexto.coluna()
-        nomes.addView(contexto.texto(nome, 15f, fonte = R.font.geist_semibold))
-        nomes.addView(apoio)
-        cabeca.addView(nomes, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         cabeca.addView(valor)
         // caixa quadrada: girada, a seta não encosta no valor
         cabeca.addView(seta, LayoutParams(contexto.px(20), contexto.px(20)).apply { marginStart = contexto.px(4) })
