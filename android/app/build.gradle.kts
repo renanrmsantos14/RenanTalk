@@ -51,9 +51,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+
+    // Prints das telas sem emulador (src/testDebug/…/*PrintTest.kt): saem em app/build/prints.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty("roborazzi.test.record", "true") // grava o PNG em vez de comparar
+            it.maxHeapSize = "2g"
+            // só onde o Maven Central recusa o download (VM): aponta um espelho por variável de ambiente
+            System.getenv("ROBOLECTRIC_DEPENDENCY_REPO_URL")?.let { url ->
+                it.systemProperty("robolectric.dependency.repo.url", url)
+            }
+        }
+    }
 }
 
 dependencies {
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     testImplementation("junit:junit:4.13.2")
+    // só no teste debug: o release (testReleaseUnitTest assembleRelease) não depende deles
+    testDebugImplementation("org.robolectric:robolectric:4.14.1")
+    testDebugImplementation("io.github.takahirom.roborazzi:roborazzi:1.26.0")
 }
