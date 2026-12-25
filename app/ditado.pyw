@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import sounddevice as sd
@@ -56,6 +56,7 @@ TECLAS_S = 10  # teclas do atalho apertadas por mais que isso depois da gravaç�
 ECO_S = 0.15  # o Ctrl+V do próprio app ainda chega ao listener até esse tempo depois de mandado
 VEZ_S = LIMITE_TRAVADO_S + 180  # ditado anterior travado: o seguinte cola mesmo assim
 REPETIR_S = 1  # espera antes de tentar a Groq de novo
+PRESO_S = 1.5  # nenhum modificador apertado de verdade por esse tempo: o "atalho segurado" é um key-up perdido
 AVISO_S = 300  # a mesma notificação de erro aparece no máximo uma vez nesse tempo
 
 bandeja = None
@@ -88,10 +89,12 @@ class Pendente:
     audio: bytes
     duracao: float
     em_ingles: bool
+    desde: float = field(default_factory=time.monotonic)
 
 
 pendente: Pendente | None = None  # só o último que falhou
 reenviando = False
+reiniciando = False  # a versão nova vai abrir: não começa outro ditado
 
 
 def abaixar_volume() -> None:
@@ -234,7 +237,7 @@ def comecar(tipo_novo: str = "iniciar") -> None:
         recusar(motivo)  # na hora, sem gravar: nada para corrigir
         return
     with trava:
-        if gravando:
+        if gravando or reiniciando:
             return
         quadros.clear()
         outra_tecla, tipo = False, tipo_novo
@@ -250,10 +253,29 @@ def comecar(tipo_novo: str = "iniciar") -> None:
         fatiador = pedacos.Fatiador(transcrever, fila_whisper) if tipo_novo != "corrigir" else None
         if fatiador:
             threading.Thread(target=fatiar, args=(fatiador, inicio), daemon=True).start()
+        threading.Thread(target=vigiar, args=(inicio,), daemon=True).start()
         fila_volume.submit(abaixar_volume)  # dentro da trava: o parar() não enfileira a restauração antes
     plat.bipe(880, 60)  # só depois do microfone ouvindo: falar logo após o bipe não perde nada
     LUZ.definir("rec", tipo_novo == "traduzir")  # inglês: bandeira dos EUA sobre a luz
     log(f"microfone pronto em {(time.time() - inicio) * 1000:.0f} ms")
+
+
+def vigiar(sessao: float) -> None:
+    """Encerra a gravação esquecida: o Windows não entrega o key-up de Win+L, da tela do UAC etc., e o atalho ficaria
+    "segurado" para sempre. O mãos livres tem limite próprio (parar_travado)."""
+    solto_desde = None
+    while gravando and inicio == sessao and not travado:
+        agora = time.monotonic()
+        try:
+            apertado = plat.modificador_apertado()
+        except Exception:  # noqa: BLE001 - sem saber, vale o limite de tempo
+            apertado = True
+        solto_desde = None if apertado else solto_desde or agora
+        if solto_desde and agora - solto_desde >= PRESO_S:
+            parar(sessao, "O atalho ficou preso")
+        elif time.time() - sessao > LIMITE_TRAVADO_S:
+            parar(sessao, f"A gravação passou de {LIMITE_TRAVADO_S // 60} min")
+        time.sleep(0.25)
 
 
 def fatiar(f: pedacos.Fatiador, comecou: float) -> None:
@@ -369,17 +391,30 @@ def parar_travado(sessao: float) -> None:
         parar()
 
 
-def parar() -> None:
+def guardar_preso(gravado: bytes, tipo_atual: str, duracao: float, motivo: str) -> None:
+    """Gravação esquecida: não cola (o cursor já pode estar em outro lugar) e guarda para "Colar último ditado"."""
+    if tipo_atual == "corrigir" or not som.tem_voz(gravado, som.trechos_de_fala(gravado)):
+        log(f"{motivo}: encerrado, nada para guardar")
+        LUZ.definir("done")
+        return
+    guardar(gravado, duracao, tipo_atual == "traduzir")
+    falhar(f"{motivo}: encerrado sem colar")
+    avisar(motivo, "O ditado foi encerrado sem colar: use “Colar último ditado” para transcrever.")
+
+
+def parar(sessao_presa: float | None = None, motivo: str = "") -> None:
+    """Atalho solto: transcreve e cola, ou trava no mãos livres. Com `sessao_presa` (vigiar), encerra só aquela
+    gravação e não cola."""
     global gravando, travado, ultimo_toque, limite_travado
     with trava:
-        if not gravando:
+        if not gravando or (sessao_presa is not None and (inicio != sessao_presa or travado)):
             return
         travou = False
         if travado:
             travado = False  # o toque que encerra o mãos livres: segue o ditado normal
             if limite_travado:
                 limite_travado.cancel()
-        elif tipo in ("iniciar", "traduzir") and not outra_tecla and time.time() - inicio < TOQUE_S:
+        elif not motivo and tipo in ("iniciar", "traduzir") and not outra_tecla and time.time() - inicio < TOQUE_S:
             # com outra tecla (Ctrl+Win+→ duas vezes troca de área de trabalho) não é toque: não trava
             if inicio - ultimo_toque < DOIS_TOQUES_S:
                 travado = travou = True
@@ -415,6 +450,14 @@ def parar() -> None:
         if f:
             f.cancelar()
         LUZ.definir("done")
+        return
+    if motivo:
+        if f:
+            f.cancelar()
+        try:
+            guardar_preso(gravado, tipo_atual, duracao, motivo)
+        finally:
+            vezes.sair(vez)
         return
     # VAD e espera do fatiador fora da thread do teclado: no Windows, o gancho de teclado travado atrasa todas as teclas
     threading.Thread(target=processar, args=(gravado, f, tipo_atual, comecou, soltou, duracao, vez),
@@ -505,14 +548,20 @@ def transcrever(pcm: bytes, contexto: str = "", info: dict | None = None) -> str
     return json.loads(resposta)["text"].strip()
 
 
-def nao_transcrito(e: Exception, audio: bytes, duracao: float, em_ingles: bool, reenvio: bool = False) -> None:
-    """O ditado não virou texto: guarda o áudio em memória para reenviar e diz o motivo."""
+def guardar(audio: bytes, duracao: float, em_ingles: bool, reenvio: bool = False) -> None:
     global pendente
     with trava:
-        if audio and not (reenvio and pendente):  # no reenvio, um ditado que falhou depois é o mais recente
-            if pendente:
-                log("ditado pendente anterior descartado: só o último que falhou fica guardado")
-            pendente = Pendente(audio, duracao, em_ingles)
+        if reenvio and pendente:  # no reenvio, um ditado que falhou depois é o mais recente
+            return
+        if pendente:
+            log("ditado pendente anterior descartado: só o último fica guardado")
+        pendente = Pendente(audio, duracao, em_ingles)
+
+
+def nao_transcrito(e: Exception, audio: bytes, duracao: float, em_ingles: bool, reenvio: bool = False) -> None:
+    """O ditado não virou texto: guarda o áudio em memória para reenviar e diz o motivo."""
+    if audio:
+        guardar(audio, duracao, em_ingles, reenvio)
     falhar(f"erro: {e!r}")
     avisar(rede.motivo(e), "O último ditado ficou guardado: use “Colar último ditado” para reenviar." if audio else "",
            sempre=reenvio)
@@ -679,13 +728,15 @@ def colar_ultimo(atraso: float = 0.0) -> None:
 
     `atraso` deixa o menu da bandeja fechar e o foco voltar para a janela anterior antes do Ctrl+V."""
     def fazer() -> None:
+        vez = None
         try:
-            if gravando:
+            if gravando or reiniciando:
                 return
             if atraso:
                 time.sleep(atraso)
             if reenviar():
                 return
+            vez = vezes.entrar()  # na fila: uma atualização não reinicia o app no meio da colagem
             itens = historico.listar(limite=1)
             if not itens:
                 log("colar último: histórico vazio")
@@ -700,6 +751,8 @@ def colar_ultimo(atraso: float = 0.0) -> None:
         except Exception as e:  # noqa: BLE001 - nunca derruba o app; o motivo vai ao log
             log(f"colar último: falhou ({type(e).__name__})")
             plat.bipe(300, 150)
+        finally:
+            vezes.sair(vez)
 
     threading.Thread(target=fazer, daemon=True).start()
 
@@ -718,20 +771,52 @@ def reiniciar() -> None:
     sair()
 
 
-def esperar_ditado() -> None:
-    while gravando:  # não interrompe um ditado em andamento
+def esperar_ditado(reservar: bool = False) -> None:
+    """Espera acabar a gravação, a transcrição e a colagem. Com `reservar`, nenhum ditado novo começa depois disso."""
+    global reiniciando
+    while True:
+        with trava:
+            if not (gravando or reenviando or len(vezes)):
+                reiniciando = reservar
+                return
+        time.sleep(0.2)
+
+
+def acompanhar_pedido() -> None:
+    """A janela de configurações aplicou uma atualização e pede para este processo fechar: só depois do ditado."""
+    while True:
+        try:
+            with open(atualizador.PEDIDO, encoding="utf-8") as f:
+                pedido = f.read().strip()
+            if pedido == str(os.getpid()):
+                os.remove(atualizador.PEDIDO)  # atendido: quem pediu passa a esperar este processo sair
+                log("atualização pela janela: fechando quando o ditado acabar")
+                esperar_ditado(reservar=True)
+                bandeja.remover()
+                sair()
+        except OSError:
+            pass
         time.sleep(1)
 
 
 def atualizar(manual: bool = False) -> None:
+    global reiniciando
+    # reiniciar apagaria o ditado que falhou e ainda não foi reenviado: dá um intervalo inteiro para reenviar
+    if not manual and (p := pendente) and time.monotonic() - p.desde < INTERVALO_ATUALIZACAO:
+        log("atualização adiada: há um ditado guardado para reenviar")
+        return
     situacao, detalhe = atualizador.verificar_e_aplicar(popup=True, antes_do_popup=esperar_ditado)
     log(f"atualização: {situacao} {detalhe}")
     if situacao == "atualizado":
-        esperar_ditado()
         if not atualizador.ultimo_popup.aberto:  # sem o popup animado, avisa pela bandeja
             bandeja.notificar(f"Atualizado para {detalhe}.")
             time.sleep(2)
-        reiniciar()
+        esperar_ditado(reservar=True)
+        try:
+            reiniciar()
+        except Exception as e:  # noqa: BLE001 - não abriu a versão nova: este processo volta a aceitar ditados
+            reiniciando = False
+            log(f"atualização: não reiniciou ({type(e).__name__})")
     elif manual:
         bandeja.notificar({"em_dia": "Você já está na versão mais recente.",
                            "dev": "Versão de desenvolvimento: sem atualização automática."}.get(situacao,
@@ -766,6 +851,7 @@ if __name__ == "__main__":
     if "--atualizado" in sys.argv:  # pronto: o popup de atualização pode sumir
         atualizador.sinalizar_pronto()
     threading.Thread(target=ciclo_atualizacao, daemon=True).start()
+    threading.Thread(target=acompanhar_pedido, daemon=True).start()
     threading.Thread(target=ajustes.escrever_dispositivos, daemon=True).start()
     threading.Thread(target=historico.ciclo_retencao, daemon=True).start()  # apaga > 30 dias ao iniciar e 1x por dia
     threading.Thread(target=conferir_modelos, args=(MODELO, escrita.MODELO, escrita.MODELO_RAPIDO),

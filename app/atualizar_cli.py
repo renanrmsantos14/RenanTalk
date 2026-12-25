@@ -61,6 +61,30 @@ def pid_do_ditado() -> int:
         k32.CloseHandle(h)
 
 
+def pedir_para_fechar(pid: int, atende_s: float = 5, limite_s: float = 900) -> bool:
+    """Pede ao ditado para fechar e espera: ele termina antes o ditado em andamento. Versão antiga, que não conhece o
+    pedido, ou ditado travado: False, e quem chama encerra à força."""
+    try:
+        with open(atualizador.PEDIDO, "w", encoding="utf-8") as f:
+            f.write(str(pid))
+    except OSError:
+        return False
+    comecou = time.monotonic()
+    while os.path.exists(atualizador.PEDIDO):  # o ditado apaga o pedido ao atender
+        if time.monotonic() - comecou > atende_s:
+            try:
+                os.remove(atualizador.PEDIDO)
+            except OSError:
+                pass
+            return False
+        time.sleep(0.2)
+    while pid_do_ditado() == pid:
+        if time.monotonic() - comecou > limite_s:
+            return False
+        time.sleep(0.2)
+    return True
+
+
 # A janela aberta sozinha (atalho, barra de tarefas) passa 0: sem o PID o ditado antigo seguia vivo,
 # o novo batia na trava de instância e fechava, e a atualização nunca completava.
 pid = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 0
@@ -72,10 +96,11 @@ print(json.dumps({"situacao": situacao, "detalhe": detalhe}, ensure_ascii=False)
 
 if situacao == "atualizado":
     if pid:
-        try:
-            os.kill(pid, 9)  # encerra o ditado antigo; a trava de instância é liberada junto
-        except OSError:
-            pass
+        if not pedir_para_fechar(pid):
+            try:
+                os.kill(pid, 9)  # encerra o ditado antigo; a trava de instância é liberada junto
+            except OSError:
+                pass
         time.sleep(0.5)
     python = sys.executable
     if sys.platform == "win32":
