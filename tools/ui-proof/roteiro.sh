@@ -2,6 +2,7 @@
 # Prova de UI no emulador: instala o APK debug, percorre a tela do app, o teclado com a bolha e a ilha,
 # confere o que aparece e grava os prints em $OUT. Roda dentro do android-emulator-runner (adb já conectado).
 # Mudou a tela? Os textos esperados estão nas tabelas abaixo; os passos, nas funções de cada estado.
+# Vale para o Android 14 e o 15 (no 15 a janela ocupa a tela toda e o app é que desvia das barras e do teclado).
 set -uo pipefail
 
 OUT="${OUT:-$PWD/proof}"
@@ -15,21 +16,24 @@ mkdir -p "$OUT"
 : > "$OUT/roteiro.txt"
 falhas=0
 
-# ---------- textos esperados (o primeiro de cada seção é o título: a tela rola até ele) ----------
-RECEM=("Primeiros passos" "Microfone permitido" "Permitir" "Aba ligada" "Ligar" "Chave Groq cadastrada")
-LIBERADO=("Primeiros passos" "Microfone permitido" "Aba ligada" "Acessibilidade: ligada" "Desligar agora")
-PASSOS=("Primeiros passos" "Microfone permitido" "Aba ligada" "Chave Groq cadastrada")
-ACESSIBILIDADE=("Acessibilidade" "Acessibilidade: ligada" "Desligar agora")
-CHAVE=("Chave Groq" "Chave salva, termina em …${CHAVE_FALSA: -4}" "Validar e salvar")
+# ---------- textos esperados ----------
+RECEM=("Faltam 3 passos." "Permitir o microfone" "Permitir" "Ligar a aba" "Ligar" "Cadastrar a chave" "Colar a chave")
+SEM_CHAVE=("Falta a chave." "Microfone: ok" "Aba: ok" "Chave: falta" "Colar a chave")
+COLAR_CHAVE=("Cole a chave (gsk_…)" "Validar e salvar")
+PRONTO=("Pronto." "Microfone: ok" "Aba: ok" "Chave: ok" "Fale aqui…" "Ditar"
+        "…${CHAVE_FALSA: -4}" "Ligada" "v9999.0.0")
+# linhas que abrem ali mesmo: o primeiro texto é o nome da linha (o roteiro toca nele), o resto aparece com ela aberta
+ACESSIBILIDADE=("Acessibilidade" "Desligar agora")
+CHAVE=("Chave Groq" "Cole a chave (gsk_…)" "Validar e salvar")
 VOCAB_PADRAO=("Vocabulário" "Remover Betinhos" "Adicionar")
-VOCAB_VAZIO=("Vocabulário" "Nenhum termo ainda." "Adicionar")
+VOCAB_VAZIO=("Vocabulário" "Nenhum termo" "Nenhum termo ainda." "Adicionar")
 TERMOS=(Galeao Congonhas)
-VOCAB_CHEIO=("Vocabulário" "Remover ${TERMOS[0]}" "Remover ${TERMOS[1]}")
-TESTAR=("Testar" "Fale aqui…")
+VOCAB_CHEIO=("Vocabulário" "2 termos" "Remover ${TERMOS[0]}" "Remover ${TERMOS[1]}")
 MIC_SEM_PC=("Microfone do PC" "Não pareado" "Ler QR do PC" "Colar código")
 MIC_DIALOGO=("Parear com este PC?" "Parear" "Cancelar")
-MIC_PAREADO=("Microfone do PC" "Pareado, desligado" "Ligar")
+MIC_PAREADO=("Microfone do PC" "Pareado, desligado" "Ler QR do PC")
 ATUALIZACAO=("Atualização" "Versão instalada: v9999.0.0 · dev" "Procurar atualização")
+PILULA="Ditar" # a pílula do campo de teste: abre o teclado
 
 # ---------- ferramentas ----------
 nota()  { echo "$*" | tee -a "$OUT/roteiro.txt"; }
@@ -62,27 +66,17 @@ confere() {
   done
 }
 
-# arrasta a tela $1 px para cima, pela margem direita (não pega botão nem campo) e devagar (sem embalo)
-arrastar() { local d=$(($1 > 1300 ? 1300 : $1)); adb shell input swipe 1060 1900 1060 $((1900 - d)) 1000; sleep 1; }
 topo() { local i; for i in 1 2 3 4 5; do adb shell input swipe 1060 700 1060 2000 100; done; sleep 1.5; }
-# rola até o texto ficar no alto (ou até a tela não andar mais)
-rolar_para() {
-  local i caixa y antes=-1
-  for i in $(seq 1 15); do
-    if caixa=$(alvo "$1" --caixa); then
-      read -r _ y _ _ <<< "$caixa"
-      if [ "$y" -le 450 ] || [ "$y" = "$antes" ]; then return 0; fi
-      antes=$y; arrastar $((y - 300))
-    else arrastar 1100; fi
-  done
-  falha "rolei a tela e não achei \"$1\""
-  return 1
-}
-# secao print "Título" "Texto"...
-secao() { local nome=$1; shift; rolar_para "$1"; print "$nome"; confere "$@"; }
 
 teclado_aberto() { [[ $(adb shell dumpsys input_method) == *"mInputShown=true"* ]]; }
 fechar_teclado() { if teclado_aberto; then adb shell input keyevent KEYCODE_BACK; sleep 1.5; fi; }
+# linha print "Nome da linha" "Texto"...: toca na linha (ela abre e fecha a que estava aberta), fotografa e confere
+linha() {
+  local nome=$1; shift
+  toque "$1" 1.5 || return 1
+  if teclado_aberto; then falha "o teclado abriu só de abrir a linha \"$1\""; fechar_teclado; fi
+  print "$nome"; confere "$@"
+}
 # tela recriada (onCreate) sem force-stop, que desligaria a acessibilidade
 abrir() { adb shell am start -W -f 0x10008000 -n "$PKG/com.renantalk.ConfigActivity" >/dev/null; sleep "${1:-3}"; }
 
@@ -107,8 +101,15 @@ liberado() {
   adb shell settings put secure enabled_accessibility_services "$PKG/com.renantalk.BolhaService"
   adb shell settings put secure accessibility_enabled 1
   abrir
-  print "02-microfone-e-acessibilidade"
-  confere "${LIBERADO[@]}"
+  print "02-falta-a-chave"
+  confere "${SEM_CHAVE[@]}"
+  # o passo que falta abre a linha da chave já com o teclado
+  toque "Colar a chave" 3
+  if teclado_aberto; then nota "ok: \"Colar a chave\" abriu o teclado"
+  else falha "\"Colar a chave\" não abriu o teclado"; fi
+  print "03-colar-a-chave" 0.5
+  confere "${COLAR_CHAVE[@]}"
+  fechar_teclado
 }
 
 # grava no app pelo receptor do APK debug ($@ = extras) e recria a tela
@@ -119,19 +120,21 @@ prova() {
 }
 
 tela_inteira() {
-  secao "03-primeiros-passos-prontos" "${PASSOS[@]}"
-  secao "04-acessibilidade" "${ACESSIBILIDADE[@]}"
-  secao "05-chave" "${CHAVE[@]}"
-  secao "06-vocabulario-padrao" "${VOCAB_PADRAO[@]}"
+  print "04-pronto"
+  confere "${PRONTO[@]}"
+  linha "05-acessibilidade" "${ACESSIBILIDADE[@]}"
+  linha "06-chave" "${CHAVE[@]}"
+  linha "07-vocabulario-padrao" "${VOCAB_PADRAO[@]}"
   prova --ez sem_vocabulario true
-  secao "07-vocabulario-vazio" "${VOCAB_VAZIO[@]}"
+  linha "08-vocabulario-vazio" "${VOCAB_VAZIO[@]}"
   vocabulario
-  secao "08-vocabulario-2-termos" "${VOCAB_CHEIO[@]}"
-  secao "09-testar" "${TESTAR[@]}"
-  secao "10-microfone-nao-pareado" "${MIC_SEM_PC[@]}"
-  secao "11-atualizacao" "${ATUALIZACAO[@]}"
+  print "09-vocabulario-2-termos"
+  confere "${VOCAB_CHEIO[@]}"
+  linha "10-microfone-nao-pareado" "${MIC_SEM_PC[@]}"
+  linha "11-atualizacao" "${ATUALIZACAO[@]}"
 }
 
+# com a linha Vocabulário aberta: digita com o teclado na tela (o campo e o botão têm de ficar acima dele)
 vocabulario() {
   local t
   toque "Novo termo" 2
@@ -148,16 +151,18 @@ parear() {
   print "12-microfone-dialogo-parear"
   confere "${MIC_DIALOGO[@]}"
   toque "Parear" 4 # espera o aviso "PC pareado." sair
-  secao "13-microfone-pareado" "${MIC_PAREADO[@]}"
+  # o pareamento abre a linha do microfone; se não abriu, o roteiro abre
+  alvo "${MIC_PAREADO[2]}" >/dev/null || toque "${MIC_PAREADO[0]}" 1.5
+  print "13-microfone-pareado"
+  confere "${MIC_PAREADO[@]}"
 }
 
-# campo "Fale aqui…" com o teclado aberto e a bolha em cima dele
+# a pílula "Ditar" do campo de teste abre o teclado; a bolha aparece em cima dele
 teclado_e_bolha() {
   local i p
   fechar_teclado
   topo
-  rolar_para "${TESTAR[0]}"
-  p=$(alvo "${TESTAR[1]}") || { falha "não achei o campo \"${TESTAR[1]}\""; return 1; }
+  p=$(alvo "$PILULA") || { falha "não achei a pílula \"$PILULA\""; return 1; }
   for i in 1 2 3; do
     sleep 4 # o serviço volta depois da leitura da tela
     adb shell input tap $p; sleep 3

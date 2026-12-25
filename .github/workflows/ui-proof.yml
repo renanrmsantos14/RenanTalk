@@ -1,8 +1,9 @@
 name: Prova de UI
 
 # Prova de tela do app Android num emulador no runner do GitHub, a cada push de branch que mexe nele:
-# testa e compila o APK debug, roda o roteiro (tools/ui-proof/roteiro.sh), publica os prints no branch
-# `ui-proof-prints` e comenta no PR do branch. Um push novo cancela a prova anterior do mesmo branch.
+# compila o APK debug, roda o roteiro (tools/ui-proof/roteiro.sh) no Android 14 e no 15, publica os prints no
+# branch `ui-proof-prints` e comenta no PR do branch (um comentário por versão do Android). Um push novo cancela
+# a prova anterior do mesmo branch. Os testes de unidade ficam no release.yml, que roda em todo PR.
 # A `main` fica de fora: lá quem roda é o release.yml.
 on:
   push:
@@ -22,8 +23,14 @@ jobs:
   prova:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # 35 = Android 15: com targetSdk 35 a janela ocupa a tela toda e o app desvia das barras e do teclado
+        api: [34, 35]
     env:
       OUT: ${{ github.workspace }}/proof
+      API: ${{ matrix.api }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -33,9 +40,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       # Versão alta de propósito: o aviso de atualização não pode aparecer sozinho nos prints.
-      - name: Testar e compilar (debug)
+      - name: Compilar (debug)
         working-directory: android
-        run: ./gradlew testDebugUnitTest assembleDebug -q -PversaoNome=9999.0.0
+        run: ./gradlew assembleDebug -q -PversaoNome=9999.0.0
 
       - name: Liberar KVM
         run: |
@@ -46,7 +53,7 @@ jobs:
       - name: Emulador e roteiro
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: default
           profile: pixel_6
@@ -58,7 +65,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: ui-proof
+          name: ui-proof-api${{ matrix.api }}
           path: proof
           if-no-files-found: warn
 
@@ -72,14 +79,14 @@ jobs:
           shopt -s nullglob
           pngs=("$OUT"/*.png)
           [ ${#pngs[@]} -gt 0 ] || { echo "::error::nenhum print: a prova não aconteceu"; exit 1; }
-          br="${GITHUB_REF_NAME}"; sha=$(git rev-parse --short HEAD); dir="$br/$sha"
+          br="${GITHUB_REF_NAME}"; sha=$(git rev-parse --short HEAD); dir="$br/$sha/api$API"
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # os prints ficam num branch só deles (o PR não recebe binário a cada push)
           if git fetch -q origin ui-proof-prints; then git worktree add -q pub FETCH_HEAD --detach; else git worktree add -q --orphan -b ui-proof-prints pub; fi
           mkdir -p "pub/$dir"
           cp "$OUT"/*.png "pub/$dir/"
-          git -C pub add -A && git -C pub commit -qm "prints de $br@$sha"
+          git -C pub add -A && git -C pub commit -qm "prints de $br@$sha (API $API)"
           for i in 1 2 3 4; do
             git -C pub push -q origin HEAD:ui-proof-prints && break
             [ "$i" = 4 ] && { echo "::error::não publicou os prints"; exit 1; }
@@ -89,9 +96,9 @@ jobs:
           base="https://github.com/${GITHUB_REPOSITORY}/blob/ui-proof-prints/$dir"
           run="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           {
-            echo "<!-- ui-proof -->"
-            echo "### Prova de UI · \`$sha\` · $STATUS"
-            echo "Emulador Android 14 (API 34, Pixel 6) no GitHub ([execução]($run))."
+            echo "<!-- ui-proof api$API -->"
+            echo "### Prova de UI · Android $((API - 20)) · \`$sha\` · $STATUS"
+            echo "Emulador Android $((API - 20)) (API $API, Pixel 6) no GitHub ([execução]($run))."
             echo
             echo "<table><tr>"
             i=0
@@ -106,8 +113,8 @@ jobs:
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
           pr=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${br}&state=open" --jq '.[0].number // empty')
           if [ -n "$pr" ]; then
-            # um comentário por PR, atualizado a cada prova (os prints de cada commit continuam no branch dos prints)
-            old=$(gh api "repos/${GITHUB_REPOSITORY}/issues/$pr/comments?per_page=100" --jq '[.[] | select(.body | startswith("<!-- ui-proof -->"))] | last | .id // empty')
+            # um comentário por PR e por Android, atualizado a cada prova (os prints de cada commit ficam no branch deles)
+            old=$(gh api "repos/${GITHUB_REPOSITORY}/issues/$pr/comments?per_page=100" --jq '[.[] | select(.body | startswith("<!-- ui-proof api'"$API"' -->"))] | last | .id // empty')
             if [ -n "$old" ]; then gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/$old" -F body=@comment.md --jq .html_url
             else gh api "repos/${GITHUB_REPOSITORY}/issues/$pr/comments" -F body=@comment.md --jq .html_url; fi
           else
