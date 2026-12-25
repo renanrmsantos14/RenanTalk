@@ -46,6 +46,10 @@ description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, 
   4. Ditar, esperar 11 s, Alt+Win+C → "passou de 10 s do colar".
 - Cuidado: `pkill -f` com um padrão que também está na linha de comando do próprio shell mata o roteiro; use `pgrep -f "python3 .*e2e/…"`.
 
+## Não perder ditado (sem microfone nem Groq real)
+- `tests/test_nao_perder.py`: o `Casador` real com o Ctrl+V do próprio app passando por ele, Groq simulada pela conexão falsa de `test_performance.py` (503, 401, tempo esgotado, sem rede), notificações e reenvio pelo "Colar último ditado".
+- E2E (Xvfb próprio): como em "Corrigir falando", com `d.transcrever` demorando 1,5 s. Ditar, segurar o atalho de novo antes de o primeiro colar e soltar 2 s depois → os dois textos no editor, na ordem, e nenhum "outra tecla" no log.
+
 ## Não dá para provar aqui
 - IA real (modelo `openai/gpt-oss-120b` em `/openai/v1/models` (o llama-3.3-70b foi desligado em 16/08/2026; teste só com mock não pega modelo removido), cada modo, chave inválida → literal): não há chave no Linux; provar no Windows.
 - Ditado real (microfone + Groq): Xvfb não tem áudio. Provar numa máquina com microfone e chave.

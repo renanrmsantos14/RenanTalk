@@ -6,6 +6,7 @@
 - Bandeja: XApp.StatusIcon (Cinnamon); na falta, AyatanaAppIndicator3 ou Gtk.StatusIcon.
 """
 import fcntl
+import functools
 import json
 import os
 import subprocess
@@ -159,8 +160,18 @@ def liberar_instancia() -> None:
 
 # ---------- colar ----------
 _xd = display.Display()
+_trava_xd = threading.RLock()  # o python-xlib não aguenta duas threads na mesma conexão: a resposta chega embaralhada
 
 
+def _uma_por_vez(funcao):
+    @functools.wraps(funcao)
+    def com_trava(*args):
+        with _trava_xd:
+            return funcao(*args)
+    return com_trava
+
+
+@_uma_por_vez
 def _classe_janela_ativa() -> str:
     try:
         raiz = _xd.screen().root
@@ -177,6 +188,7 @@ def app_ativo() -> str:
     return (_classe_janela_ativa().split() or [""])[-1]
 
 
+@_uma_por_vez
 def _teclar(*keysyms: int) -> None:
     codigos = [_xd.keysym_to_keycode(k) for k in keysyms]
     for c in codigos:
@@ -267,6 +279,7 @@ _MODIFICADORES_KC = [kc for ks in (XK.XK_Control_L, XK.XK_Control_R, XK.XK_Alt_L
                                     XK.XK_Shift_R, XK.XK_Super_L, XK.XK_Super_R) if (kc := _xd.keysym_to_keycode(ks))]
 
 
+@_uma_por_vez
 def modificador_apertado() -> bool:
     mapa = _xd.query_keymap()  # 32 bytes, um bit por keycode
     return any(mapa[kc // 8] & (1 << (kc % 8)) for kc in _MODIFICADORES_KC)
@@ -276,14 +289,15 @@ def substituir(n: int, texto: str) -> bool:
     """Seleciona os n caracteres à esquerda do cursor (Shift+←) e cola o texto por cima.
 
     Quem chama espera os modificadores soltarem antes (`modificador_apertado`): Super+Shift+← move a janela."""
-    xtest.fake_input(_xd, X.KeyPress, _SHIFT_KC)
-    try:
-        for _ in range(n):
-            xtest.fake_input(_xd, X.KeyPress, _ESQUERDA_KC)
-            xtest.fake_input(_xd, X.KeyRelease, _ESQUERDA_KC)
-    finally:
-        xtest.fake_input(_xd, X.KeyRelease, _SHIFT_KC)
-        _xd.sync()
+    with _trava_xd:
+        xtest.fake_input(_xd, X.KeyPress, _SHIFT_KC)
+        try:
+            for _ in range(n):
+                xtest.fake_input(_xd, X.KeyPress, _ESQUERDA_KC)
+                xtest.fake_input(_xd, X.KeyRelease, _ESQUERDA_KC)
+        finally:
+            xtest.fake_input(_xd, X.KeyRelease, _SHIFT_KC)
+            _xd.sync()
     time.sleep(0.05 + n / 1000)  # o app termina as setas antes do Ctrl+V (o colar devolve a área de transferência logo depois)
     return colar(texto)
 

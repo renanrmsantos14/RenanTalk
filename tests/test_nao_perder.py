@@ -1,0 +1,360 @@
+"""Nenhum ditado some sem aviso: colagem em ordem, nova tentativa na Groq, motivo do erro e reenvio.
+Rodar: python3 -m unittest discover -s tests. Carrega app/ditado.pyw (precisa de display no Linux, como test_escrita)."""
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+from unittest import mock
+
+os.environ["XDG_CONFIG_HOME"] = os.environ["APPDATA"] = tempfile.mkdtemp()
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(AQUI, "..", "app"), AQUI]
+import ajustes  # noqa: E402
+import fila  # noqa: E402
+import rede  # noqa: E402
+from test_performance import Conexao, Resposta, pcm, tom  # noqa: E402
+
+CTRL_WIN = ("ctrl", "win")
+AUDIO = pcm(tom(1))
+
+
+def carregar(nome):
+    os.environ.setdefault("DISPLAY", ":0")
+    loader = importlib.machinery.SourceFileLoader(nome, os.path.join(AQUI, "..", "app", "ditado.pyw"))
+    modulo = importlib.util.module_from_spec(importlib.util.spec_from_loader(nome, loader))
+    loader.exec_module(modulo)
+    return modulo
+
+
+def ate(condicao, limite=5.0):
+    fim = time.time() + limite
+    while not condicao():
+        if time.time() > fim:
+            return False
+        time.sleep(0.005)
+    return True
+
+
+class Fila(unittest.TestCase):
+    def test_segue_a_ordem_de_entrada(self):
+        f = fila.Fila()
+        a, b = f.entrar(), f.entrar()
+        self.assertTrue(f.esperar(a, 0))
+        self.assertFalse(f.esperar(b, 0.01))
+        f.sair(a)
+        f.sair(a)  # duas vezes não faz mal
+        self.assertTrue(f.esperar(b, 0))
+        self.assertEqual(len(f), 1)
+
+
+class Motivos(unittest.TestCase):
+    def http(self, codigo, corpo=b""):
+        import io
+        return urllib.error.HTTPError("u", codigo, "x", None, io.BytesIO(corpo))
+
+    def test_uma_frase_por_motivo(self):
+        for e, frase in ((self.http(401), "Chave Groq recusada"), (self.http(429), "Cota da Groq esgotada"),
+                         (self.http(503), "Groq fora do ar (erro 503)"),
+                         (TimeoutError(), "A Groq demorou demais para responder"),
+                         (urllib.error.URLError(TimeoutError()), "A Groq demorou demais para responder"),
+                         (OSError("dns"), "Sem internet"), (KeyError("text"), "Erro inesperado (KeyError)")):
+            self.assertEqual(rede.motivo(e), frase)
+        self.assertIn("atualize", rede.motivo(self.http(404, b'{"error":{"code":"model_not_found"}}')))
+
+    def test_so_repete_o_que_pode_passar(self):
+        self.assertTrue(rede.passageira(self.http(503)))
+        self.assertTrue(rede.passageira(TimeoutError()))
+        for codigo in (400, 401, 429):
+            self.assertFalse(rede.passageira(self.http(codigo)))
+
+
+class Fluxo(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.d = carregar("ditado_nao_perder")
+
+    def setUp(self):
+        d = self.d
+        d.ultimo, d.pendente, d.reenviando, d.fim_teclas = None, None, False, 0.0
+        d.gravando = d.travado = d.teclando = d.outra_tecla = False
+        d.vezes = fila.Fila()
+        d.avisados.clear()
+        rede._livres.clear()
+        self.addCleanup(rede._livres.clear)
+        Conexao.criadas = []
+        self.casador = ajustes.Casador()
+        self.apertados, self.campo, self.logs = set(), [], []
+        self.bandeja = mock.MagicMock()
+        for p in (
+            mock.patch.object(d, "LUZ"), mock.patch.object(d.plat, "bipe"), mock.patch.object(d, "bandeja", self.bandeja),
+            mock.patch.object(d, "log", side_effect=self.logs.append), mock.patch.object(d, "REPETIR_S", 0),
+            mock.patch.object(d, "ler_chave", return_value="k"), mock.patch.object(d, "iniciar_fluxo"),
+            mock.patch.object(d, "fluxo", mock.MagicMock()), mock.patch.object(d, "fila_volume"),
+            mock.patch.object(d, "fatiar"), mock.patch.object(d, "TOQUE_S", 0), mock.patch.object(d, "MINIMO_S", 0), mock.patch.object(d.rede, "aquecer"),
+            mock.patch.object(d.rede, "_usa_proxy", return_value=False),
+            mock.patch.object(d.som, "offline_pronto", return_value=False),
+            mock.patch.object(d.som, "trechos_de_fala", return_value=None),
+            mock.patch.object(d.plat, "app_ativo", return_value="firefox"),
+            mock.patch.object(d.plat, "modificador_apertado", side_effect=lambda: bool(self.apertados)),
+            mock.patch.object(d.plat, "colar", side_effect=self.colar), mock.patch.object(d.plat, "enter"),
+            mock.patch.object(d.historico, "gravar", return_value=1),
+            mock.patch.object(d.ajustes, "ler", return_value=ajustes.normalizar({})),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def evento(self, nome, descer):
+        """O que o listener de cada plataforma faz com uma tecla, com o Casador real."""
+        d = self.d
+        r = self.casador.evento(nome, descer, CTRL_WIN, d.gravando, travado=d.travado)
+        {"iniciar": d.comecar, "parar": d.soltar, "outra": lambda: d.marcar_outra_tecla(nome),
+         "digitou": d.esquecer}.get(r, lambda: None)()
+        return r
+
+    def segurar(self):
+        for t in CTRL_WIN:
+            self.apertados.add(t)
+            self.evento(t, True)
+
+    def largar(self):
+        for t in CTRL_WIN:
+            self.apertados.discard(t)
+            self.evento(t, False)
+
+    def colar(self, texto):
+        """Ctrl+V do app: passa pelo mesmo listener que as teclas da pessoa."""
+        for t, descer in (("ctrl", True), ("v", True), ("v", False), ("ctrl", False)):
+            self.evento(t, descer)
+        self.campo.append(texto)
+        return True
+
+    def ditar(self):
+        """Segura, "fala" 1 s e solta."""
+        self.segurar()
+        self.assertTrue(self.d.gravando)
+        self.d.quadros.append(AUDIO)
+        self.largar()
+        self.assertTrue(ate(lambda: not self.d.gravando))  # logo depois de uma colagem o fim é conferido numa thread
+
+    def groq(self, *respostas):
+        filas = [[r] for r in respostas]
+        p = mock.patch.object(self.d.rede, "_nova", side_effect=lambda t: Conexao(filas.pop(0)))
+        p.start()
+        self.addCleanup(p.stop)
+        for r in respostas:
+            if isinstance(r, Resposta):
+                r.will_close = True  # uma conexão por resposta
+
+    def avisos(self):
+        return [c.args[0] for c in self.bandeja.notificar.call_args_list]
+
+    def ocioso(self):
+        self.assertTrue(ate(lambda: len(self.d.vezes) == 0 and not self.d.reenviando))
+
+    # ---- P1
+    def test_colagem_do_anterior_nao_cancela_o_ditado_novo(self):
+        d, liberar = self.d, threading.Event()
+        textos = iter(["primeiro", "segundo"])
+
+        def transcrever(*_a, **_k):
+            t = next(textos)
+            if t == "primeiro":
+                liberar.wait(5)
+            return t
+
+        with mock.patch.object(d, "transcrever", side_effect=transcrever):
+            self.ditar()
+            self.segurar()  # o segundo já está gravando quando o primeiro fica pronto
+            liberar.set()
+            time.sleep(0.15)
+            self.assertEqual(self.campo, [])
+            self.assertTrue(d.gravando)
+            self.assertFalse(d.outra_tecla)
+            d.quadros.append(AUDIO)
+            self.largar()
+            self.ocioso()
+        self.assertEqual(self.campo, ["primeiro ", "segundo "])
+
+    def test_segundo_que_fica_pronto_antes_espera_o_primeiro(self):
+        d, liberar = self.d, threading.Event()
+        textos = iter([("primeiro", liberar), ("segundo", None)])
+
+        def transcrever(*_a, **_k):
+            t, espera = next(textos)
+            if espera:
+                espera.wait(5)
+            return t
+
+        with mock.patch.object(d, "transcrever", side_effect=transcrever):
+            self.ditar()
+            self.assertTrue(ate(lambda: "ignorado" not in str(self.logs) and d.LUZ.definir.call_count >= 2))
+            self.ditar()
+            time.sleep(0.1)
+            self.assertEqual(self.campo, [])
+            liberar.set()
+            self.ocioso()
+        self.assertEqual(self.campo, ["primeiro ", "segundo "])
+
+    def test_ditado_que_comeca_no_meio_da_colagem_nao_e_cancelado(self):
+        d, original = self.d, self.colar
+
+        def colar(texto):
+            if texto == "primeiro ":
+                self.segurar()  # a pessoa aperta o atalho entre a conferência e o Ctrl+V
+            return original(texto)
+
+        d.plat.colar.side_effect = colar
+        with mock.patch.object(d, "transcrever", side_effect=["primeiro", "segundo"]):
+            self.segurar()
+            d.quadros.append(AUDIO)
+            self.largar()
+            self.assertTrue(ate(lambda: self.campo))
+            self.ocioso()
+            time.sleep(0.1)
+            self.assertTrue(d.gravando)  # o "ctrl solto" era do app
+            self.assertFalse(d.outra_tecla)
+            d.quadros.append(AUDIO)
+            self.largar()
+            self.assertTrue(ate(lambda: not d.gravando))
+            self.ocioso()
+        self.assertEqual(self.campo, ["primeiro ", "segundo "])
+
+    def test_no_maos_livres_cola_sem_esperar_o_fim(self):
+        d = self.d
+        d.gravando = d.travado = True
+        with mock.patch.object(d, "transcrever", return_value="anterior"):
+            d.transcrever_e_colar(AUDIO, 1.0)
+        self.assertEqual(self.campo, ["anterior "])
+        self.assertTrue(d.gravando)
+        self.assertFalse(d.outra_tecla)
+
+    def test_teclas_presas_nao_colam_avisam_e_guardam_no_historico(self):
+        self.apertados.add("win")
+        with mock.patch.object(self.d, "TECLAS_S", 0.05), mock.patch.object(self.d, "transcrever", return_value="oi"):
+            self.d.transcrever_e_colar(AUDIO, 1.0)
+        self.assertEqual(self.campo, [])
+        self.assertIn("Não consegui colar", self.avisos()[0])
+        self.d.historico.gravar.assert_called_once()
+
+    def test_cancelado_de_proposito_nao_avisa(self):
+        self.segurar()
+        self.d.quadros.append(AUDIO)
+        self.evento("d", True)
+        self.largar()
+        self.assertEqual(len(self.d.vezes), 0)
+        self.assertEqual((self.campo, self.avisos(), self.d.pendente), ([], [], None))
+
+    # ---- P2 e P3
+    def test_503_e_depois_200_cola_e_registra(self):
+        self.groq(Resposta(503), Resposta())
+        self.ditar()
+        self.ocioso()
+        self.assertEqual(self.campo, ["oi "])
+        self.assertTrue([l for l in self.logs if "tentando de novo" in l])
+        self.assertEqual(self.avisos(), [])
+
+    def test_503_duas_vezes_avisa_e_reenvia_sem_ditar_de_novo(self):
+        self.groq(Resposta(503), Resposta(503), Resposta())
+        self.ditar()
+        self.ocioso()
+        self.assertEqual(self.campo, [])
+        self.assertIn("Groq fora do ar (erro 503)", self.avisos()[0])
+        self.assertIn("Colar último ditado", self.avisos()[0])
+        self.d.colar_ultimo()
+        self.assertTrue(ate(lambda: self.campo))
+        self.ocioso()
+        self.assertEqual(self.campo, ["oi "])
+        self.assertIsNone(self.d.pendente)
+
+    def test_reenvio_que_falha_continua_guardado_e_avisa_de_novo(self):
+        self.groq(*[Resposta(503)] * 4)
+        self.ditar()
+        self.ocioso()
+        self.d.colar_ultimo()
+        self.assertTrue(ate(lambda: len(self.avisos()) == 2))
+        self.ocioso()
+        self.assertEqual(self.d.pendente.audio, AUDIO)
+
+    def test_sem_pendente_cola_o_ultimo_do_historico(self):
+        with mock.patch.object(self.d.historico, "listar", return_value=[{"texto": "antigo", "id": 3}]):
+            self.d.colar_ultimo()
+            self.assertTrue(ate(lambda: self.campo))
+        self.assertEqual(self.campo, ["antigo "])
+
+    def test_chave_recusada_nao_repete_nem_usa_o_offline_e_avisa_uma_vez(self):
+        self.d.som.offline_pronto.return_value = True
+        self.groq(Resposta(401), Resposta(401))
+        for _ in range(2):
+            self.ditar()
+            self.ocioso()
+        self.assertEqual(len(Conexao.criadas), 2)
+        self.assertEqual(len(self.avisos()), 1)
+        self.assertIn("Chave Groq recusada", self.avisos()[0])
+
+    def test_sem_rede_e_sem_offline(self):
+        self.groq(OSError("dns"), OSError("dns"))
+        self.ditar()
+        self.ocioso()
+        self.assertIn("Sem internet", self.avisos()[0])
+
+    def test_offline_no_tempo_esgotado_e_depois_de_dois_5xx(self):
+        self.d.som.offline_pronto.return_value = True
+        with mock.patch.object(self.d.som, "transcrever_offline", return_value="local"):
+            self.groq(TimeoutError(), Resposta(503), Resposta(503))
+            self.ditar()
+            self.ocioso()
+            self.assertEqual(len(Conexao.criadas), 1)  # não gasta outra espera de 30 s
+            self.ditar()
+            self.ocioso()
+        self.assertEqual(self.campo, ["local ", "local "])
+
+    def test_falha_antes_de_transcrever_guarda_o_audio(self):
+        self.d.som.trechos_de_fala.side_effect = RuntimeError("vad")
+        self.ditar()
+        self.ocioso()
+        self.assertEqual(self.d.pendente.audio, AUDIO)
+        self.assertEqual(len(self.avisos()), 1)
+
+    def test_microfone_desconectado_no_meio_nao_perde_o_que_foi_gravado(self):
+        self.d.fluxo.stop.side_effect = OSError("usb")
+        self.groq(Resposta())
+        self.ditar()
+        self.ocioso()
+        self.assertEqual(self.campo, ["oi "])
+
+    def test_erro_nao_leva_conteudo_ao_log(self):
+        self.groq(Resposta(400, b'{"error":"segredo"}'))
+        self.ditar()
+        self.ocioso()
+        self.assertNotIn("segredo", str(self.logs) + str(self.avisos()))
+
+
+@unittest.skipIf(sys.platform == "win32", "conexão X do Linux")
+class ConexaoX(unittest.TestCase):
+    def test_duas_threads_na_mesma_conexao(self):
+        plat = carregar("ditado_conexao_x").plat
+        erros, fim = [], time.time() + 0.5
+
+        def repetir(funcao):
+            try:
+                while time.time() < fim:
+                    funcao()
+            except Exception as e:  # noqa: BLE001
+                erros.append(e)
+
+        ts = [threading.Thread(target=repetir, args=(f,), daemon=True)
+              for f in (plat.modificador_apertado, plat.app_ativo, plat.modificador_apertado)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(5)
+        self.assertEqual((erros, [t.is_alive() for t in ts]), ([], [False] * 3))
+
+
+if __name__ == "__main__":
+    unittest.main()
