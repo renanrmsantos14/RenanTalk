@@ -1,8 +1,10 @@
 package com.renantalk
 
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.View.MeasureSpec
+import android.view.WindowManager
 import android.widget.TextView
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,14 +59,17 @@ class IlhaPrintTest {
 
     @Test fun avisoReenviar() = aviso("aviso-reenviar", "Sem conexão com a Groq. Toque para reenviar.", erro = true)
 
-    /** A legenda dos avisos é montada dentro do serviço: usa a de verdade, posicionada como lá. */
+    /** A legenda dos avisos é montada e colorida dentro do serviço: usa o `avisar` de verdade. */
     private fun aviso(nome: String, texto: String, erro: Boolean) {
         val servico = Robolectric.buildService(BolhaService::class.java).create().get()
+        fun campo(n: String) = BolhaService::class.java.getDeclaredField(n).apply { isAccessible = true }
         BolhaService::class.java.getDeclaredMethod("montar").apply { isAccessible = true }.invoke(servico)
-        val legenda = BolhaService::class.java.getDeclaredField("legenda").apply { isAccessible = true }
-            .get(servico) as TextView
-        legenda.text = texto
-        legenda.setTextColor(if (erro) 0xFFFECACA.toInt() else 0xFFDBEAFE.toInt())
+        campo("wm").set(servico, servico.getSystemService(WindowManager::class.java))
+        campo("abaVisivel").set(servico, true) // sem isso o aviso vira toast
+        (campo("teclado").get(servico) as Rect).set(0, 1400, LARGURA, 2340)
+        BolhaService::class.java.getDeclaredMethod("avisar", String::class.java, java.lang.Boolean.TYPE,
+            java.lang.Boolean.TYPE).apply { isAccessible = true }.invoke(servico, texto, erro, false)
+        val legenda = campo("legenda").get(servico) as TextView
         val dp = contexto.resources.displayMetrics.density
         val maxima = MeasureSpec.makeMeasureSpec(LARGURA - (32 * dp).toInt(), MeasureSpec.AT_MOST)
         legenda.measure(maxima, MeasureSpec.UNSPECIFIED)
