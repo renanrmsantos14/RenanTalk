@@ -160,7 +160,6 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .campo::placeholder{color:var(--apagado)}
 .seletor{padding:0 8px;font-size:13px;cursor:pointer}
 .seletor option{background:var(--sup);color:var(--texto)}
-.campo:disabled,.seletor:disabled{opacity:.45;cursor:default}
 
 /* interruptor: <input type="checkbox" class="interruptor" role="switch"> */
 .interruptor{
@@ -179,7 +178,6 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .interruptor:checked::after{background:var(--sobre-azul);transform:translateX(18px)}
 .interruptor:active::after{width:22px}
 .interruptor:checked:active::after{transform:translateX(16px)}
-.interruptor:disabled{opacity:.45;cursor:default}
 
 /* controle deslizante: <input type="range" class="deslizante"> */
 .deslizante{appearance:none;min-width:120px;height:32px;border-radius:10px;background:none;cursor:pointer}
@@ -200,7 +198,6 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
   box-shadow:inset 0 0 0 1px var(--contorno);font:500 12.5px var(--mono);cursor:pointer;
 }
 .opcoes button[aria-pressed=true]{background:var(--azul);color:var(--sobre-azul);box-shadow:none;font-weight:600}
-.opcoes button:disabled{opacity:.45;cursor:default;transform:none}
 .opcoes i{padding:0 3px;color:var(--apagado);font-style:normal}
 
 /* selo, selo SALVO, mensagens e vazio */
@@ -217,7 +214,6 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .msg:empty{display:none}
 .msg.ok{color:var(--certo)}
 .msg.err{color:var(--erro)}
-.msg.aviso{color:var(--aviso)}
 .apoio{margin-top:8px;color:var(--apagado);font-size:12.5px}
 .vazio{margin-top:30px;padding:24px 0;border-top:1px solid var(--linha);color:var(--apagado)}
 .vazio b{display:block;margin-bottom:4px;color:var(--texto);font-size:14.5px;font-weight:550}
@@ -228,9 +224,9 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
   .btn:not(:disabled):hover{filter:brightness(1.14)}
   .btn.leve:not(.armado):hover{background:var(--sup2)}
   .btn.leve:not(.perigo):hover{color:var(--texto)}
-  .opcoes button:not([aria-pressed=true]):not(:disabled):hover{color:var(--texto);background:var(--sup2)}
-  .campo:not(:disabled):hover,.seletor:not(:disabled):hover{box-shadow:inset 0 0 0 1px var(--apagado)}
-  .interruptor:not(:disabled):hover,.deslizante:not(:disabled):hover{filter:brightness(1.12)}
+  .opcoes button:not([aria-pressed=true]):hover{color:var(--texto);background:var(--sup2)}
+  .campo:hover,.seletor:hover{box-shadow:inset 0 0 0 1px var(--apagado)}
+  .interruptor:hover,.deslizante:not(:disabled):hover{filter:brightness(1.12)}
   :root[data-theme=claro] .btn:not(:disabled):hover{filter:brightness(.95)}
 }
 @media (hover:hover) and (prefers-color-scheme:light){
@@ -465,7 +461,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .cel-par{display:flex;flex-wrap:wrap;gap:16px;margin-top:16px}
 .cel-par img{width:148px;height:148px;padding:6px;border-radius:10px;background:#fff}
 .cel-par>div{flex:1 1 180px;display:grid;align-content:start;justify-items:start;gap:8px}
-.cel-par p,.cel-par ol{color:var(--apagado);font-size:12.5px}
+.cel-par p{color:var(--apagado);font-size:12.5px}
 .cel-par ol{display:grid;gap:8px;list-style:none;counter-reset:passo;color:var(--texto);font-size:13.5px}
 .cel-par li{display:flex;gap:10px;counter-increment:passo}
 .cel-par li::before{content:counter(passo);color:var(--apagado);font:500 12px/1.6 var(--mono)}
@@ -1218,7 +1214,7 @@ async function carregarInicio() {
   }
   $('isug-lista').replaceChildren(...r.sugestoes.map(linhaSugestao));
 }
-SECOES.inicio = {carregar: carregarInicio, abrir: () => carregarInicio().catch(() => {})};
+SECOES.inicio = {carregar: carregarInicio, abrir: carregarInicio};
 
 // ---------- Atalhos ----------
 const ATALHOS = [
@@ -1505,7 +1501,7 @@ emDoisCliques($('hlimpar'), 'Confirmar: apagar todos', async () => {
   await carregarHist();
   $('hbusca').focus();  // o botão usado sumiu
 });
-SECOES.hist = {carregar: carregarHist, abrir: () => carregarHist().catch(() => {}), sair: () => hDesarmar()};
+SECOES.hist = {carregar: carregarHist, abrir: carregarHist, sair: () => hDesarmar()};
 
 // ---------- Palavras: vocabulário, comandos falados e regras ----------
 let regras = [];
@@ -1954,13 +1950,12 @@ SECOES.pal = {
   vivo.setAttribute('role', 'img');
   vivo.setAttribute('aria-label', 'celular ao vivo');
   botao('aju').append(vivo);
-  let celVivo = false, celRitmo, celUltima = 0, celLendo = false;
+  let celVivo = false, celRitmo, celUltima = 0, celLendo = false, celLido = false;
   function relogio(s) {
     s = Math.max(0, Math.floor(s));
     const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
     return (h ? `${h}:${pad(m)}` : m) + ':' + pad(s % 60);
   }
-  let celLido = false;
   function falhaCel() {
     mostrarGrupo('cel', true);
     if (!celLido) $('cel-linhas').hidden = true;  // sem nenhuma leitura, o interruptor mentiria

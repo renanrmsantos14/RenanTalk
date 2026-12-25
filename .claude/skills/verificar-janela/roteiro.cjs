@@ -8,6 +8,17 @@ const pausa = ms => new Promise(r => setTimeout(r, ms));
 const chamados = new Set();
 let passoAtual = '';
 const passo = nome => { passoAtual = nome; console.log('· ' + nome); };
+// os 2 cliques da confirmação, com a espera que o 2º exige
+async function confirmar(pagina, seletor) {
+  await pagina.click(seletor);
+  await pausa(600);
+  await pagina.click(seletor);
+}
+// espera a mensagem aparecer e a devolve
+async function mensagem(pagina, seletor) {
+  await pagina.waitForFunction(s => document.querySelector(s).textContent, seletor);
+  return pagina.textContent(seletor);
+}
 
 // Abre a tela, roda o roteiro e exige console limpo no fim.
 async function na(dados, roteiro, respostas = {}) {
@@ -133,9 +144,7 @@ const restoDosAjustes = () => na({aba: 'apar'}, async ({pagina, gravou, selo, te
 
   passo('Ajustes › Celular: novo código em 2 cliques e desligar');
   await pagina.click('#cel summary');
-  await pagina.click('#cel-novo');
-  await pausa(600);
-  await pagina.click('#cel-novo');
+  await confirmar(pagina, '#cel-novo');
   await gravou('mic_nova_chave', {});
   await pagina.click('#cel-on');
   await gravou('salvar_ajustes', {valores: {microfone_pc: false}}, 3);
@@ -155,12 +164,11 @@ const restoDosAjustes = () => na({aba: 'apar'}, async ({pagina, gravou, selo, te
   await gravou('fechar', {});
 });
 
-const recusado = () => na({aba: 'som'}, async ({pagina, corpos, gravou, texto}) => {
+const recusado = () => na({aba: 'som'}, async ({pagina, corpos, gravou}) => {
   passo('gravação recusada: mostra o erro, relê e volta ao gravado');
   await pagina.selectOption('#aju-idioma', 'en');
   await gravou('salvar_ajustes', {valores: {idioma: 'en'}});
-  await pagina.waitForFunction(() => document.querySelector('#aju-msg-idioma').textContent);
-  assert.equal(await texto('#aju-msg-idioma'), 'Recusado.');
+  assert.equal(await mensagem(pagina, '#aju-msg-idioma'), 'Recusado.');
   assert.equal(await pagina.inputValue('#aju-idioma'), 'pt');
   assert.equal((await corpos('ajustes')).length, 2, 'não releu os ajustes');
 }, {salvar_ajustes: {ok: false, erro: 'Recusado.'}});
@@ -183,7 +191,7 @@ const escEmCampo = () => na({aba: 'hist'}, async ({pagina, corpos, gravou, texto
   const fechou = async () => (await corpos('fechar')).length;
   const foco = () => pagina.evaluate(() => document.activeElement.tagName);
   await pagina.fill('#hbusca', 'motorista');
-  await pagina.waitForFunction(() => document.querySelectorAll('.hitem').length < 7);
+  await pagina.waitForFunction(total => document.querySelectorAll('.hitem').length < total, DADOS.historico.length);
   await pagina.press('#hbusca', 'Escape');
   assert.equal(await pagina.inputValue('#hbusca'), '');
   await pagina.waitForFunction(total => document.querySelectorAll('.hitem').length === total, DADOS.historico.length);
@@ -246,19 +254,14 @@ const confirmacoes = () => na({aba: 'hist'}, async ({pagina, corpos, gravou}) =>
   assert.equal(await n('historico_excluir'), 0);
   await pausa(300);
   const id = await pagina.$eval('.hitem[aria-current=true]', b => Number(b.dataset.id));
-  await pagina.click('#hexcluir');
-  await pausa(600);
-  await pagina.click('#hexcluir');
+  await confirmar(pagina, '#hexcluir');
   await gravou('historico_excluir', {id});
 });
 
-const apagarRecusado = () => na({aba: 'hist'}, async ({pagina, texto}) => {
+const apagarRecusado = () => na({aba: 'hist'}, async ({pagina}) => {
   passo('"Apagar tudo" recusado mostra o erro e a lista continua');
-  await pagina.click('#hlimpar');
-  await pausa(600);
-  await pagina.click('#hlimpar');
-  await pagina.waitForFunction(() => document.querySelector('#herro').textContent);
-  assert.equal(await texto('#herro'), 'Banco em uso.');
+  await confirmar(pagina, '#hlimpar');
+  assert.equal(await mensagem(pagina, '#herro'), 'Banco em uso.');
   assert.equal(await pagina.locator('.hitem').count(), DADOS.historico.length);
 }, {historico_apagar_tudo: {ok: false, erro: 'Banco em uso.'}});
 
@@ -334,10 +337,6 @@ const saidaSumida = () => na(
   });
 
 async function backendCaido() {
-  const mensagem = async (pagina, seletor) => {
-    await pagina.waitForFunction(s => document.querySelector(s).textContent, seletor);
-    return pagina.textContent(seletor);
-  };
   await na({}, async ({pagina}) => {
     passo('comando rejeitado: Aceitar reabilita e avisa');
     await pagina.click('[aria-label="Aceitar Sprinter"]');
@@ -350,14 +349,10 @@ async function backendCaido() {
     await pagina.click('#hdet .principal');
     assert.equal(await mensagem(pagina, '#hmsg'), 'Não consegui salvar.');
     assert.ok(await pagina.isEnabled('#hdet .principal'));
-    await pagina.click('#hexcluir');
-    await pausa(600);
-    await pagina.click('#hexcluir');
+    await confirmar(pagina, '#hexcluir');
     await pagina.waitForFunction(() => document.querySelector('#hmsg').textContent === 'Não consegui excluir.');
     assert.equal(await pagina.inputValue('#htexto'), 'rascunho');
-    await pagina.click('#hlimpar');
-    await pausa(600);
-    await pagina.click('#hlimpar');
+    await confirmar(pagina, '#hlimpar');
     assert.equal(await mensagem(pagina, '#herro'), 'Não consegui apagar o histórico.');
   }, {historico_editar: 'rejeitar', historico_excluir: 'rejeitar', historico_apagar_tudo: 'rejeitar'});
   await na({aba: 'voc'}, async ({pagina}) => {
