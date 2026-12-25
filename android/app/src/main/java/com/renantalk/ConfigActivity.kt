@@ -22,6 +22,7 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -102,8 +103,8 @@ class ConfigActivity : Activity() {
         setContentView(rolagem)
         estado?.getInt(LINHA_ABERTA, -1)?.let { linhas.getOrNull(it)?.aberta = true }
         tratarResultadoInstalacao(intent)
-        if (intent.getBooleanExtra(EXTRA_EXPLICAR, false)) pedirAcessibilidade()
         if (estado == null) {
+            if (intent.getBooleanExtra(EXTRA_EXPLICAR, false)) pedirAcessibilidade()
             tratarPareamento(intent)
             tratarAtalhoMicrofone(intent)
         }
@@ -121,7 +122,9 @@ class ConfigActivity : Activity() {
         raiz.setOnApplyWindowInsetsListener { v, insets ->
             val i = insets.getInsets(
                 WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-            v.setPadding(i.left, i.top, i.right, i.bottom)
+            // margem, não padding: é encolhendo que a rolagem traz o campo em foco para cima do teclado
+            (v.layoutParams as ViewGroup.MarginLayoutParams).setMargins(i.left, i.top, i.right, i.bottom)
+            v.requestLayout()
             WindowInsets.CONSUMED
         }
     }
@@ -281,14 +284,19 @@ class ConfigActivity : Activity() {
         if (linha.aberta) linha.aberta = false else abrir(linha)
     }
 
-    private fun abrir(linha: Linha) {
+    private fun abrir(linha: Linha, noTopo: Boolean = false) {
         linhas.forEach { it.aberta = it === linha }
-        rolagem.post { linha.requestRectangleOnScreen(Rect(0, 0, linha.width, linha.height)) }
+        rolagem.post {
+            if (noTopo) rolagem.smoothScrollTo(0, linha.top)
+            else linha.requestRectangleOnScreen(Rect(0, 0, linha.width, linha.height))
+        }
     }
 
-    private fun abrirNoTopo(linha: Linha) {
-        abrir(linha)
-        rolagem.post { rolagem.smoothScrollTo(0, linha.top) }
+    private fun abrirNoTopo(linha: Linha) = abrir(linha, noTopo = true)
+
+    /** Erro que chega com a linha fechada: o texto dela não está à vista, então sai também num aviso. */
+    private fun avisarSeFechada(linha: Linha, erro: String) {
+        if (!linha.aberta) Toast.makeText(this, erro, Toast.LENGTH_LONG).show()
     }
 
     private fun apoio(t: String) = texto(t, 12.5f, R.color.apagado).apply { setPadding(0, 0, 0, px(8)) }
@@ -364,7 +372,6 @@ class ConfigActivity : Activity() {
         chaveCampo = campo("Cole a chave (gsk_…)").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             typeface = resources.getFont(R.font.geist_regular) // senha usa fonte monoespaçada por padrão
-            setSingleLine()
         }
         val salvar = tecla("Validar e salvar") { botao ->
             val chave = chaveCampo.text.toString().trim()
@@ -381,7 +388,10 @@ class ConfigActivity : Activity() {
                         chaveStatus.visibility = View.GONE
                         atualizarPassos()
                         Toast.makeText(this, "Chave salva.", Toast.LENGTH_SHORT).show()
-                    } else avisoChave(erro, R.color.erro)
+                    } else {
+                        avisoChave(erro, R.color.erro)
+                        avisarSeFechada(linha, erro)
+                    }
                 }
             }
         }
@@ -623,7 +633,10 @@ class ConfigActivity : Activity() {
                         atualizacaoStatus.text = "Nova versão disponível: v${nova.versao}"
                         atualizacaoBotao.text = "Baixar e instalar v${nova.versao}"
                     }
-                }.onFailure { atualizacaoStatus.text = "Não consegui procurar atualização agora." }
+                }.onFailure {
+                    atualizacaoStatus.text = "Não consegui procurar atualização agora."
+                    avisarSeFechada(linhaAtualizacao, atualizacaoStatus.text.toString())
+                }
             }
         }
     }
@@ -640,7 +653,10 @@ class ConfigActivity : Activity() {
             val resultado = runCatching { Atualizador.instalar(this, nova) }
             principal.post {
                 atualizacaoBotao.isEnabled = true
-                resultado.onFailure { atualizacaoStatus.text = "Falha ao baixar: ${it.message}" }
+                resultado.onFailure {
+                    atualizacaoStatus.text = "Falha ao baixar: ${it.message}"
+                    avisarSeFechada(linhaAtualizacao, atualizacaoStatus.text.toString())
+                }
             }
         }
     }
