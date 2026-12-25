@@ -128,13 +128,23 @@ class BolhaService : AccessibilityService() {
         onAccessibilityEvent(null)
     }
 
+    /**
+     * Monta as janelas de novo, nas cores do tema atual. Só com tudo parado: sem ditado, sem dedo na aba e
+     * sem aviso ou contorno na tela (senão espera o próximo evento). Vai por post para nunca rodar no meio
+     * de um toque, que perderia o UP junto com a janela antiga.
+     */
+    private val remontar = Runnable {
+        if (!temaMudou || fase != Fase.OCIOSA || tocando || arrastando || recolhendo || legendaVisivel ||
+            contornoVisivel) return@Runnable
+        temaMudou = false
+        esconderAba()
+        montar()
+        onAccessibilityEvent(null)
+    }
+
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
         if (fase != Fase.OCIOSA || arrastando) return
-        if (temaMudou && !recolhendo) { // no meio de um ditado espera ele acabar
-            temaMudou = false
-            esconderAba(); esconderLegenda(); esconderContorno()
-            montar()
-        }
+        if (temaMudou) { principal.removeCallbacks(remontar); principal.post(remontar) }
         val janela = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         if (janela != null) {
             janela.getBoundsInScreen(teclado)
@@ -259,6 +269,7 @@ class BolhaService : AccessibilityService() {
     private fun esconderAba() {
         principal.removeCallbacks(iniciar) // teclado fechou nos 120 ms de espera: não começa a gravar sem a aba
         recolhendo = false
+        tocando = false
         if (!abaVisivel) return
         abaVisivel = false
         runCatching { wm.removeView(aba) }
@@ -349,6 +360,7 @@ class BolhaService : AccessibilityService() {
         if (ev.actionMasked != MotionEvent.ACTION_DOWN && !tocando) return
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                tocando = false // um UP perdido (janela removida com o dedo nela) não vale para este toque
                 if (!aba.tocouDentro(ev.x, ev.y)) return // folga transparente da sombra: não é a aba
                 if (recolhendo) { // ✓ ou recolhendo: o toque na cápsula já começa o próximo ditado
                     if (!aba.tocouCapsula(ev.x)) return

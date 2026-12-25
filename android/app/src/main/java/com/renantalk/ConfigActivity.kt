@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.graphics.Paint
+import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -74,6 +75,8 @@ class ConfigActivity : Activity() {
 
     override fun onCreate(estado: Bundle?) {
         super.onCreate(estado)
+        // no Android 8.0 os botões da barra de navegação são sempre brancos: sumiriam no tema claro
+        if (Build.VERSION.SDK_INT < 27) window.navigationBarColor = Color.BLACK
         cofre = Cofre(this)
         vocab = Vocabulario(this)
         val coluna = coluna().apply {

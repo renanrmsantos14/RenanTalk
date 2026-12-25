@@ -230,7 +230,9 @@ claro() {
   fechar_teclado
   abrir
   topo
-  if confere "${PRONTO[@]}"; then nota "ok: tela no tema claro"; fi
+  if [[ $(adb shell cmd uimode night) == *"no"* ]]; then nota "ok: celular no tema claro"
+  else falha "o celular não trocou para o tema claro"; fi
+  confere "${PRONTO[@]}"
   print "18-claro-pronto"
   linha "19-claro-vocabulario" "${VOCAB_CHEIO[@]}"
   teclado_e_bolha "20-claro-teclado-e-bolha"
