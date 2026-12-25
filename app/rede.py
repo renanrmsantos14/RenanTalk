@@ -14,6 +14,7 @@ import urllib.request
 
 HOST = "api.groq.com"
 OCIOSA_S = 50  # a Groq fecha conexão parada há ~60 s; reabrir antes evita o erro na primeira tentativa
+REAQUECER_S = 45  # o aquecer() abre outra antes de a pronta vencer, sem buraco entre as duas
 
 # (conexão, time.time() do último uso). Relógio de parede, não monotonic: o monotonic não conta o tempo com o
 # computador suspenso, e a conexão fechada pela Groq durante a suspensão pareceria nova ao acordar.
@@ -56,13 +57,19 @@ def _esvaziar() -> None:
 
 
 def aquecer() -> None:
-    """Deixa uma conexão aberta e pronta. Chamado em thread no começo da gravação; falha fica quieta."""
+    """Deixa uma conexão aberta e pronta. Chamado em thread no começo da gravação e de tempos em tempos enquanto ela
+    dura (ditado longo passa do OCIOSA_S); falha fica quieta."""
     if _usa_proxy():
         return
     agora = time.time()
     with _trava:
-        if any(agora - usada < OCIOSA_S for _, usada in _livres):
-            return
+        vencidas = [c for c, usada in _livres if agora - usada >= OCIOSA_S]
+        _livres[:] = [(c, usada) for c, usada in _livres if agora - usada < OCIOSA_S]
+        pronta = any(agora - usada < REAQUECER_S for _, usada in _livres)
+    for c in vencidas:  # gravação longa reaquece várias vezes: as vencidas não ficam abertas
+        c.close()
+    if pronta:
+        return
     c = _nova(10)
     try:
         c.connect()

@@ -2,6 +2,7 @@
 Rodar: python3 -m unittest discover -s tests. Carrega app/ditado.pyw (precisa de display no Linux, como test_escrita)."""
 import importlib.machinery
 import importlib.util
+import json
 import os
 import sys
 import tempfile
@@ -444,6 +445,47 @@ class ConexaoX(unittest.TestCase):
         for t in ts:
             t.join(5)
         self.assertEqual((erros, [t.is_alive() for t in ts]), ([], [False] * 3))
+
+
+
+class Desempenho(unittest.TestCase):
+    """Espera depois de soltar: uma conexão para o Whisper e a IA, e a linha de tempos que mede isso."""
+
+    TEXTO = "a reunião de amanhã ficou marcada para as dez horas da manhã"
+
+    @classmethod
+    def setUpClass(cls):
+        Fluxo.setUpClass.__func__(cls)
+
+    setUp = Fluxo.setUp
+    evento, segurar, largar = Fluxo.evento, Fluxo.segurar, Fluxo.largar
+
+    def colar(self, texto):
+        self.d.plat.colado_em = time.time()
+        return Fluxo.colar(self, texto)
+
+    def test_uma_conexao_para_whisper_e_ia_e_linha_de_tempos(self):
+        d = self.d
+        whisper = json.dumps({"text": self.TEXTO}).encode()
+        ia = json.dumps({"choices": [{"message": {"content": "Pronto."}}]}).encode()
+        respostas = [Resposta(corpo=c) for c in (whisper, ia, whisper, ia)]
+        self.addCleanup(setattr, d.plat, "colado_em", 0.0)
+        with mock.patch.object(d.rede, "_nova", side_effect=lambda t: Conexao(respostas)), \
+                mock.patch.object(d.ajustes, "ler", return_value=ajustes.normalizar({"modo": "revisado"})), \
+                mock.patch.object(d.som, "tem_voz", return_value=True):
+            for n in range(1, 3):
+                self.segurar()
+                d.quadros.append(b"\x10\x27" * 16000)
+                self.largar()
+                limite = time.time() + 3
+                while sum(l.startswith("tempos:") for l in self.logs) < n and time.time() < limite:
+                    time.sleep(0.01)
+        self.assertEqual(self.campo, ["Pronto. ", "Pronto. "])
+        self.assertEqual([c.pedidos for c in Conexao.criadas], [4])
+        linha = next(l for l in self.logs if l.startswith("tempos:"))
+        etapas = [p.split("=")[0] for p in linha.split()[1:]]
+        self.assertEqual(etapas[:8], ["gravar", "parar_fluxo", "whisper", "ia", "colar", "total", "devolver",
+                                      "formato"])
 
 
 if __name__ == "__main__":

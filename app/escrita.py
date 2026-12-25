@@ -7,11 +7,11 @@ força "ingles". Literal não chama a IA. Falha ou mais de LIMITE_S segundos: co
 import concurrent.futures
 import json
 import re
-import urllib.request
 
+import rede
 from comum import cabecalhos_groq, log
 
-URL = "https://api.groq.com/openai/v1/chat/completions"
+CAMINHO = "/openai/v1/chat/completions"
 MODELO = "openai/gpt-oss-120b"  # o llama-3.3-70b-versatile foi desligado pela Groq em 16/08/2026
 MODELO_RAPIDO = "openai/gpt-oss-20b"  # revisão e WhatsApp: limpeza leve, não precisa do grande
 RAPIDOS = {"revisado", "whatsapp"}
@@ -56,9 +56,9 @@ def _chamar(sistema: str, usuario: str, modelo: str = MODELO) -> str:
         "model": modelo, "temperature": 0.2, "reasoning_effort": "low", "include_reasoning": False,
         "messages": [{"role": "system", "content": sistema}, {"role": "user", "content": usuario}],
     }).encode()
-    req = urllib.request.Request(URL, data=corpo, headers=cabecalhos_groq("application/json"))
-    with urllib.request.urlopen(req, timeout=LIMITE_S) as r:
-        saida = json.load(r)["choices"][0]["message"]["content"]
+    # rede.post: a mesma conexão TLS do Whisper, sem pagar um aperto de mão novo depois de soltar o atalho
+    resposta = rede.post(CAMINHO, corpo, cabecalhos_groq("application/json"), timeout=LIMITE_S)
+    saida = json.loads(resposta)["choices"][0]["message"]["content"]
     for marca in MARCAS:
         saida = saida.replace(marca, "")
     saida = saida.replace("\u202f", " ").strip()  # 10\u202fa.m.
@@ -86,7 +86,7 @@ def limpar(texto: str) -> str:
 
 
 def _com_limite(funcao, *args):
-    """Roda numa thread própria: o limite vale para a chamada inteira (o timeout do urlopen é por leitura do socket),
+    """Roda numa thread própria: o limite vale para a chamada inteira (o timeout da conexão é por leitura do socket),
     e uma chamada presa na rede não atrasa o ditado seguinte."""
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     try:

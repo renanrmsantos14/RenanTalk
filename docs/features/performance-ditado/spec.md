@@ -3,7 +3,7 @@
 Objetivo: o texto chega mais cedo depois de soltar o atalho (desktop e Android) e o desktop ainda transcreve sem rede.
 
 ## O que muda
-1. **Tempo por etapa no log.** Cada ditado grava uma linha `tempos: gravar=… envio+whisper=… ia=… colar=… total=… bytes=… formato=… pedacos=…` (desktop em `ditado.log`, Android no Logcat). É a régua do antes e depois.
+1. **Tempo por etapa no log.** Cada ditado grava uma linha `tempos: gravar=… envio+whisper=… ia=… colar=… total=… bytes=… formato=… pedacos=…` (Android no Logcat). No desktop (`ditado.log`): `tempos: gravar=… parar_fluxo=… whisper=… ia=… colar=… total=… devolver=… formato=… bytes=…`, com `total` de soltar até o Ctrl+V e `devolver` (área de transferência) fora dele. É a régua do antes e depois.
 2. **Conexão reaproveitada.** Desktop: `app/rede.py` guarda uma `HTTPSConnection` com a Groq, aberta (TLS pronto) quando a gravação começa e reutilizada; caiu, reabre uma vez. Android: abre a conexão em segundo plano ao começar a gravar (o `HttpURLConnection` já reaproveita).
 3. **Silero VAD (desktop).** `app/audio.py` usa o VAD do sherpa-onnx para dizer se houve fala, cortar o silêncio do começo e do fim e achar pausas. Sem sherpa-onnx ou sem o modelo de 644 KB: volta ao teste de pico atual.
 4. **FLAC.** Desktop envia FLAC pelo `soundfile` (wheel com libsndfile); sem ele, WAV como hoje. Android codifica FLAC com `MediaCodec`; sem codificador, WAV.

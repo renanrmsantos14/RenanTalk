@@ -34,12 +34,12 @@ description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, 
 - Defeito numa regra não perde o ditado: o texto cru é colado e o log diz "substituições falharam".
 
 ## IA no texto (sem chave nem rede)
-- `tests/test_escrita.py` cobre modo por app, fallback e o atalho de traduzir. Fluxo: no mesmo esquema acima, `mock.patch("urllib.request.urlopen", return_value=<BytesIO com {"choices":[{"message":{"content":"..."}}]}>)` e `d.plat.app_ativo` → `"OUTLOOK.EXE"` → colado o texto da IA e `historico.gravar(..., modo="formal")`; `d.transcrever_e_colar(b"", 1.0, True)` → modo `ingles` em qualquer app; `urlopen` com `side_effect=OSError` → colado o texto cru, modo `literal` e o log diz "IA (…) falhou" sem o conteúdo.
+- `tests/test_escrita.py` cobre modo por app, fallback e o atalho de traduzir. Fluxo: no mesmo esquema acima, `mock.patch.object(d.escrita.rede, "post", return_value=<bytes com {"choices":[{"message":{"content":"..."}}]}>)` e `d.plat.app_ativo` → `"OUTLOOK.EXE"` → colado o texto da IA e `historico.gravar(..., modo="formal")`; `d.transcrever_e_colar(b"", 1.0, True)` → modo `ingles` em qualquer app; `rede.post` com `side_effect=OSError` → colado o texto cru, modo `literal` e o log diz "IA (…) falhou" sem o conteúdo.
 - Atalho de traduzir (padrão `shift+win`): `xdotool keydown shift super`, falar, `keyup` → mesmo ciclo do ditar com `em_ingles=True`.
 
 ## Corrigir falando (sem microfone nem IA real)
 - Unitários: `tests/test_corrigir.py` (travas, atalho, IA simulada, fluxo `ditado.pyw` com `plat.substituir` simulado).
-- E2E com o listener real (Xvfb próprio, ex. `:117`, nunca a tela real): carregar `app/ditado.pyw` com `SourceFileLoader`, trocar `d.transcrever` por um iterador de falas, `d.iniciar_fluxo` por um fluxo falso que põe 1 s de áudio alto em `d.quadros`, `urllib.request.urlopen` por uma IA falsa, e chamar `d.plat.rodar(...)` como o `__main__`. Editor GTK que grava o buffer num arquivo a cada mudança. Com `xdotool keydown/keyup`:
+- E2E com o listener real (Xvfb próprio, ex. `:117`, nunca a tela real): carregar `app/ditado.pyw` com `SourceFileLoader`, trocar `d.transcrever` por um iterador de falas, `d.iniciar_fluxo` por um fluxo falso que põe 1 s de áudio alto em `d.quadros`, `d.escrita.rede.post` por uma IA falsa, e chamar `d.plat.rodar(...)` como o `__main__`. Editor GTK que grava o buffer num arquivo a cada mudança. Com `xdotool keydown/keyup`:
   1. Ctrl+Win 1 s → "Reunião na terça às 10 "; Alt+Win+C 1 s (fala "troca terça por quarta") → "Reunião na quarta às 10 " no lugar, log "corrigir: trocado".
   2. De novo com a IA devolvendo o mesmo texto → campo igual, log "a IA devolveu o mesmo texto".
   3. Ditar, `xdotool key x`, Alt+Win+C → campo igual, **um** "nada colado para corrigir" por aperto (a repetição da tecla não repete o bipe) e a luz vermelha na base (`import -window root` 0,15 s depois do keydown).

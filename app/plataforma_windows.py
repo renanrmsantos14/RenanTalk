@@ -132,9 +132,13 @@ def _gravar_area(itens: list[tuple[int, bytes]]) -> None:
             _k32.GlobalFree(h)
 
 
+colado_em = 0.0  # time.time() do último Ctrl+V, para a linha de tempos
+
+
 def colar(texto: str) -> bool:
     """Cola pelo Ctrl+V e devolve a área de transferência como estava, sem o ditado no histórico.
     False se não colou (área de transferência ocupada)."""
+    global colado_em
     if not _abrir_area():
         log("colar: área de transferência ocupada por outro app")
         return False
@@ -145,6 +149,7 @@ def colar(texto: str) -> bool:
         _u32.CloseClipboard()
     time.sleep(0.05)
     keyboard.send("ctrl+v")
+    colado_em = time.time()
     time.sleep(0.3)
     if _abrir_area():
         try:  # devolvido fora do histórico também, senão o item anterior aparece duplicado no Win+V

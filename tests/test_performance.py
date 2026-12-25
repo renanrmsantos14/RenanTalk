@@ -247,6 +247,28 @@ class AudioComVad(unittest.TestCase):
         self.assertEqual(audio.trechos_de_fala(pcm(mudo(3))), [])
 
 
+class Reaquecer(unittest.TestCase):
+    def setUp(self):
+        rede._livres.clear()
+        Conexao.criadas = []
+        self.addCleanup(rede._livres.clear)
+        self.agora = 1000.0
+        for p in (mock.patch.object(rede, "_usa_proxy", return_value=False),
+                  mock.patch.object(rede, "_nova", side_effect=lambda t: Conexao([])),
+                  mock.patch.object(rede.time, "time", side_effect=lambda: self.agora)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_gravacao_de_60_s_tem_conexao_pronta_ao_soltar(self):
+        for _ in range(61):  # a thread de fatiar chama a cada segundo enquanto grava
+            rede.aquecer()
+            self.assertLess(self.agora - rede._livres[-1][1], rede.OCIOSA_S)  # a próxima a sair está no prazo
+            self.assertLessEqual(len(rede._livres), 2)
+            self.agora += 1
+        self.assertEqual(len(Conexao.criadas), 2)
+        self.assertTrue(Conexao.criadas[0].fechada)  # a vencida não fica aberta
+
+
 class Fatiador(unittest.TestCase):
     """Pedaços com um transcrever falso; o áudio é tom (fala) e zeros (pausa), sem VAD (pausas pela energia)."""
 

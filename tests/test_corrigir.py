@@ -2,7 +2,6 @@
 Rodar: python3 -m unittest discover -s tests"""
 import importlib.machinery
 import importlib.util
-import io
 import json
 import os
 import sys
@@ -20,7 +19,7 @@ import escrita  # noqa: E402
 
 
 def resposta(conteudo):
-    return io.BytesIO(json.dumps({"choices": [{"message": {"content": conteudo}}]}).encode())
+    return json.dumps({"choices": [{"message": {"content": conteudo}}]}).encode()
 
 
 class Travas(unittest.TestCase):
@@ -104,9 +103,9 @@ class Atalho(unittest.TestCase):
 
 class IA(unittest.TestCase):
     def test_manda_texto_e_instrucao_e_limpa_a_resposta(self):
-        with mock.patch("urllib.request.urlopen", return_value=resposta(" <texto>Reunião na quarta.</texto> ")) as u:
+        with mock.patch.object(escrita.rede, "post", return_value=resposta(" <texto>Reunião na quarta.</texto> ")) as u:
             self.assertEqual(escrita.corrigir("Reunião na terça.", "troca terça por quarta"), "Reunião na quarta.")
-        msgs = json.loads(u.call_args.args[0].data)["messages"]
+        msgs = json.loads(u.call_args.args[1])["messages"]
         self.assertIn("<texto>Reunião na terça.</texto>", msgs[1]["content"])
         self.assertIn("<instrucao>troca terça por quarta</instrucao>", msgs[1]["content"])
         self.assertIn("devolva o texto sem mudança", msgs[0]["content"])
@@ -118,7 +117,7 @@ class IA(unittest.TestCase):
 
         for efeito in (OSError("sem rede"), lambda *_a, **_k: resposta("  "), lenta):
             with self.subTest(efeito=efeito), mock.patch.object(escrita, "LIMITE_S", 0.1), \
-                    mock.patch("urllib.request.urlopen", side_effect=efeito), \
+                    mock.patch.object(escrita.rede, "post", side_effect=efeito), \
                     mock.patch.object(escrita, "log") as log:
                 self.assertIsNone(escrita.corrigir("segredo do cliente", "mais curto"))
                 self.assertNotIn("segredo", log.call_args.args[0])
@@ -164,7 +163,7 @@ class Fluxo(unittest.TestCase):
         d = self.d
         ia = ia or {"return_value": resposta("Reunião na quarta às 10")}
         with mock.patch.object(d, "transcrever", return_value=instrucao), \
-                mock.patch("urllib.request.urlopen", **ia) as u:
+                mock.patch.object(escrita.rede, "post", **ia) as u:
             d.corrigir_falando(b"", time.time() if quando is None else quando)
         return u
 
