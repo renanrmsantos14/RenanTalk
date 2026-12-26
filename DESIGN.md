@@ -55,7 +55,7 @@ não foi tocado).
   contorno e halo azuis; escrevendo e ✓ são círculos. Sempre escura e opaca.
 - Aviso da ilha: pílula escura; só o erro ganha cor (vermelho, com o contorno da tela). Recado ("Cancelado.") é neutro.
 - Esconder num app: ao arrastar a pílula para o lado aparece, 40 dp acima dela, o alvo "Esconder aqui" (pílula de
-  44 dp, `superficie` com contorno; entra em 180 ms). Com o dedo nele o alvo inverte (fundo `texto`, texto `fundo`),
+  44 dp, `superficie` com contorno; entra em 180 ms). Com o dedo nele o alvo inverte (fundo `texto`, texto `fundo`, contorno mantido),
   a pílula "Ditar" cai a 45% e o celular vibra; sem azul nem vermelho, porque esconder não é erro nem ação principal.
   Ao soltar, recado neutro "Escondido neste app · Desfazer", tocável por 10 s.
 

@@ -348,7 +348,7 @@ class BolhaService : AccessibilityService() {
     private fun pintarAlvo(sobre: Boolean) {
         (esconderAqui.background as GradientDrawable).apply {
             setColor(getColor(if (sobre) R.color.texto else R.color.superficie))
-            setStroke(px(1), getColor(if (sobre) R.color.texto else R.color.contorno))
+            setStroke(px(1), getColor(R.color.contorno)) // fica no invertido: é o que o separa de um app claro
         }
         esconderAqui.setTextColor(getColor(if (sobre) R.color.fundo else R.color.texto))
     }
