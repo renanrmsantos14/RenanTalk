@@ -248,6 +248,13 @@ adb install -r "$APK" >/dev/null || { echo "::error::não instalou o APK"; exit 
 adb shell settings put system screen_off_timeout 1800000
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put global hide_error_dialogs 1
+# No Android 15 o launcher do emulador às vezes trava no boot e o aviso "Quickstep isn't responding" fica por
+# cima de tudo (o ajuste acima não fecha um aviso que já abriu): fecha antes de abrir o app.
+for _ in 1 2 3; do
+  p=$(alvo "Close app") || break
+  nota "aviso do sistema na tela: fechando"
+  adb shell input tap $p; sleep 3
+done
 
 adb shell cmd uimode night yes # a passada principal é no escuro; o claro vem no fim, trocando com o app aberto
 recem_instalado
