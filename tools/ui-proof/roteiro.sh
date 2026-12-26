@@ -33,6 +33,8 @@ MIC_SEM_PC=("Microfone do PC" "Não pareado" "Ler QR do PC" "Colar código")
 MIC_DIALOGO=("Parear com este PC?" "Parear" "Cancelar")
 MIC_PAREADO=("Microfone do PC" "Pareado, desligado" "Ler QR do PC")
 ATUALIZACAO=("Atualização" "Versão instalada: v9999.0.0 · dev" "Procurar atualização")
+ESCONDIDOS_VAZIO=("Apps sem a aba" "Nenhum app escondido.")
+ESCONDIDOS_UM=("Apps sem a aba" "1 app")
 PILULA="Ditar" # a pílula do campo de teste: abre o teclado
 
 # ---------- ferramentas ----------
@@ -132,6 +134,9 @@ tela_inteira() {
   confere "${VOCAB_CHEIO[@]}"
   linha "10-microfone-nao-pareado" "${MIC_SEM_PC[@]}"
   linha "11-atualizacao" "${ATUALIZACAO[@]}"
+  linha "11a-apps-sem-aba-vazio" "${ESCONDIDOS_VAZIO[@]}"
+  prova --es esconder com.android.settings
+  linha "11b-apps-sem-aba-um" "${ESCONDIDOS_UM[@]}"
 }
 
 # com a linha Vocabulário aberta: digita com o teclado na tela (o campo e o botão têm de ficar acima dele)

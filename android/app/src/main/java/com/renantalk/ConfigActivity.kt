@@ -53,12 +53,14 @@ class ConfigActivity : Activity() {
     private lateinit var linhaVocab: Linha
     private lateinit var linhaChave: Linha
     private lateinit var linhaAcess: Linha
+    private lateinit var linhaEscondidos: Linha
     private lateinit var linhaAtualizacao: Linha
     private lateinit var linhas: List<Linha>
     private lateinit var chaveCampo: EditText
     private lateinit var chaveStatus: TextView
     private lateinit var listaVocab: Fluxo
     private lateinit var contador: TextView
+    private lateinit var listaEscondidos: Fluxo
     private lateinit var atualizacaoStatus: TextView
     private lateinit var atualizacaoBotao: Button
     private lateinit var acessBotao: Button
@@ -93,9 +95,11 @@ class ConfigActivity : Activity() {
         montarChave(linhaChave)
         linhaAcess = Linha(this, "Acessibilidade", ::alternar)
         montarAcessibilidade(linhaAcess)
+        linhaEscondidos = Linha(this, "Apps sem a aba", ::alternar)
+        montarEscondidos(linhaEscondidos)
         linhaAtualizacao = Linha(this, "Atualização", ::alternar)
         montarAtualizacao(linhaAtualizacao)
-        linhas = listOf(linhaMic, linhaVocab, linhaChave, linhaAcess, linhaAtualizacao)
+        linhas = listOf(linhaMic, linhaVocab, linhaChave, linhaAcess, linhaEscondidos, linhaAtualizacao)
         coluna.addView(filete().apply { (layoutParams as LinearLayout.LayoutParams).topMargin = px(20) })
         linhas.forEach { coluna.addView(it) }
         coluna.addView(texto("O áudio de cada ditado vai só para a Groq transcrever; nada é gravado no aparelho. " +
@@ -135,6 +139,7 @@ class ConfigActivity : Activity() {
     override fun onResume() {
         super.onResume()
         atualizarPassos()
+        mostrarEscondidos() // a aba pode ter sido escondida num app enquanto esta tela estava fora
         MicService.aoMudar = { mostrarMicrofonePc() }
         mostrarMicrofonePc()
     }
@@ -453,22 +458,59 @@ class ConfigActivity : Activity() {
             if (cabem < termos.size) " · ${termos.size - cabem} termo(s) riscado(s) ficam de fora" else ""
         listaVocab.removeAllViews()
         termos.forEachIndexed { i, termo ->
-            listaVocab.addView(texto("$termo  ✕", 14f).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                background = tocavel(forma(10, R.color.superficie2, R.color.contorno), 10, 4)
-                setPadding(px(12), px(10), px(12), px(10))
-                minHeight = px(48)
-                minWidth = px(48)
+            listaVocab.addView(chip(termo, "Remover $termo") { vocab.remover(termo); mostrarVocabulario() }.apply {
                 if (i >= cabem) { // não cabe no limite do prompt: fica de fora
                     paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
                     setTextColor(getColor(R.color.apagado))
                 }
-                contentDescription = "Remover $termo"
-                apertar()
-                setOnClickListener { vocab.remover(termo); mostrarVocabulario() }
             })
         }
         if (termos.isEmpty()) listaVocab.addView(texto("Nenhum termo ainda.", 13f, R.color.apagado))
+    }
+
+    /** Item removível das listas (termo do vocabulário, app sem a aba): tocar remove. */
+    private fun chip(rotulo: String, descricao: String, aoTocar: () -> Unit) = texto("$rotulo  ✕", 14f).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = tocavel(forma(10, R.color.superficie2, R.color.contorno), 10, 4)
+        setPadding(px(12), px(10), px(12), px(10))
+        minHeight = px(48)
+        minWidth = px(48)
+        contentDescription = descricao
+        apertar()
+        setOnClickListener { aoTocar() }
+    }
+
+    // ---------- apps sem a aba ----------
+
+    private fun montarEscondidos(linha: Linha) {
+        linha.bloco.addView(apoio("Para a aba não aparecer num app, arraste-a para o lado e solte em " +
+            "“Esconder aqui”. Toque num app abaixo para ela voltar."))
+        listaEscondidos = Fluxo(this, px(8), entre = 0) // a folga vertical já vem do toque de 48 dp
+        linha.bloco.addView(listaEscondidos) // o onResume preenche
+    }
+
+    private fun mostrarEscondidos() {
+        val prefs = getSharedPreferences(BolhaService.PREFS, MODE_PRIVATE)
+        val pacotes = prefs.getStringSet(BolhaService.ESCONDIDOS, null) ?: emptySet()
+        linhaEscondidos.valor.text = when (pacotes.size) {
+            0 -> "Nenhum"
+            1 -> "1 app"
+            else -> "${pacotes.size} apps"
+        }
+        listaEscondidos.removeAllViews()
+        // nome do app como aparece no celular; app desinstalado ou invisível fica com o nome do pacote
+        pacotes.map { pacote ->
+            pacote to runCatching {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(pacote, 0)).toString()
+            }.getOrDefault(pacote)
+        }.sortedBy { it.second.lowercase() }.forEach { (pacote, nome) ->
+            listaEscondidos.addView(chip(nome, "Voltar a mostrar a aba em $nome") {
+                val agora = prefs.getStringSet(BolhaService.ESCONDIDOS, null) ?: emptySet()
+                prefs.edit().putStringSet(BolhaService.ESCONDIDOS, agora - pacote).apply()
+                mostrarEscondidos()
+            })
+        }
+        if (pacotes.isEmpty()) listaEscondidos.addView(texto("Nenhum app escondido.", 13f, R.color.apagado))
     }
 
     // ---------- microfone do PC ----------

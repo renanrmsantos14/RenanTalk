@@ -37,6 +37,8 @@ open class ConfigPrintTest {
         // pareamento fictício: só para a seção aparecer como "pareado, desligado"
         Cofre(app).salvarMicrofone("renantalk://mic?teste")
         Vocabulario(app).run { adicionar("Betinhos"); adicionar("Dataverse"); adicionar("Guarulhos") }
+        app.getSharedPreferences(BolhaService.PREFS, 0).edit()
+            .putStringSet(BolhaService.ESCONDIDOS, setOf("com.banco.exemplo", "com.jogo.exemplo")).commit()
         print("tudo-pronto")
     }
 
