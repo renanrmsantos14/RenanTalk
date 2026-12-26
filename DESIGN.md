@@ -49,11 +49,15 @@ não foi tocado).
 
 ## Android
 - Tela do app: marca, `ESTADO` com a leitura ("Pronto." ou o que falta), três selos, os passos que faltam (só o
-  primeiro em azul), o campo de teste com a pílula "Ditar" e cinco linhas que abrem ali mesmo, uma por vez
-  (Microfone do PC, Vocabulário, Chave Groq, Acessibilidade, Atualização). O valor de cada ajuste fica na própria linha.
+  primeiro em azul), o campo de teste com a pílula "Ditar" e seis linhas que abrem ali mesmo, uma por vez
+  (Microfone do PC, Vocabulário, Chave Groq, Acessibilidade, Apps sem a aba, Atualização). O valor de cada ajuste fica na própria linha.
 - Ilha: parada é a pílula "Ditar" (microfone azul); gravando cresce com ✕, ondas azuis, relógio mono e ↑ azul, com
   contorno e halo azuis; escrevendo e ✓ são círculos. Sempre escura e opaca.
 - Aviso da ilha: pílula escura; só o erro ganha cor (vermelho, com o contorno da tela). Recado ("Cancelado.") é neutro.
+- Esconder num app: ao arrastar a pílula para o lado aparece, 40 dp acima dela, o alvo "Esconder aqui" (pílula de
+  44 dp, `superficie` com contorno; entra em 180 ms). Com o dedo nele o alvo inverte (fundo `texto`, texto `fundo`),
+  a pílula "Ditar" cai a 45% e o celular vibra; sem azul nem vermelho, porque esconder não é erro nem ação principal.
+  Ao soltar, recado neutro "Escondido neste app · Desfazer", tocável por 10 s.
 
 ## Organização da janela
 Início · Histórico · Palavras (vocabulário, suas regras, comandos falados) · Escrita · Atalhos ·

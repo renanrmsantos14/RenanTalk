@@ -71,6 +71,13 @@ class BolhaService : AccessibilityService() {
     private var abaVisivel = false
     private var contornoVisivel = false
     private var legendaVisivel = false
+    private lateinit var esconderAqui: TextView // alvo que aparece ao arrastar a pílula
+    private lateinit var pEsconderAqui: WindowManager.LayoutParams
+    private var esconderAquiVisivel = false
+    private var sobreEsconder = false // o dedo está sobre o alvo: soltar esconde a bolha neste app
+    private var pacoteArrasto: String? = null // app do campo em foco quando o arrasto começou
+    private var desfazer: String? = null // app recém-escondido, enquanto o aviso "Desfazer" está na tela
+    private val ponto = IntArray(2)
     private val teclado = Rect()
     private val campo = Rect()
     private var fase = Fase.OCIOSA
@@ -92,7 +99,7 @@ class BolhaService : AccessibilityService() {
         aoInterromper = { limite -> gravacaoInterrompida(limite) },
     )
     private val suave = PathInterpolator(0.23f, 1f, 0.32f, 1f)
-    private val prefs by lazy { getSharedPreferences("bolha", MODE_PRIVATE) }
+    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
 
     private val iniciar = Runnable { comecar() }
     private val apagarAviso = Runnable {
@@ -148,7 +155,16 @@ class BolhaService : AccessibilityService() {
         val janela = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         if (janela != null) {
             janela.getBoundsInScreen(teclado)
-            if (!recolhendo) mostrarAba()
+            if (recolhendo) return
+            // foi para outro app (escondido ou não): "Escondido neste app" já não vale aqui
+            val aqui = if (desfazer != null) pacoteEmFoco() else null
+            if (aqui != null && aqui != desfazer) esconderLegenda()
+            // com o "Desfazer" na tela e o app ainda desconhecido, a pílula não volta para o lado dele
+            if (bolhaAqui() && (desfazer == null || aqui != null)) mostrarAba()
+            else { // app escondido pelo usuário: sem pílula; só o "Desfazer" fica, se ainda estiver na tela
+                esconderAba()
+                if (desfazer == null) esconderLegenda() else posicionarLegenda()
+            }
         } else {
             esconderAba()
             esconderLegenda()
@@ -215,20 +231,36 @@ class BolhaService : AccessibilityService() {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
 
-        legenda = TextView(this).apply {
-            textSize = 15f
-            typeface = resources.getFont(R.font.geist_semibold)
-            gravity = Gravity.CENTER
-            minHeight = px(44)
-            setPadding(px(20), px(11), px(20), px(11))
-            background = GradientDrawable().apply {
-                cornerRadius = 22 * dp
-                setColor(getColor(R.color.superficie))
-            }
-        }
+        legenda = balao().apply { (background as GradientDrawable).setColor(getColor(R.color.superficie)) }
         pLegenda = janela(-2, -2, tocavel = false)
-        legenda.setOnClickListener { reenviar() }
+        legenda.setOnClickListener { if (desfazer != null) desfazerEsconder() else reenviar() }
+
+        esconderAqui = balao().apply { text = ESCONDER_AQUI }
+        pEsconderAqui = janela(-2, -2, tocavel = false)
     }
+
+    /** A pílula de texto dos avisos e do alvo "Esconder aqui". */
+    private fun balao() = TextView(this).apply {
+        textSize = 15f
+        typeface = resources.getFont(R.font.geist_semibold)
+        gravity = Gravity.CENTER
+        minHeight = px(44)
+        setPadding(px(20), px(11), px(20), px(11))
+        background = GradientDrawable().apply { cornerRadius = 22 * dp }
+    }
+
+    private fun escondidos(): Set<String> = prefs.getStringSet(ESCONDIDOS, null) ?: emptySet()
+
+    /** A pílula aparece no app do campo em foco? (o usuário pode tê-la escondido ali) */
+    private fun bolhaAqui(): Boolean {
+        val lista = escondidos()
+        if (lista.isEmpty()) return true
+        return Regras.bolhaAparece(pacoteEmFoco(), lista, packageName)
+    }
+
+    /** App do campo em foco; se o app não mostra o campo à acessibilidade (banco, jogo), o da janela ativa. */
+    private fun pacoteEmFoco(): String? =
+        (focado()?.packageName ?: rootInActiveWindow?.packageName)?.toString()
 
     /** x da aba em px, a partir da fração salva (0 = canto esquerdo do teclado, 1 = direito). */
     private fun xAba(fracao: Float): Int {
@@ -270,10 +302,76 @@ class BolhaService : AccessibilityService() {
         principal.removeCallbacks(iniciar) // teclado fechou nos 120 ms de espera: não começa a gravar sem a aba
         recolhendo = false
         tocando = false
+        esconderAlvo()
         if (!abaVisivel) return
         abaVisivel = false
         runCatching { wm.removeView(aba) }
         aba.definir(IlhaView.Modo.DITAR)
+    }
+
+    // ---------- esconder neste app ----------
+
+    /** Alvo "Esconder aqui": aparece acima da pílula enquanto ela é arrastada. */
+    private fun mostrarAlvo() {
+        if (esconderAquiVisivel) return
+        pintarAlvo(false)
+        esconderAqui.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        pEsconderAqui.width = esconderAqui.measuredWidth
+        pEsconderAqui.height = esconderAqui.measuredHeight
+        pEsconderAqui.x = teclado.left + (teclado.width() - esconderAqui.measuredWidth) / 2
+        pEsconderAqui.y = (pAba.y + aba.margem - px(ALVO_ACIMA) - esconderAqui.measuredHeight).coerceAtLeast(px(8))
+        esconderAqui.alpha = 0f
+        esconderAqui.translationY = px(6).toFloat()
+        wm.addView(esconderAqui, pEsconderAqui)
+        esconderAquiVisivel = true
+        esconderAqui.animate().alpha(1f).translationY(0f).setDuration(180).setInterpolator(suave).start()
+    }
+
+    private fun esconderAlvo() {
+        if (!esconderAquiVisivel) return
+        esconderAquiVisivel = false
+        sobreEsconder = false
+        esconderAqui.animate().cancel()
+        runCatching { wm.removeView(esconderAqui) }
+        aba.animate().alpha(1f).setDuration(140).setInterpolator(suave).start()
+    }
+
+    /** Dedo sobre o alvo: ele inverte as cores e a pílula esmaece, avisando o que soltar ali faz. */
+    private fun destacarAlvo(sobre: Boolean) {
+        if (!esconderAquiVisivel || sobre == sobreEsconder) return
+        sobreEsconder = sobre
+        pintarAlvo(sobre)
+        aba.animate().alpha(if (sobre) 0.45f else 1f).setDuration(140).setInterpolator(suave).start()
+        if (sobre) vibrar()
+    }
+
+    private fun pintarAlvo(sobre: Boolean) {
+        (esconderAqui.background as GradientDrawable).apply {
+            setColor(getColor(if (sobre) R.color.texto else R.color.superficie))
+            setStroke(px(1), getColor(if (sobre) R.color.texto else R.color.contorno))
+        }
+        esconderAqui.setTextColor(getColor(if (sobre) R.color.fundo else R.color.texto))
+    }
+
+    private fun dedoNoAlvo(x: Float, y: Float): Boolean {
+        if (!esconderAquiVisivel) return false
+        esconderAqui.getLocationOnScreen(ponto)
+        return Regras.sobreAlvo(x, y, ponto[0], ponto[1], esconderAqui.width, esconderAqui.height, px(ALVO_FOLGA))
+    }
+
+    /** Soltou a pílula no alvo: ela some neste app e fica um "Desfazer" por 10 s. */
+    private fun esconderNoApp(pacote: String) {
+        prefs.edit().putStringSet(ESCONDIDOS, escondidos() + pacote).apply()
+        esconderAba()
+        esconderLegenda()
+        avisar(AVISO_ESCONDIDO, desfaz = pacote)
+    }
+
+    private fun desfazerEsconder() {
+        val pacote = desfazer ?: return
+        prefs.edit().putStringSet(ESCONDIDOS, escondidos() - pacote).apply()
+        esconderLegenda()
+        onAccessibilityEvent(null)
     }
 
     /** Abre a janela da aba para a ilha caber, mantendo a cápsula no lugar e centrada na pílula. */
@@ -329,7 +427,9 @@ class BolhaService : AccessibilityService() {
         pLegenda.width = legenda.measuredWidth
         pLegenda.height = legenda.measuredHeight
         pLegenda.x = teclado.left + (teclado.width() - legenda.measuredWidth) / 2
-        pLegenda.y = pAba.y + aba.margem - px(8) - legenda.measuredHeight
+        // sem a pílula (app escondido, aviso de desfazer) a legenda fica onde a pílula estaria, fora do campo
+        val base = (if (abaVisivel) pAba.y else yAba()) + aba.margem
+        pLegenda.y = base - px(8) - legenda.measuredHeight
         if (legendaVisivel) wm.updateViewLayout(legenda, pLegenda)
     }
 
@@ -348,6 +448,7 @@ class BolhaService : AccessibilityService() {
     private fun esconderLegenda() {
         principal.removeCallbacks(apagarAviso)
         ofertaNaTela = false
+        desfazer = null
         if (!legendaVisivel) return
         legendaVisivel = false
         runCatching { wm.removeView(legenda) }
@@ -387,10 +488,13 @@ class BolhaService : AccessibilityService() {
                     arrastando -> {
                         pAba.x = (xAbaNoToque + dx).toInt().coerceIn(xAba(0f), xAba(1f))
                         wm.updateViewLayout(aba, pAba)
+                        destacarAlvo(dedoNoAlvo(ev.rawX, ev.rawY))
                     }
                     fase == Fase.OCIOSA && abs(dx) > folga && abs(dx) > abs(dy) -> {
                         principal.removeCallbacks(iniciar)
                         arrastando = true
+                        pacoteArrasto = pacoteEmFoco()?.takeIf { Regras.podeEsconder(it, packageName) }
+                        if (pacoteArrasto != null) { esconderLegenda(); mostrarAlvo() }
                     }
                     fase == Fase.GRAVANDO && !modoToque && dy > px(CANCELAR_DP) -> cancelar()
                 }
@@ -403,8 +507,11 @@ class BolhaService : AccessibilityService() {
                 tocando = false
                 aba.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(suave).start()
                 principal.removeCallbacks(iniciar)
+                val arrastava = arrastando
                 arrastando = false
+                esconderAlvo()
                 if (fase == Fase.GRAVANDO && !modoToque) parar()
+                else if (arrastava) onAccessibilityEvent(null) // arrasto cancelado: reavalia a tela como ao soltar
             }
         }
     }
@@ -415,8 +522,14 @@ class BolhaService : AccessibilityService() {
             tocouNoEnvio -> if (parado && fase == Fase.TRANSCREVENDO) cancelarEnvio()
             arrastando -> {
                 arrastando = false
+                val pacote = pacoteArrasto.takeIf { sobreEsconder }
+                esconderAlvo()
                 val min = xAba(0f); val max = xAba(1f)
-                if (max > min) prefs.edit().putFloat(POSICAO, (pAba.x - min).toFloat() / (max - min)).apply()
+                if (pacote != null) esconderNoApp(pacote)
+                else if (max > min) prefs.edit().putFloat(POSICAO, (pAba.x - min).toFloat() / (max - min)).apply()
+                // os eventos foram ignorados durante o arrasto: o teclado pode ter fechado, e o aviso que o
+                // alvo tirou da tela (oferta de reenvio) volta se a pílula ficou
+                onAccessibilityEvent(null)
             }
             fase == Fase.OCIOSA && comecouNesteToque -> Unit // a gravação já acabou com o dedo na bolha
             fase == Fase.OCIOSA -> { // toque rápido: começa no modo toque
@@ -587,9 +700,11 @@ class BolhaService : AccessibilityService() {
     // ---------- avisos ----------
 
     /** Aviso numa legenda acima da pílula (erro também acende a tela em vermelho); sem teclado, toast. */
-    private fun avisar(texto: String, erro: Boolean = false, reenvio: Boolean = false) {
+    private fun avisar(texto: String, erro: Boolean = false, reenvio: Boolean = false,
+                       desfaz: String? = null) {
         if (erro) { mostrarContorno(); contorno.definir(ContornoView.Estado.ERRO); vibrar() }
-        if (!abaVisivel) {
+        val oferta = reenvio || desfaz != null
+        if (!abaVisivel && desfaz == null) {
             esconderLegenda()
             Toast.makeText(this, texto, Toast.LENGTH_SHORT).show()
             return
@@ -601,11 +716,12 @@ class BolhaService : AccessibilityService() {
             if (erro) getColor(R.color.erro) and 0x00FFFFFF or 0x80000000.toInt() else getColor(R.color.contorno)
         (legenda.background as GradientDrawable).setStroke(px(1), traco)
         ofertaNaTela = reenvio
-        // só a oferta de reenvio recebe toque; os outros avisos deixam o toque passar
-        pLegenda.flags = if (reenvio) pLegenda.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        desfazer = desfaz // outro recado substitui o "Desfazer"
+        // só a oferta de reenvio e o "Desfazer" recebem toque; os outros avisos deixam o toque passar
+        pLegenda.flags = if (oferta) pLegenda.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             else pLegenda.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         mostrarLegenda()
-        principal.postDelayed(apagarAviso, if (reenvio) REENVIO_MS else AVISO_MS)
+        principal.postDelayed(apagarAviso, if (oferta) REENVIO_MS else AVISO_MS)
     }
 
     // ---------- inserir ----------
@@ -665,6 +781,12 @@ class BolhaService : AccessibilityService() {
         private const val ABA_FOLGA = 6 // a pílula flutua acima do teclado
         private const val ABA_TOPO_MIN = 120 // acima do campo só se sobrar espaço abaixo da barra de status
         private const val ABA_LADO = 12 // distância mínima da pílula até a lateral da tela
+        private const val ALVO_ACIMA = 40 // dp entre a pílula e o alvo "Esconder aqui"
+        private const val ALVO_FOLGA = 16 // dp a mais em volta do alvo, para o dedo não precisar acertar a borda
+        private const val ESCONDER_AQUI = "Esconder aqui"
+        private const val AVISO_ESCONDIDO = "Escondido neste app · Desfazer"
+        const val PREFS = "bolha"
+        const val ESCONDIDOS = "escondidos" // pacotes dos apps em que o usuário escondeu a pílula
         private const val POSICAO = "posicao" // fração 0..1 da pílula sobre o teclado (0,5 = centro)
     }
 }
