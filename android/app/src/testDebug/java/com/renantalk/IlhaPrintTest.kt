@@ -60,8 +60,33 @@ open class IlhaPrintTest {
 
     @Test fun avisoReenviar() = aviso("aviso-reenviar", "Sem conexão com a Groq. Toque para reenviar.", erro = true)
 
+    @Test fun avisoDesfazer() = aviso("aviso-desfazer", "Escondido neste app · Desfazer", erro = false, desfaz = "com.exemplo")
+
+    @Test fun esconderAqui() = alvoEsconder("esconder-aqui", sobre = false)
+
+    @Test fun esconderAquiSobre() = alvoEsconder("esconder-aqui-sobre", sobre = true)
+
+    /** O alvo que aparece ao arrastar a pílula, pintado pelo `pintarAlvo` de verdade (em repouso e com o dedo nele). */
+    private fun alvoEsconder(nome: String, sobre: Boolean) {
+        val servico = Robolectric.buildService(BolhaService::class.java).create().get()
+        fun campo(n: String) = BolhaService::class.java.getDeclaredField(n).apply { isAccessible = true }
+        BolhaService::class.java.getDeclaredMethod("montar").apply { isAccessible = true }.invoke(servico)
+        BolhaService::class.java.getDeclaredMethod("pintarAlvo", java.lang.Boolean.TYPE)
+            .apply { isAccessible = true }.invoke(servico, sobre)
+        val alvo = campo("esconderAqui").get(servico) as TextView
+        alvo.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
+        alvo.layout(0, 0, alvo.measuredWidth, alvo.measuredHeight)
+        val dp = contexto.resources.displayMetrics.density
+        val aba = ilha(IlhaView.Modo.DITAR, aberta = false)
+        val abaY = 40 + alvo.height + (40 * dp).toInt() - aba.margem
+        salvarSobreApps("ilha-$nome", abaY + aba.janelaA + 40) {
+            it.centralizar(alvo, 40f)
+            it.centralizar(aba, abaY.toFloat())
+        }
+    }
+
     /** A legenda dos avisos é montada e colorida dentro do serviço: usa o `avisar` de verdade. */
-    private fun aviso(nome: String, texto: String, erro: Boolean) {
+    private fun aviso(nome: String, texto: String, erro: Boolean, desfaz: String? = null) {
         val servico = Robolectric.buildService(BolhaService::class.java).create().get()
         fun campo(n: String) = BolhaService::class.java.getDeclaredField(n).apply { isAccessible = true }
         BolhaService::class.java.getDeclaredMethod("montar").apply { isAccessible = true }.invoke(servico)
@@ -69,7 +94,8 @@ open class IlhaPrintTest {
         campo("abaVisivel").set(servico, true) // sem isso o aviso vira toast
         (campo("teclado").get(servico) as Rect).set(0, 1400, LARGURA, 2340)
         BolhaService::class.java.getDeclaredMethod("avisar", String::class.java, java.lang.Boolean.TYPE,
-            java.lang.Boolean.TYPE).apply { isAccessible = true }.invoke(servico, texto, erro, false)
+            java.lang.Boolean.TYPE, String::class.java).apply { isAccessible = true }
+            .invoke(servico, texto, erro, false, desfaz)
         val legenda = campo("legenda").get(servico) as TextView
         val dp = contexto.resources.displayMetrics.density
         val maxima = MeasureSpec.makeMeasureSpec(LARGURA - (32 * dp).toInt(), MeasureSpec.AT_MOST)

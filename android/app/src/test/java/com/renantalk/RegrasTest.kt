@@ -139,6 +139,34 @@ class RegrasTest {
         assertEquals("oi", Regras.textoDoCampo("oi", null, mostrandoDica = false))
         assertEquals("ok" to 2, Regras.inserir(Regras.textoDoCampo("Message", "Message", false), 7, 7, "ok"))
     }
+
+    @Test fun bolhaSomeSoNoAppEscondido() {
+        val escondidos = setOf("com.banco")
+        assertFalse(Regras.bolhaAparece("com.banco", escondidos, "com.renantalk"))
+        assertTrue(Regras.bolhaAparece("com.notas", escondidos, "com.renantalk"))
+        assertTrue(Regras.bolhaAparece(null, escondidos, "com.renantalk"))
+        assertTrue(Regras.bolhaAparece("", escondidos, "com.renantalk"))
+    }
+
+    @Test fun bolhaNuncaSomeNoProprioApp() {
+        assertTrue(Regras.bolhaAparece("com.renantalk", setOf("com.renantalk"), "com.renantalk"))
+        assertFalse(Regras.podeEsconder("com.renantalk", "com.renantalk"))
+    }
+
+    @Test fun soEscondeEmAppConhecido() {
+        assertTrue(Regras.podeEsconder("com.banco", "com.renantalk"))
+        assertFalse(Regras.podeEsconder(null, "com.renantalk"))
+        assertFalse(Regras.podeEsconder("", "com.renantalk"))
+    }
+
+    @Test fun dedoSobreOAlvoContaAFolga() {
+        // alvo em x 100..300, y 500..600, folga 20
+        assertTrue(Regras.sobreAlvo(200f, 550f, 100, 500, 200, 100, 20))
+        assertTrue(Regras.sobreAlvo(81f, 481f, 100, 500, 200, 100, 20))
+        assertTrue(Regras.sobreAlvo(320f, 620f, 100, 500, 200, 100, 20))
+        assertFalse(Regras.sobreAlvo(79f, 550f, 100, 500, 200, 100, 20))
+        assertFalse(Regras.sobreAlvo(200f, 621f, 100, 500, 200, 100, 20))
+    }
 }
 
 class TemposEMultipartTest {

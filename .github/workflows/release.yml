@@ -140,6 +140,12 @@ jobs:
         if: github.event_name == 'pull_request'
         working-directory: android
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      # prints pela JVM (ilha, alvo, avisos, tela): o emulador não prova o que depende de arrasto
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: prints-android
+          path: android/app/build/prints
       - name: Testar e compilar APK assinado
         if: github.event_name != 'pull_request'
         working-directory: android
