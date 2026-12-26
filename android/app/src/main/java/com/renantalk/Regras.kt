@@ -171,4 +171,24 @@ object Regras {
         val novo = antes + espaco + ditado + atual.substring(b)
         return novo to (a + espaco.length + ditado.length)
     }
+
+    /**
+     * A bolha aparece no app do campo em foco? Some só nos apps que o usuário escondeu. Sem pacote
+     * conhecido ela aparece (melhor sobrar que faltar), e no próprio RenanTalk sempre: é lá que
+     * fica o campo de teste e a lista para trazer a bolha de volta.
+     */
+    fun bolhaAparece(pacote: String?, escondidos: Set<String>, proprio: String): Boolean =
+        pacote.isNullOrEmpty() || pacote == proprio || pacote !in escondidos
+
+    /** Dá para esconder a bolha neste app? Precisa saber qual é, e nunca no próprio RenanTalk. */
+    fun podeEsconder(pacote: String?, proprio: String): Boolean =
+        !pacote.isNullOrEmpty() && pacote != proprio
+
+    /**
+     * O dedo está sobre o alvo "Esconder aqui"? O alvo é o retângulo (esquerda, topo, largura,
+     * altura) em pixels de tela; a folga aumenta a área para o dedo não precisar acertar a borda.
+     */
+    fun sobreAlvo(x: Float, y: Float, esquerda: Int, topo: Int, largura: Int, altura: Int, folga: Int): Boolean =
+        x >= esquerda - folga && x <= esquerda + largura + folga &&
+            y >= topo - folga && y <= topo + altura + folga
 }
