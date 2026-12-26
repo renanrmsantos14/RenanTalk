@@ -58,6 +58,16 @@ Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lóg
 6. "Novo código" no PC → o celular antigo para de chegar; ler o QR novo volta a funcionar.
 7. Desligar e ligar o RenanTalk do PC no meio do envio → o áudio volta sem parear de novo.
 
+## Esconder a aba num app
+Lista em `SharedPreferences("bolha")`, chave `escondidos` (pacotes). Regra em `Regras.bolhaAparece`/`podeEsconder`/`sobreAlvo` (`RegrasTest`).
+1. Sem aparelho: prints `ilha-esconder-aqui`, `ilha-esconder-aqui-sobre`, `ilha-aviso-desfazer` e a linha "Apps sem a aba" em `tela-tudo-pronto` (valor "2 apps"); no emulador, prints `11a-apps-sem-aba-vazio` e `11b-apps-sem-aba-um` (o app entra na lista por `ProvaChave --es esconder <pacote>`). O arrasto até o alvo **não** é provado no emulador: só no aparelho.
+2. Aparelho, no Mi Notas com o teclado aberto: arraste a pílula para o lado → aparece "Esconder aqui" acima dela, nada grava. Passe o dedo no alvo → ele inverte, a pílula esmaece e o celular vibra. Solte fora do alvo → a pílula fica onde soltou e nada é escondido.
+3. Arraste de novo e solte no alvo → a pílula some e aparece "Escondido neste app · Desfazer" em cima do teclado por 10 s. Toque no recado → a pílula volta na hora, na posição de antes do arrasto.
+4. Esconda de novo e espere os 10 s. Feche e abra o teclado no Mi Notas → sem pílula. Abra o teclado em outro app → a pílula aparece.
+5. RenanTalk → "Apps sem a aba" mostra "1 app" e o chip "Notas  ✕" (nome do app, não o pacote). Toque no chip → some da lista; de volta ao Mi Notas a pílula aparece.
+6. No campo de teste do próprio RenanTalk, arrastar a pílula **não** mostra o alvo (o app nunca se esconde de si mesmo).
+7. Falha conhecida a observar: app que não mostra o campo em foco à acessibilidade (banco, jogo) usa o pacote da janela ativa (não provado no aparelho); sem nenhum dos dois, o alvo não aparece; se o alvo não inverter com o dedo visivelmente em cima, o erro é de coordenada (`dedoNoAlvo`).
+
 ## Atalhos de segurar o ícone
 Aparecem depois de abrir o app uma vez na versão nova (são registrados na abertura).
 1. Segurar o ícone do RenanTalk → menu com "Mic PC · on/off" e "Acessib. · on/off", cada um com ícone próprio: círculo azul quando ligado, cinza riscado quando desligado. O estado tem que bater com o real (bolha e notificação do microfone).
