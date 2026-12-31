@@ -12,6 +12,7 @@ A transcrição usa o **Whisper large-v3 na Groq**, com ótima precisão em port
 | Soltou | Bipe e a luz pulsa do centro para as pontas enquanto transcreve. |
 | Pronto | O texto é colado com Ctrl + V e a área de transferência volta ao que era antes. |
 | Erro | Bipe grave e a luz apaga em vermelho. O motivo fica no log. |
+| Não ouviu sua voz | Bipe grave, luz vermelha e uma notificação com o microfone em uso. Troque em **Ajustes › Som › Microfone**. |
 
 - Segurando **Shift + Win** em vez de Ctrl + Win, você fala em português e o texto é colado em inglês (tradução pela IA de texto da Groq).
 - **Corrigir falando:** até 10 s depois de colar, segure **Alt + Win + C**, diga a mudança ("troca terça por quarta", "mais curto") e solte. O trecho colado é selecionado de volta e trocado no lugar pela IA de texto da Groq. Vale só para o último trecho, no mesmo programa e sem nada digitado no meio; fora disso, ou se a IA falhar, o campo fica como estava, a luz acende em vermelho e o motivo vai ao log. Em terminais não funciona.
@@ -19,7 +20,7 @@ A transcrição usa o **Whisper large-v3 na Groq**, com ótima precisão em port
 - Com o comando ligado (tela **Palavras › Comandos falados**; vem desligado), termine o ditado com **"aperta enter"**, sozinho ou depois de pontuação ("Pode mandar. Aperta enter."), para colar e mandar Enter. Só "aperta enter" manda o Enter sozinho.
 - No modo Revisado, frases curtas (até 6 palavras) sem autocorreção falada ("na verdade", "quer dizer") não passam pela IA: só ganham maiúscula, ponto e perdem "hã"/"hum".
 - Apertar outra tecla junto (ex.: Ctrl + Win + →) cancela o ditado e deixa o atalho do Windows funcionar.
-- Gravações muito curtas ou em silêncio são ignoradas (o Whisper costuma inventar texto quando recebe silêncio).
+- Gravações muito curtas são ignoradas. Em silêncio, nada é colado (o Whisper costuma inventar texto quando recebe silêncio) e, a partir de 1 s de gravação, o app avisa que não ouviu sua voz; a notificação aparece no máximo uma vez a cada 5 min por microfone.
 
 ## Microfone do celular (Windows)
 
