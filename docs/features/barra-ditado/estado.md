@@ -5,8 +5,8 @@
 - Fora do escopo: barra nova no Linux (a luz atual continua; a detecção nova vale lá também); trocar o serviço de transcrição.
 - Nível: 2 (PC e Android, vários fluxos)
 - Etapa: 5 de 7 Construir
-- Próximo passo: conferir o CI do Android (tarefa 2) e abrir a tarefa 3, barra no PC · sozinho
-- Branch e PR: feat/barra-ditado · ainda não
+- Próximo passo: merge do PR 60 (ok do Renan), provar C2, C4 e C6 no celular dele e abrir a tarefa 3, barra no PC (`app/luz.py`), em sessão nova
+- Branch e PR: feat/barra-ditado · https://github.com/renanrmsantos14/RenanTalk/pull/60 (tarefas 1 e 2)
 - Protótipo: A. Fita, com o número da A (`prototipo.html`; B e C recusadas)
 - Conceito: retorno do sistema · o áudio corre como uma fita e, ao enviar, a própria gravação fica na barra enquanto uma luz a percorre até virar texto
 - Direção: âncora na ilha atual do Android; cena: por cima de qualquer app, claro ou escuro; barra sempre escura com um azul de ação; assinatura: a gravação que vira carregamento. Inventário que continua: cor, posição, liga/desliga, bandeira do inglês, mãos livres
@@ -26,7 +26,7 @@
 | # | Tarefa | Depende de | Cenários (IDs da spec) | Modelo | Feita |
 |---|---|---|---|---|---|
 | 1 | Detecção, áudios guardados e reanálise no PC (`app/audio.py`, `app/ditado.pyw`) | — | C1, C3, C5 | sessão principal | 31/12/2026 |
-| 2 | Detecção, áudios guardados e reanálise no Android (`Regras.kt`, `BolhaService.kt`, `ConfigActivity.kt`) | — | C2, C4, C6 | sessão principal | |
+| 2 | Detecção, áudios guardados e reanálise no Android (`Regras.kt`, `BolhaService.kt`, `ConfigActivity.kt`) | — | C2, C4, C6 | sessão principal | código 31/12/2026; falta celular real |
 | 3 | Barra no PC (`app/luz.py`) (tela: design-ui) | 1 | C3, C7, C9, C10 | sessão principal | |
 | 4 | Barra no Android (`IlhaView.kt`) (tela: design-ui) | 2 | C4, C8, C9 | sessão principal | |
 | 5 | Seletor de microfone com nível e nome do celular (`app/ui/index.html`) (tela: design-ui) | — | C11 | sessão principal | |
