@@ -24,7 +24,7 @@ Prova o desenho e os textos; fluidez, som e ditado de verdade só no aparelho (r
 ## Roteiro
 1. Ache a bolha: `adb exec-out screencap -p > s.png` (fica sobre a barra do teclado).
 2. Zere as métricas: `adb shell dumpsys gfxinfo com.renantalk reset`.
-3. Segure em silêncio: `adb shell input swipe X Y X Y 2500`. Esperado: pílula "Ditar" (microfone azul) → ilha (✕, ondas azuis, relógio contando, ↑, contorno e halo azuis) → ao soltar, contorno da tela vermelho + aviso vermelho "Não ouvi voz. Fale mais perto." → volta à pílula "Ditar".
+3. Segure em silêncio: `adb shell input swipe X Y X Y 2500`. Esperado: pílula "Ditar" (microfone azul) → ilha (✕, ondas azuis, relógio contando, ↑, contorno e halo azuis) → ao soltar, contorno da tela vermelho + aviso vermelho "Não ouvi sua voz. Toque para reanalisar." → volta à pílula "Ditar". Tocar no aviso manda o mesmo áudio direto à transcrição; RenanTalk › Áudios não ouvidos passa a contar 1, com Compartilhar (zip) e Apagar todos.
 4. Logo depois: `adb shell dumpsys gfxinfo com.renantalk framestats` (guarda só os últimos 120 quadros por janela). Por janela, o intervalo entre `IntendedVsync` seguidos deve ficar em ~8,3 ms (120 Hz); travada = intervalo > 50 ms no abrir ou no soltar.
 5. `adb logcat -d -s RenanTalk` mostra `microfone abriu em N ms`.
 6. Vídeo, se precisar ver o movimento: `adb shell screenrecord --size 720x1600 --time-limit 10 /sdcard/b.mp4` (sem `--bit-rate`: o encoder do POCO falha com err=-38).
@@ -43,7 +43,7 @@ Lógica no CI (`RegrasTest.kt`): silêncio por tempo de voz (200 ms) e nova tent
 3. Modo avião, ditar → "Toque para reenviar"; religar a rede e tocar no aviso → o texto entra. Sem tocar, o aviso some em 10 s. Fechar e abrir o teclado antes disso traz o aviso de volta; depois de 5 min, não traz mais.
    No WhatsApp (conversa consigo mesmo, sem enviar a ninguém), com o aviso na tela, tocar no campo e no botão de enviar: o aviso não pode engolir o toque nem reenviar sem querer.
 4. Toque na bolha durante o ✓ começa outro ditado; durante "Escrevendo…", depois de 0,6 s, cancela (sem oferta de reenvio).
-5. Dizer "sim" e "ok" baixo → o texto entra (o corte é de 200 ms de voz; "Não ouvi voz" aqui é falha).
+5. Dizer "sim" e "ok" baixo → o texto entra (o corte é de 200 ms de voz; "Não ouvi sua voz" aqui é falha).
 6. Deixar gravando 5 min → envia sozinho. Perda do microfone no meio não se provoca com facilidade: só conferir se acontecer.
 
 ## Microfone do celular (com o PC na mesma rede)

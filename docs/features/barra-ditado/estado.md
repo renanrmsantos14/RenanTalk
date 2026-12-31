@@ -5,7 +5,7 @@
 - Fora do escopo: barra nova no Linux (a luz atual continua; a detecção nova vale lá também); trocar o serviço de transcrição.
 - Nível: 2 (PC e Android, vários fluxos)
 - Etapa: 5 de 7 Construir
-- Próximo passo: tarefa 2, detecção no Android · sozinho
+- Próximo passo: conferir o CI do Android (tarefa 2) e abrir a tarefa 3, barra no PC · sozinho
 - Branch e PR: feat/barra-ditado · ainda não
 - Protótipo: A. Fita, com o número da A (`prototipo.html`; B e C recusadas)
 - Conceito: retorno do sistema · o áudio corre como uma fita e, ao enviar, a própria gravação fica na barra enquanto uma luz a percorre até virar texto

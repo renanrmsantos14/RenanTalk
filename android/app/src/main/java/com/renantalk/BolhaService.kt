@@ -29,6 +29,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.service.quicksettings.TileService
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
@@ -44,8 +45,10 @@ import kotlin.math.abs
 class BolhaService : AccessibilityService() {
     private enum class Fase { OCIOSA, GRAVANDO, TRANSCREVENDO }
 
-    /** Áudio que não chegou à Groq, só em memória, com o aviso que oferece o reenvio. */
-    private class Pendente(val pcm: ByteArray, val gravarMs: Long, val aviso: String) {
+    /** Áudio que não virou texto, com o aviso que oferece tentar de novo: não chegou à Groq (só em memória) ou, com
+     *  `reanalise`, o app não ouviu voz (o áudio também fica em NaoOuvidos; `registro` é o arquivo). */
+    private class Pendente(val pcm: ByteArray, val gravarMs: Long, val aviso: String, val reanalise: Boolean = false) {
+        @Volatile var registro: File? = null
         private val criado = SystemClock.elapsedRealtime()
         /** Com o teclado fechado o áudio espera, mas não para sempre: ditado velho não cai em outro app. */
         fun venceu() = SystemClock.elapsedRealtime() - criado > VALIDADE_MS
@@ -295,7 +298,7 @@ class BolhaService : AccessibilityService() {
             aba.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(suave).start()
         } else wm.updateViewLayout(aba, pAba)
         if (legendaVisivel) posicionarLegenda()
-        else if (fase == Fase.OCIOSA) pendenteValido()?.let { avisar(it.aviso, reenvio = true) } // teclado voltou
+        else if (fase == Fase.OCIOSA) pendenteValido()?.takeIf { !it.reanalise }?.let { avisar(it.aviso, reenvio = true) } // teclado voltou
     }
 
     private fun esconderAba() {
@@ -601,13 +604,23 @@ class BolhaService : AccessibilityService() {
         val g = gravador.parar()
         when (Regras.decidir(g.pcm, g.duracaoS)) {
             Regras.Decisao.CURTO -> { voltar(); contorno.definir(ContornoView.Estado.PARADA); avisar("Segure a aba enquanto fala, ou toque para começar.") }
-            Regras.Decisao.SILENCIO -> { voltar(); avisar("Não ouvi voz. Fale mais perto.", erro = true) }
+            Regras.Decisao.SILENCIO -> naoOuvi(g.pcm, SystemClock.elapsedRealtime() - gravouRealEm, "a detecção não achou voz")
             Regras.Decisao.ENVIAR -> { enviar(g.pcm, SystemClock.elapsedRealtime() - gravouRealEm); return true }
         }
         return false
     }
 
-    private fun enviar(pcm: ByteArray, gravarMs: Long) {
+    /** Não achou fala: guarda o áudio para conferir a detecção e oferece mandar o mesmo áudio direto à transcrição. */
+    private fun naoOuvi(pcm: ByteArray, gravarMs: Long, motivo: String) {
+        val p = Pendente(pcm, gravarMs, "Não ouvi sua voz. Toque para reanalisar.", reanalise = true)
+        pendente = p
+        fundo.execute { p.registro = NaoOuvidos.guardar(this, pcm, motivo) }
+        voltar()
+        avisar(p.aviso, erro = true, reenvio = true)
+    }
+
+    /** `reanalise` = o áudio em que o app não tinha ouvido voz e a pessoa pediu para conferir. */
+    private fun enviar(pcm: ByteArray, gravarMs: Long, reanalise: Pendente? = null) {
         fase = Fase.TRANSCREVENDO
         enviouEm = SystemClock.uptimeMillis()
         val id = ++pedido
@@ -629,16 +642,21 @@ class BolhaService : AccessibilityService() {
                     formato = if (comFlac) "flac" else "wav"
                     tamanho = bytes.size
                     val (nome, mime) = Regras.nomeEMime(comFlac)
-                    Groq.transcrever(chave, bytes, nome, mime, prompt)
+                    Groq.transcrever(chave, bytes, nome, mime, prompt, reanalise != null)
                 }
             }
             val t2 = SystemClock.elapsedRealtime()
+            if (reanalise != null) resultado.onSuccess {
+                NaoOuvidos.anotar(reanalise.registro, if (Regras.semFala(it)) "sem fala" else "virou texto")
+            }
             principal.post {
                 if (id != pedido) return@post // cancelado
                 val c0 = SystemClock.elapsedRealtime()
                 resultado.onSuccess { texto ->
                     when {
-                        Regras.semFala(texto) -> { voltar(); avisar("Não entendi. Tente de novo.", erro = true) }
+                        Regras.semFala(texto) ->
+                            if (reanalise == null) naoOuvi(pcm, gravarMs, "a transcrição veio vazia")
+                            else { voltar(); avisar("Não achei fala nesse áudio. Dite de novo.", erro = true) }
                         !inserir(texto) -> { voltar(); contorno.definir(ContornoView.Estado.FIM); avisar("Texto copiado: cole no campo.") }
                         else -> { voltar(IlhaView.Modo.OK); contorno.definir(ContornoView.Estado.FIM) }
                     }
@@ -681,7 +699,7 @@ class BolhaService : AccessibilityService() {
         esconderLegenda()
         abrirIlha()
         mostrarContorno()
-        enviar(p.pcm, p.gravarMs)
+        enviar(p.pcm, p.gravarMs, p.takeIf { it.reanalise })
     }
 
     /** Fecha já a ilha que ainda estava recolhendo (✓ na tela), para aceitar o próximo toque. */

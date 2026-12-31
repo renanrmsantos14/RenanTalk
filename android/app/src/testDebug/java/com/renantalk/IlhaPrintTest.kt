@@ -56,7 +56,7 @@ open class IlhaPrintTest {
 
     @Test fun aviso() = aviso("aviso", "Cancelado.", erro = false)
 
-    @Test fun avisoErro() = aviso("aviso-erro", "Não ouvi voz. Fale mais perto.", erro = true)
+    @Test fun avisoErro() = aviso("aviso-erro", "Não ouvi sua voz. Toque para reanalisar.", erro = true)
 
     @Test fun avisoReenviar() = aviso("aviso-reenviar", "Sem conexão com a Groq. Toque para reenviar.", erro = true)
 

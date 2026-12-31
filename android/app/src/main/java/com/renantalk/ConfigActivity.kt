@@ -53,7 +53,9 @@ class ConfigActivity : Activity() {
     private lateinit var linhaVocab: Linha
     private lateinit var linhaChave: Linha
     private lateinit var linhaAcess: Linha
+    private lateinit var acoesNaoOuvidos: Fluxo
     private lateinit var linhaEscondidos: Linha
+    private lateinit var linhaNaoOuvidos: Linha
     private lateinit var linhaAtualizacao: Linha
     private lateinit var linhas: List<Linha>
     private lateinit var chaveCampo: EditText
@@ -97,12 +99,14 @@ class ConfigActivity : Activity() {
         montarAcessibilidade(linhaAcess)
         linhaEscondidos = Linha(this, "Apps sem a aba", ::alternar)
         montarEscondidos(linhaEscondidos)
+        linhaNaoOuvidos = Linha(this, "Áudios não ouvidos", ::alternar)
+        montarNaoOuvidos(linhaNaoOuvidos)
         linhaAtualizacao = Linha(this, "Atualização", ::alternar)
         montarAtualizacao(linhaAtualizacao)
-        linhas = listOf(linhaMic, linhaVocab, linhaChave, linhaAcess, linhaEscondidos, linhaAtualizacao)
+        linhas = listOf(linhaMic, linhaVocab, linhaChave, linhaAcess, linhaEscondidos, linhaNaoOuvidos, linhaAtualizacao)
         coluna.addView(filete().apply { (layoutParams as LinearLayout.LayoutParams).topMargin = px(20) })
         linhas.forEach { coluna.addView(it) }
-        coluna.addView(texto("O áudio de cada ditado vai só para a Groq transcrever; nada é gravado no aparelho. " +
+        coluna.addView(texto("O áudio de cada ditado vai só para a Groq transcrever. Só os áudios em que o app não ouviu voz ficam guardados, neste celular. " +
             "A chave fica cifrada pelo Android Keystore e não sai do celular.", 12f, R.color.apagado)
             .apply { setPadding(0, px(16), 0, 0) })
         rolagem = ScrollView(this).apply { addView(coluna); isFillViewport = true }
@@ -140,6 +144,7 @@ class ConfigActivity : Activity() {
         super.onResume()
         atualizarPassos()
         mostrarEscondidos() // a aba pode ter sido escondida num app enquanto esta tela estava fora
+        mostrarNaoOuvidos()
         MicService.aoMudar = { mostrarMicrofonePc() }
         mostrarMicrofonePc()
     }
@@ -511,6 +516,34 @@ class ConfigActivity : Activity() {
             })
         }
         if (pacotes.isEmpty()) listaEscondidos.addView(texto("Nenhum app escondido.", 13f, R.color.apagado))
+    }
+
+    // ---------- áudios não ouvidos ----------
+
+    private fun montarNaoOuvidos(linha: Linha) {
+        linha.bloco.addView(apoio("Quando o app diz “Não ouvi sua voz”, o áudio fica aqui: os últimos " +
+            "${NaoOuvidos.MAXIMO}, por até ${NaoOuvidos.DIAS} dias. Compartilhe para conferir a detecção."))
+        acoesNaoOuvidos = Fluxo(this, px(8), entre = 0)
+        acoesNaoOuvidos.addView(tecla("Compartilhar") { botao ->
+            botao.isEnabled = false // montar o zip pode demorar
+            Thread {
+                val envio = runCatching { NaoOuvidos.compartilhar(this) }
+                runOnUiThread {
+                    botao.isEnabled = true
+                    envio.mapCatching { startActivity(it) }.onFailure {
+                        Toast.makeText(this, "Não consegui preparar os áudios.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+        })
+        acoesNaoOuvidos.addView(tecla("Apagar todos") { NaoOuvidos.apagar(this); mostrarNaoOuvidos() })
+        linha.bloco.addView(acoesNaoOuvidos) // o onResume preenche
+    }
+
+    private fun mostrarNaoOuvidos() {
+        val quantos = NaoOuvidos.quantos(this)
+        linhaNaoOuvidos.valor.text = if (quantos == 0) "Nenhum" else "$quantos"
+        acoesNaoOuvidos.visibility = if (quantos == 0) View.GONE else View.VISIBLE
     }
 
     // ---------- microfone do PC ----------

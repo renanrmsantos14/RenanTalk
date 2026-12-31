@@ -37,6 +37,25 @@ class RegrasTest {
         assertEquals(Regras.Decisao.SILENCIO, Regras.decidir(fala(180), 1.0))
     }
 
+    private fun ruido(volume: Int) = IntArray(Regras.TAXA * 2) { (it * 7919 % (2 * volume + 1)) - volume }
+
+    @Test fun vozBaixaEmLugarQuietoEhEnviada() {
+        val som = ruido(20)
+        for (i in Regras.TAXA / 2 until Regras.TAXA) som[i] += if (i % 40 < 20) 250 else -250
+        assertEquals(Regras.Decisao.ENVIAR, Regras.decidir(pcm(*som), 2.0))
+    }
+
+    @Test fun ruidoConstanteEhSilencio() {
+        for (volume in listOf(5, 30, 300)) assertEquals(Regras.Decisao.SILENCIO, Regras.decidir(pcm(*ruido(volume)), 2.0))
+    }
+
+    @Test fun reanaliseSoDescartaOSegmentoEmQueOWhisperNaoConfia() {
+        val segmentos = listOf(Regras.Segmento("voz", 0.9, -0.3), Regras.Segmento(" eco", 0.9, -1.5))
+        assertEquals("", Regras.textoOuvido("voz eco", segmentos, false))
+        assertEquals("voz", Regras.textoOuvido("voz eco", segmentos, true))
+        assertEquals("oi", Regras.textoOuvido(" oi ", listOf(Regras.Segmento("oi", 0.1, -0.2)), false))
+    }
+
     /** Groq simulada: falha com os erros dados, na ordem, e depois responde. Devolve o que foi pedido. */
     private fun groq(vararg erros: IOException, comFlac: Boolean = true): Pair<Result<String>, List<Boolean>> {
         val pedidos = mutableListOf<Boolean>()

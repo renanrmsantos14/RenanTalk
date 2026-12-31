@@ -17,9 +17,10 @@ object Groq {
     class Erro(val codigo: Int, mensagem: String) : IOException(mensagem)
 
     /** audio = bytes do arquivo; nome/mime vêm de Regras.nomeEMime (audio.flac/audio/flac ou audio.wav/audio/wav). */
-    fun transcrever(chave: String, audio: ByteArray, nome: String, mime: String, prompt: String): String {
+    fun transcrever(chave: String, audio: ByteArray, nome: String, mime: String, prompt: String,
+                    reanalise: Boolean = false): String {
         val limite = UUID.randomUUID().toString().replace("-", "")
-        val campos = linkedMapOf("model" to MODELO, "language" to "pt", "temperature" to "0", "response_format" to "json")
+        val campos = linkedMapOf("model" to MODELO, "language" to "pt", "temperature" to "0", "response_format" to "verbose_json")
         if (prompt.isNotEmpty()) campos["prompt"] = prompt // contexto (não ordem) para grafar certo os termos
         val corpo = ByteArrayOutputStream(audio.size + 2048)
         for ((nome, valor) in campos) {
@@ -43,8 +44,13 @@ object Groq {
             con.outputStream.use { corpo.writeTo(it) }
             val codigo = con.responseCode
             if (codigo != 200) throw Erro(codigo, mensagemDeErro(codigo))
-            val json = con.inputStream.bufferedReader().use { it.readText() }
-            return JSONObject(json).getString("text").trim()
+            val json = JSONObject(con.inputStream.bufferedReader().use { it.readText() })
+            val lista = json.optJSONArray("segments")
+            val segmentos = (0 until (lista?.length() ?: 0)).map { i ->
+                val s = lista!!.getJSONObject(i)
+                Regras.Segmento(s.optString("text"), s.optDouble("no_speech_prob", 0.0), s.optDouble("avg_logprob", -9.0))
+            }
+            return Regras.textoOuvido(json.getString("text"), segmentos, reanalise)
         } finally {
             con.disconnect()
         }
