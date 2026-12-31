@@ -96,7 +96,7 @@ Para rodar do código-fonte: `py -3 -m pip install --user -r requirements.txt` e
 
 ## Privacidade
 
-O áudio de cada ditado é enviado à API da Groq para transcrição. O áudio nunca é gravado em disco. O texto de cada ditado fica guardado só neste computador, em `historico.db`, por 30 dias (depois é apagado sozinho); você pode ver, corrigir, excluir um item ou apagar tudo na aba Histórico. Nos modos com IA (Revisado, Formal, WhatsApp), no "Ei Renan" (que também envia o texto selecionado) e nos atalhos de traduzir e de corrigir falando, o texto transcrito também é enviado à Groq para ser reescrito; no modo Literal (padrão) o texto não sai do computador. O log registra só duração e tamanho do texto, nunca o conteúdo.
+O áudio de cada ditado é enviado à API da Groq para transcrição. O áudio não é gravado em disco, com uma exceção: quando o app diz "não ouvi sua voz", ele guarda aquele áudio só neste computador (`%APPDATA%\RenanTalk\nao-ouvidos`, os últimos 50, por até 30 dias), para dar para conferir a detecção. O texto de cada ditado fica guardado só neste computador, em `historico.db`, por 30 dias (depois é apagado sozinho); você pode ver, corrigir, excluir um item ou apagar tudo na aba Histórico. Nos modos com IA (Revisado, Formal, WhatsApp), no "Ei Renan" (que também envia o texto selecionado) e nos atalhos de traduzir e de corrigir falando, o texto transcrito também é enviado à Groq para ser reescrito; no modo Literal (padrão) o texto não sai do computador. O log registra só duração e tamanho do texto, nunca o conteúdo.
 
 ## Problemas comuns
 

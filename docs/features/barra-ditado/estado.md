@@ -4,15 +4,15 @@
 - Pronto quando: um ditado em voz baixa vira texto no PC e no celular, e um "não ouvi" mostra Reanalisar e deixa o áudio guardado no aparelho.
 - Fora do escopo: barra nova no Linux (a luz atual continua; a detecção nova vale lá também); trocar o serviço de transcrição.
 - Nível: 2 (PC e Android, vários fluxos)
-- Etapa: 4 de 7 Go
-- Próximo passo: responder o card do Go · com você
+- Etapa: 5 de 7 Construir
+- Próximo passo: tarefa 2, detecção no Android · sozinho
 - Branch e PR: feat/barra-ditado · ainda não
 - Protótipo: A. Fita, com o número da A (`prototipo.html`; B e C recusadas)
 - Conceito: retorno do sistema · o áudio corre como uma fita e, ao enviar, a própria gravação fica na barra enquanto uma luz a percorre até virar texto
 - Direção: âncora na ilha atual do Android; cena: por cima de qualquer app, claro ou escuro; barra sempre escura com um azul de ação; assinatura: a gravação que vira carregamento. Inventário que continua: cor, posição, liga/desliga, bandeira do inglês, mãos livres
-- Go: pendente
+- Go: 31/12/2026 23:25 por Renan (card)
 - PROD: ainda não (o merge na main publica a versão)
-- Atualizado: 31/12/2026 23:12
+- Atualizado: 31/12/2026 23:30
 
 ## Decisões
 | Data | Decisão | Por quê | Quem decidiu |
@@ -25,7 +25,7 @@
 ## Tarefas e provas
 | # | Tarefa | Depende de | Cenários (IDs da spec) | Modelo | Feita |
 |---|---|---|---|---|---|
-| 1 | Detecção, áudios guardados e reanálise no PC (`app/audio.py`, `app/ditado.pyw`) | — | C1, C3, C5 | sessão principal | |
+| 1 | Detecção, áudios guardados e reanálise no PC (`app/audio.py`, `app/ditado.pyw`) | — | C1, C3, C5 | sessão principal | 31/12/2026 |
 | 2 | Detecção, áudios guardados e reanálise no Android (`Regras.kt`, `BolhaService.kt`, `ConfigActivity.kt`) | — | C2, C4, C6 | sessão principal | |
 | 3 | Barra no PC (`app/luz.py`) (tela: design-ui) | 1 | C3, C7, C9, C10 | sessão principal | |
 | 4 | Barra no Android (`IlhaView.kt`) (tela: design-ui) | 2 | C4, C8, C9 | sessão principal | |

@@ -27,6 +27,11 @@ ARQS_PARAKEET = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "
 MARGEM_INI = int(0.25 * TAXA)  # amostras mantidas antes da primeira fala e depois da última
 MARGEM_FIM = int(0.4 * TAXA)
 SILENCIO_LONGO = 2 * TAXA  # silêncio entre falas maior que isso é encurtado antes do envio
+NIVEL_VAD = 0.25  # volume (0 a 1) a que a fala é levada antes do VAD
+GANHO_MAX = 100.0  # acima disso só sobra ruído de quantização
+LIMIAR_VAD = 0.5
+LIMIAR_DUVIDA = 0.25  # segunda escuta, quando a primeira achou menos que POUCA_FALA da gravação
+POUCA_FALA = 0.25
 PAUSA_MIN = int(0.3 * TAXA)  # silêncio entre falas que conta como pausa para cortar o pedaço
 
 _sherpa = None
@@ -76,21 +81,36 @@ def _amostras(pcm: bytes) -> np.ndarray:
     return np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
 
 
+def _nivelar(x: np.ndarray) -> np.ndarray:
+    """Cópia com o volume que o VAD espera: em microfone baixo ele não reconhece a voz que está lá. Só amplifica."""
+    x = x - x.mean()
+    pico = float(np.percentile(np.abs(x), 99.5))  # percentil: um estalo não decide o ganho
+    return np.clip(x * min(GANHO_MAX, max(1.0, NIVEL_VAD / max(pico, 1e-6))), -1.0, 1.0)
+
+
 def trechos_de_fala(pcm: bytes) -> list[tuple[int, int]] | None:
-    """[(início, fim)] em amostras de cada trecho com fala, pelo Silero VAD; None sem VAD disponível."""
+    """[(início, fim)] em amostras de cada trecho com fala, pelo Silero VAD; None sem VAD disponível. Se acha pouco
+    ou nada, ouve de novo com o limiar menor: com ruído, a primeira escuta pega só um pedaço e `aparar` cortaria a fala."""
+    trechos = _vad(pcm, LIMIAR_VAD)
+    if trechos is None or sum(fim - ini for ini, fim in trechos) >= POUCA_FALA * (len(pcm) // 2):
+        return trechos
+    return _vad(pcm, LIMIAR_DUVIDA) or trechos
+
+
+def _vad(pcm: bytes, limiar: float) -> list[tuple[int, int]] | None:
     so = sherpa()
     if so is None or not os.path.exists(ARQ_VAD) or not pcm:
         return None
     try:
         cfg = so.VadModelConfig()
         cfg.silero_vad.model = ARQ_VAD
-        cfg.silero_vad.threshold = 0.5
+        cfg.silero_vad.threshold = limiar
         cfg.silero_vad.min_silence_duration = 0.25
         cfg.silero_vad.min_speech_duration = 0.15
         cfg.silero_vad.max_speech_duration = 3600
         cfg.sample_rate = TAXA
         cfg.num_threads = 1
-        x = _amostras(pcm)
+        x = _nivelar(_amostras(pcm))
         vad = so.VoiceActivityDetector(cfg, buffer_size_in_seconds=len(x) / TAXA + 5)
         janela = cfg.silero_vad.window_size
         for i in range(0, len(x), janela):

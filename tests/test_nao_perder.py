@@ -4,6 +4,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import pathlib
 import sys
 import tempfile
 import threading
@@ -90,9 +91,13 @@ class Fluxo(unittest.TestCase):
         Conexao.criadas = []
         self.casador = ajustes.Casador()
         self.apertados, self.campo, self.logs = set(), [], []
+        d.nao_ouvido = None
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.audios = pasta.name
         self.bandeja = mock.MagicMock()
         for p in (
-            mock.patch.object(d, "LUZ"), mock.patch.object(d.plat, "bipe"), mock.patch.object(d, "bandeja", self.bandeja),
+            mock.patch.object(d.nao_ouvidos, "PASTA_AUDIOS", self.audios), mock.patch.object(d, "LUZ"), mock.patch.object(d.plat, "bipe"), mock.patch.object(d, "bandeja", self.bandeja),
             mock.patch.object(d, "log", side_effect=self.logs.append), mock.patch.object(d, "REPETIR_S", 0),
             mock.patch.object(d, "ler_chave", return_value="k"), mock.patch.object(d, "iniciar_fluxo"),
             mock.patch.object(d, "fluxo", mock.MagicMock()), mock.patch.object(d, "fila_volume"),
@@ -406,6 +411,65 @@ class Fluxo(unittest.TestCase):
         with mock.patch.object(self.d, "transcrever", return_value=""):
             self.d.transcrever_e_colar(AUDIO, 3.0)
         self.assertEqual((self.campo, len(self.avisos())), ([], 1))
+
+    def guardados(self):
+        return [json.loads(p.read_text("utf-8")) for p in sorted(pathlib.Path(self.audios).glob("*.json"))]
+
+    def test_sem_voz_guarda_o_audio_com_os_dados(self):
+        self.sem_voz(3.0)
+        dados, = self.guardados()
+        self.assertEqual((dados["microfone"], dados["duracao_s"]), ("Microfone X", 3.0))
+        self.assertIn("pico", dados)
+        self.assertEqual(len(os.listdir(self.audios)), 2)
+
+    def test_toque_curto_nao_guarda_audio(self):
+        self.sem_voz(0.6)
+        self.assertEqual(os.listdir(self.audios), [])
+
+    def test_reanalisar_manda_o_audio_inteiro_sem_passar_pela_deteccao(self):
+        d = self.d
+        self.sem_voz(3.0)
+        with mock.patch.object(d, "transcrever", return_value="oi mundo") as transcrever, \
+                mock.patch.object(d.som, "trechos_de_fala") as vad:
+            d.reanalisar()
+            self.assertTrue(ate(lambda: self.campo))
+            self.ocioso()
+        self.assertEqual(transcrever.call_args.args[0], AUDIO)
+        vad.assert_not_called()
+        self.assertIn("oi mundo", self.campo[0].lower())
+        self.assertEqual([g["reanalise"] for g in self.guardados()], ["virou texto"])
+        self.assertIsNone(d.nao_ouvido)
+
+    def test_reanalise_ainda_vazia_avisa_e_nao_guarda_de_novo(self):
+        d = self.d
+        self.sem_voz(3.0)
+        with mock.patch.object(d, "transcrever", return_value=""):
+            d.reanalisar()
+            self.assertTrue(ate(lambda: len(self.avisos()) == 2))
+            self.ocioso()
+        self.assertEqual([g["reanalise"] for g in self.guardados()], ["sem fala"])
+
+    def test_reanalisar_sem_nada_avisa(self):
+        self.d.reanalisar()
+        self.assertTrue(ate(lambda: self.avisos()))
+        self.assertEqual(self.campo, [])
+
+    def test_audios_guardados_tem_limite_de_quantidade_e_de_dias(self):
+        n = self.d.nao_ouvidos
+        velho = pathlib.Path(self.audios, "2020-01-01_00-00-00-000.json")
+        velho.write_text("{}", "utf-8")
+        with mock.patch.object(n, "MAXIMO", 2):
+            for _ in range(4):
+                n.guardar(AUDIO)
+                time.sleep(0.003)
+        self.assertFalse(velho.exists())
+        self.assertEqual(len(self.guardados()), 2)
+
+    def test_reanalise_so_descarta_o_segmento_em_que_o_whisper_nao_confia(self):
+        resposta = {"text": "voz eco", "segments": [{"text": "voz", "no_speech_prob": 0.9, "avg_logprob": -0.3},
+                                                    {"text": " eco", "no_speech_prob": 0.9, "avg_logprob": -1.5}]}
+        self.assertEqual(self.d.texto_ouvido(resposta), "")
+        self.assertEqual(self.d.texto_ouvido(resposta, True), "voz")
 
     # ---- P4: atualização
     def test_reinicia_so_depois_de_colar(self):

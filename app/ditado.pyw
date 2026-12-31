@@ -30,6 +30,7 @@ import corrigir
 import escrita
 import fila
 import historico
+import nao_ouvidos
 import pedacos
 import rede
 import substituicoes
@@ -52,6 +53,7 @@ MINIMO_S = 0.4  # gravações mais curtas são ignoradas (toque acidental)
 TOQUE_S = 0.3  # apertou e soltou em menos que isso: é um toque, não um ditado
 DOIS_TOQUES_S = 0.7  # o segundo toque começou até esse tempo depois do primeiro
 SEM_FALA = 0.8  # no_speech_prob acima disso: o segmento não é colado
+TEXTO_DUVIDOSO = -1.0  # avg_logprob abaixo disso: o Whisper não confia no próprio texto (corte do Whisper original)
 LIMITE_TRAVADO_S = 600  # esqueceu travado: encerra sozinho em 10 min
 TECLAS_S = 10  # teclas do atalho apertadas por mais que isso depois da gravação: desiste de colar e avisa
 ECO_S = 0.15  # o Ctrl+V do próprio app ainda chega ao listener até esse tempo depois de mandado
@@ -94,7 +96,17 @@ class Pendente:
     desde: float = field(default_factory=time.monotonic)
 
 
+@dataclass
+class NaoOuvido:
+    """Último ditado em que o app não achou voz, para reanalisar. `registro` é o áudio guardado por nao_ouvidos."""
+    audio: bytes
+    duracao: float
+    em_ingles: bool
+    registro: str | None
+
+
 pendente: Pendente | None = None  # só o último que falhou
+nao_ouvido: NaoOuvido | None = None
 reenviando = False
 reiniciando = False  # a versão nova vai abrir: não começa outro ditado
 
@@ -238,19 +250,27 @@ def nome_do_microfone() -> str:
         return ""
 
 
-def nao_ouvi(duracao: float, reenvio: bool = False) -> None:
+def nao_ouvi(duracao: float, reenvio: bool = False, audio: bytes = b"", motivo: str = "",
+             tipo_atual: str = "iniciar") -> None:
     """Gravou e não achou fala: luz vermelha, bipe grave e o microfone em uso, em vez de só apagar a luz.
-    No reenvio a pessoa pediu o texto: avisa sempre, e sem o microfone, que pode não ser mais o que gravou."""
+    No reenvio a pessoa pediu o texto: avisa sempre, e sem o microfone, que pode não ser mais o que gravou.
+    Com `audio`, guarda a gravação e deixa pronta para `reanalisar` (menos a instrução do corrigir, que não é texto)."""
+    global nao_ouvido
     if duracao < SEM_VOZ_S and not reenvio:
         luz_pronta()
         return
+    nome = "" if reenvio else nome_do_microfone()
+    if audio:
+        registro = nao_ouvidos.guardar(audio, microfone=nome, duracao_s=round(duracao, 1), motivo=motivo, tipo=tipo_atual)
+        if tipo_atual != "corrigir":
+            nao_ouvido = NaoOuvido(audio, duracao, tipo_atual == "traduzir", registro)
     if not gravando and len(vezes) <= 1:  # senão a luz e o bipe são do outro ditado
         falhar("sem voz: nada para colar")
     if reenvio:
         avisar("Não ouvi sua voz", "O ditado guardado não tem fala: dite de novo.", sempre=True)
         return
-    nome = nome_do_microfone()
-    avisar("Não ouvi sua voz", (f"Microfone em uso: {nome}. " if nome else "") + "Troque em Ajustes › Som › Microfone.",
+    avisar("Não ouvi sua voz", (f"Microfone em uso: {nome}. " if nome else "")
+           + "Se você falou, use “Reanalisar último áudio” no menu do ícone. Para trocar: Ajustes › Som › Microfone.",
            chave=f"sem voz: {nome}")  # trocou de microfone e seguiu sem voz: avisa de novo, com o novo
 
 
@@ -510,7 +530,7 @@ def encaminhar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float
     trechos = som.trechos_de_fala(resto)
     if not (f and f.pedacos) and not som.tem_voz(resto, trechos):
         log("ignorado: sem voz")  # o Whisper inventa texto quando recebe silêncio
-        nao_ouvi(duracao)
+        nao_ouvi(duracao, audio=gravado, motivo="a detecção não achou voz", tipo_atual=tipo_atual)
         return
     if not gravando:  # já começou outro ditado: a luz é dele
         LUZ.definir("proc")
@@ -545,7 +565,7 @@ def prompt(contexto: str = "") -> str:
     return f"{vocab} {contexto}".strip()
 
 
-def transcrever(pcm: bytes, contexto: str = "", info: dict | None = None) -> str:
+def transcrever(pcm: bytes, contexto: str = "", info: dict | None = None, reanalise: bool = False) -> str:
     """Whisper da Groq, com uma nova tentativa em falha passageira; com o modelo offline baixado, o Parakeet no próprio
     PC. `info` recebe formato, bytes, se tentou de novo e se foi offline, para a linha de tempos."""
     info = {} if info is None else info
@@ -575,13 +595,15 @@ def transcrever(pcm: bytes, contexto: str = "", info: dict | None = None) -> str
             log(f"{rede.motivo(e)}: transcrevendo offline")
             info["offline"] = True
             return som.transcrever_offline(pcm)
-    return texto_ouvido(json.loads(resposta))
+    return texto_ouvido(json.loads(resposta), reanalise)
 
 
-def texto_ouvido(resposta: dict) -> str:
-    """O texto sem os segmentos que o próprio Whisper marca como provável silêncio (é onde ele inventa frases)."""
+def texto_ouvido(resposta: dict, reanalise: bool = False) -> str:
+    """O texto sem os segmentos que o próprio Whisper marca como provável silêncio (é onde ele inventa frases). Na
+    reanálise a pessoa garante que falou: só sai o segmento em que ele também não confia no texto."""
     segmentos = resposta.get("segments") or []
-    ficam = [s for s in segmentos if s.get("no_speech_prob", 0) <= SEM_FALA]
+    ficam = [s for s in segmentos if s.get("no_speech_prob", 0) <= SEM_FALA
+             or (reanalise and s.get("avg_logprob", -9) > TEXTO_DUVIDOSO)]
     if len(ficam) == len(segmentos):  # nada a descartar (ou resposta sem segmentos): o texto como veio
         return resposta["text"].strip()
     log(f"descartado(s) {len(segmentos) - len(ficam)} de {len(segmentos)} segmento(s) sem fala")
@@ -609,14 +631,18 @@ def nao_transcrito(e: Exception, audio: bytes, duracao: float, em_ingles: bool, 
 
 def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = False,
                         f: pedacos.Fatiador | None = None, trechos=None, soltou: float | None = None,
-                        vez: object | None = None, reenvio: bool = False, marcas: dict | None = None) -> None:
+                        vez: object | None = None, reenvio: bool = False, marcas: dict | None = None,
+                        reanalise: NaoOuvido | None = None) -> None:
     soltou = soltou or time.time()
     vez = vez or vezes.entrar()
     info: dict = {}
     marcas = {} if marcas is None else marcas  # parar() já marcou a parada do microfone
     entregue = False  # já mexeu no campo: reenviar colaria duas vezes
     try:
-        if f:
+        if reanalise:
+            texto = transcrever(audio, info=info, reanalise=True)  # inteiro, sem passar pela detecção que errou
+            nao_ouvidos.anotar(reanalise.registro, "virou texto" if texto else "sem fala")
+        elif f:
             texto = f.concluir(audio, trechos, info)  # os pedaços já enviados usam este mesmo transcrever()
         else:
             texto = transcrever(som.aparar(audio, trechos), info=info)
@@ -652,7 +678,8 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
             falhar("não colou: teclas do atalho apertadas ou área de transferência ocupada")
             avisar("Não consegui colar o ditado", "Use “Colar último ditado” para colar de novo.")
         elif not texto:  # o Whisper não achou fala, ou só devolveu a frase que inventa no silêncio
-            nao_ouvi(duracao, reenvio)
+            nao_ouvi(duracao, reenvio, b"" if reanalise else audio, "a transcrição veio vazia",
+                     "traduzir" if em_ingles else "iniciar")
         else:
             luz_pronta()  # antes de gravar: banco travado ou recálculo das sugestões não atrasam a luz
         if colado:
@@ -760,6 +787,30 @@ def reenviar() -> bool:
     finally:
         reenviando = False
     return True
+
+
+def reanalisar(atraso: float = 0.0) -> None:
+    """Manda de novo, inteiro e direto para a transcrição, o último áudio em que o app não achou voz."""
+    def fazer() -> None:
+        global nao_ouvido, reenviando
+        if atraso:
+            time.sleep(atraso)
+        with trava:
+            if gravando or reiniciando or reenviando:
+                return
+            n, nao_ouvido = nao_ouvido, None
+            reenviando = n is not None
+        if n is None:
+            avisar("Nada para reanalisar", "Nenhum ditado ficou sem voz desde que o RenanTalk abriu.", sempre=True)
+            return
+        try:
+            log(f"reanalisando o áudio sem voz ({n.duracao:.1f}s)")
+            LUZ.definir("proc")
+            transcrever_e_colar(n.audio, n.duracao, n.em_ingles, reenvio=True, reanalise=n)
+        finally:
+            reenviando = False
+
+    threading.Thread(target=fazer, daemon=True).start()
 
 
 def colar_ultimo(atraso: float = 0.0) -> None:
@@ -879,7 +930,8 @@ if __name__ == "__main__":
     versao = atualizador.versao_texto()
     log(f"iniciado v{versao} ({sys.platform})")
     bandeja = plat.Bandeja(ao_sair=sair, ao_atualizar=atualizar, versao=versao,
-                           ao_colar=lambda: colar_ultimo(0.35))  # pelo menu: espera o foco voltar
+                           ao_colar=lambda: colar_ultimo(0.35),
+                           ao_reanalisar=lambda: reanalisar(0.35))  # pelo menu: espera o foco voltar
     if not ler_chave():
         bandeja.abrir_configuracoes("key")
     elif "--janela" in sys.argv:  # reiniciado por uma atualização com a janela aberta: reabre em Sobre

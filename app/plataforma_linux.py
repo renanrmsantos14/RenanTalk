@@ -489,8 +489,9 @@ class Luz:
 
 # ---------- bandeja ----------
 class Bandeja:
-    def __init__(self, ao_sair, ao_atualizar, versao: str, ao_colar=None) -> None:
+    def __init__(self, ao_sair, ao_atualizar, versao: str, ao_colar=None, ao_reanalisar=None) -> None:
         self.ao_sair, self.ao_atualizar, self.versao, self.ao_colar = ao_sair, ao_atualizar, versao, ao_colar
+        self.ao_reanalisar = ao_reanalisar
         menu = Gtk.Menu()
 
         def item(rotulo: str, acao=None, negrito: bool = False, icone: str | None = None) -> None:
@@ -513,6 +514,7 @@ class Bandeja:
         menu.append(Gtk.SeparatorMenuItem())
         item("Configurações…", self._abrir_em_fundo, negrito=True, icone="preferences-system")
         item("Colar último ditado", lambda: self.ao_colar and self.ao_colar(), icone="edit-paste")
+        item("Reanalisar último áudio", lambda: self.ao_reanalisar and self.ao_reanalisar(), icone="edit-redo")
         item("Procurar atualização",
              lambda: threading.Thread(target=self.ao_atualizar, args=(True,), daemon=True).start(), icone="view-refresh")
         item("Ver log", lambda: abrir(ARQ_LOG), icone="text-x-generic")
