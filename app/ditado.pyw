@@ -58,6 +58,7 @@ ECO_S = 0.15  # o Ctrl+V do próprio app ainda chega ao listener até esse tempo
 VEZ_S = LIMITE_TRAVADO_S + 180  # ditado anterior travado: o seguinte cola mesmo assim
 REPETIR_S = 1  # espera antes de tentar a Groq de novo
 PRESO_S = 1.5  # nenhum modificador apertado de verdade por esse tempo: o "atalho segurado" é um key-up perdido
+SEM_VOZ_S = 1.0  # sem voz em gravação mais curta que isso é toque acidental: não avisa
 AVISO_S = 300  # a mesma notificação de erro aparece no máximo uma vez nesse tempo
 
 bandeja = None
@@ -75,7 +76,7 @@ trava = threading.Lock()
 trava_teclas = threading.Lock()  # colar, Enter, copiar a seleção e trocar o trecho: um de cada vez
 fim_teclas = 0.0  # monotonic do fim da última ação que mandou teclas
 vezes = fila.Fila()  # os textos saem na ordem em que foram ditados
-avisados: dict[str, float] = {}  # motivo do erro -> monotonic da última notificação
+avisados: dict[str, float] = {}  # motivo do erro (ou chave do aviso) -> monotonic da última notificação
 # Uma thread só para abaixar e restaurar o volume dos outros apps: mantém a ordem, não segura o hook do teclado
 # e, no Windows, as sessões de áudio (COM) são usadas na mesma thread em que foram lidas.
 fila_volume = concurrent.futures.ThreadPoolExecutor(max_workers=1)
@@ -209,12 +210,14 @@ def falhar(mensagem: str) -> None:
     plat.bipe(300, 250)
 
 
-def avisar(motivo: str, detalhe: str = "", sempre: bool = False) -> None:
-    """Notificação com o motivo do erro: uma por motivo a cada AVISO_S, para não virar uma por ditado."""
+def avisar(motivo: str, detalhe: str = "", sempre: bool = False, chave: str = "") -> None:
+    """Notificação com o motivo do erro: uma por motivo a cada AVISO_S, para não virar uma por ditado. `chave` separa
+    casos do mesmo motivo (ex.: outro microfone)."""
     agora = time.monotonic()
-    if bandeja is None or (not sempre and agora - avisados.get(motivo, -AVISO_S) < AVISO_S):
+    chave = chave or motivo
+    if bandeja is None or (not sempre and agora - avisados.get(chave, -AVISO_S) < AVISO_S):
         return
-    avisados[motivo] = agora
+    avisados[chave] = agora
     try:
         bandeja.notificar(f"{motivo}. {detalhe}".strip())
     except Exception as e:  # noqa: BLE001 - sem notificação ficam a luz, o bipe e o log
@@ -225,6 +228,30 @@ def luz_pronta() -> None:
     """Terminou: apaga a luz, a não ser que outro ditado esteja gravando ou na fila (a luz já é dele)."""
     if not gravando and len(vezes) <= 1:
         LUZ.definir("done")
+
+
+def nome_do_microfone() -> str:
+    """O microfone que gravou, como aparece nos ajustes; vazio se não der para saber."""
+    try:
+        return sd.query_devices(fluxo.device)["name"]
+    except Exception:  # noqa: BLE001 - fluxo fechado ou dispositivo que sumiu: o aviso sai sem o nome
+        return ""
+
+
+def nao_ouvi(duracao: float, reenvio: bool = False) -> None:
+    """Gravou e não achou fala: luz vermelha, bipe grave e o microfone em uso, em vez de só apagar a luz.
+    No reenvio a pessoa pediu o texto: avisa sempre, e sem o microfone, que pode não ser mais o que gravou."""
+    if duracao < SEM_VOZ_S and not reenvio:
+        luz_pronta()
+        return
+    if not gravando and len(vezes) <= 1:  # senão a luz e o bipe são do outro ditado
+        falhar("sem voz: nada para colar")
+    if reenvio:
+        avisar("Não ouvi sua voz", "O ditado guardado não tem fala: dite de novo.", sempre=True)
+        return
+    nome = nome_do_microfone()
+    avisar("Não ouvi sua voz", (f"Microfone em uso: {nome}. " if nome else "") + "Troque em Ajustes › Som › Microfone.",
+           chave=f"sem voz: {nome}")  # trocou de microfone e seguiu sem voz: avisa de novo, com o novo
 
 
 def recusar(motivo: str) -> None:
@@ -483,7 +510,7 @@ def encaminhar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float
     trechos = som.trechos_de_fala(resto)
     if not (f and f.pedacos) and not som.tem_voz(resto, trechos):
         log("ignorado: sem voz")  # o Whisper inventa texto quando recebe silêncio
-        luz_pronta()
+        nao_ouvi(duracao)
         return
     if not gravando:  # já começou outro ditado: a luz é dele
         LUZ.definir("proc")
@@ -624,6 +651,8 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
         if colado and not colado.colou:
             falhar("não colou: teclas do atalho apertadas ou área de transferência ocupada")
             avisar("Não consegui colar o ditado", "Use “Colar último ditado” para colar de novo.")
+        elif not texto:  # o Whisper não achou fala, ou só devolveu a frase que inventa no silêncio
+            nao_ouvi(duracao, reenvio)
         else:
             luz_pronta()  # antes de gravar: banco travado ou recálculo das sugestões não atrasam a luz
         if colado:

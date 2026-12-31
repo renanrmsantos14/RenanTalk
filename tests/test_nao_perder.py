@@ -368,6 +368,45 @@ class Fluxo(unittest.TestCase):
             self.ocioso()
         self.assertEqual((self.avisos(), self.d.pendente), ([], None))
 
+    # ---- gravou, mas não ouviu ninguém
+    def sem_voz(self, duracao, microfone="Microfone X"):
+        d = self.d
+        with mock.patch.object(d, "fluxo", mock.MagicMock(device=3)), mock.patch.object(d, "falhar") as falhar, \
+                mock.patch.object(d.sd, "query_devices", return_value={"name": microfone}), \
+                mock.patch.object(d.som, "trechos_de_fala", return_value=[]):
+            d.encaminhar(AUDIO, None, "iniciar", 0.0, duracao, duracao, object(), {})
+        return falhar.called
+
+    def test_sem_voz_avisa_com_o_microfone_em_uso(self):
+        self.assertTrue(self.sem_voz(3.0))
+        self.assertEqual(self.campo, [])
+        self.assertEqual(len(self.avisos()), 1)
+        self.assertIn("Microfone X", str(self.avisos()[0]))
+
+    def test_toque_curto_sem_voz_nao_avisa(self):
+        self.assertFalse(self.sem_voz(0.6))
+        self.assertEqual(self.avisos(), [])
+
+    def test_trocou_de_microfone_e_seguiu_sem_voz_avisa_de_novo(self):
+        for microfone in ("Microfone X", "Microfone X", "Microfone Y"):
+            self.sem_voz(3.0, microfone)
+        self.assertEqual(len(self.avisos()), 2)
+        self.assertIn("Microfone Y", str(self.avisos()[1]))
+
+    def test_reenvio_sem_fala_sempre_avisa_e_nao_culpa_o_microfone(self):
+        d = self.d
+        self.sem_voz(3.0)  # o aviso do ditado não silencia o do reenvio
+        d.pendente = d.Pendente(AUDIO, 0.6, False)
+        with mock.patch.object(d, "transcrever", return_value=""):
+            self.assertTrue(d.reenviar())
+        self.assertEqual(len(self.avisos()), 2)
+        self.assertNotIn("Microfone", str(self.avisos()[1]))
+
+    def test_transcricao_vazia_avisa(self):
+        with mock.patch.object(self.d, "transcrever", return_value=""):
+            self.d.transcrever_e_colar(AUDIO, 3.0)
+        self.assertEqual((self.campo, len(self.avisos())), ([], 1))
+
     # ---- P4: atualização
     def test_reinicia_so_depois_de_colar(self):
         d, liberar, ordem = self.d, threading.Event(), []
