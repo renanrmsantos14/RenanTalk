@@ -46,22 +46,28 @@ object NaoOuvidos {
         runCatching { json.writeText(JSONObject(json.readText()).put("reanalise", reanalise).toString()) }
     }
 
-    /** Fica com os últimos MAXIMO, de até DIAS dias. */
-    private fun limpar(ctx: Context) {
-        val limite = System.currentTimeMillis() - DIAS * 86_400_000L
+    private fun zip(ctx: Context) = File(ctx.cacheDir, "compartilhar/renantalk-nao-ouvidos.zip")
+
+    /** Fica com os últimos MAXIMO, de até DIAS dias pela data do nome. A cópia compartilhada dura um dia. */
+    @Synchronized
+    fun limpar(ctx: Context) {
+        val agora = System.currentTimeMillis()
+        val limite = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(agora - DIAS * 86_400_000L))
+        if (zip(ctx).lastModified() < agora - 86_400_000L) zip(ctx).delete()
         val todos = dados(ctx)
-        todos.filterIndexed { i, f -> todos.size - i > MAXIMO || f.lastModified() < limite }.forEach { json ->
+        todos.filterIndexed { i, f -> todos.size - i > MAXIMO || f.name.take(10) < limite }.forEach { json ->
             for (ext in listOf("flac", "wav", "json")) File(json.parentFile, "${json.nameWithoutExtension}.$ext").delete()
         }
     }
 
     @Synchronized
-    fun apagar(ctx: Context) { pasta(ctx).deleteRecursively() }
+    fun apagar(ctx: Context) { pasta(ctx).deleteRecursively(); zip(ctx).delete() }
 
     /** Um zip com tudo, para a folha de compartilhar do Android. Chame fora da thread da tela. */
     @Synchronized
     fun compartilhar(ctx: Context): Intent {
-        val zip = File(ctx.cacheDir, "compartilhar/renantalk-nao-ouvidos.zip").apply { parentFile!!.mkdirs() }
+        limpar(ctx)
+        val zip = zip(ctx).apply { parentFile!!.mkdirs() }
         ZipOutputStream(zip.outputStream().buffered()).use { saida ->
             pasta(ctx).listFiles().orEmpty().sortedBy { it.name }.forEach { f ->
                 saida.putNextEntry(ZipEntry(f.name))

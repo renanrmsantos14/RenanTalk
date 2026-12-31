@@ -269,8 +269,9 @@ def nao_ouvi(duracao: float, reenvio: bool = False, audio: bytes = b"", motivo: 
     if reenvio:
         avisar("Não ouvi sua voz", "O ditado guardado não tem fala: dite de novo.", sempre=True)
         return
-    avisar("Não ouvi sua voz", (f"Microfone em uso: {nome}. " if nome else "")
-           + "Se você falou, use “Reanalisar último áudio” no menu do ícone. Para trocar: Ajustes › Som › Microfone.",
+    tentar = "" if tipo_atual == "corrigir" else "Se você falou, use “Reanalisar último áudio” no menu do ícone. "
+    avisar("Não ouvi sua voz", (f"Microfone em uso: {nome}. " if nome else "") + tentar
+           + "Para trocar: Ajustes › Som › Microfone.",
            chave=f"sem voz: {nome}")  # trocou de microfone e seguiu sem voz: avisa de novo, com o novo
 
 
@@ -620,8 +621,17 @@ def guardar(audio: bytes, duracao: float, em_ingles: bool, reenvio: bool = False
         pendente = Pendente(audio, duracao, em_ingles)
 
 
-def nao_transcrito(e: Exception, audio: bytes, duracao: float, em_ingles: bool, reenvio: bool = False) -> None:
-    """O ditado não virou texto: guarda o áudio em memória para reenviar e diz o motivo."""
+def nao_transcrito(e: Exception, audio: bytes, duracao: float, em_ingles: bool, reenvio: bool = False,
+                   reanalise: NaoOuvido | None = None) -> None:
+    """O ditado não virou texto: guarda o áudio em memória para reenviar e diz o motivo. A reanálise que falhou volta
+    para "Reanalisar último áudio": pelo reenvio comum, a detecção recusaria o áudio de novo."""
+    global nao_ouvido
+    if audio and reanalise:
+        with trava:
+            nao_ouvido = nao_ouvido or reanalise  # um "não ouvi" que veio depois é o mais recente
+        falhar(f"erro: {e!r}")
+        avisar(rede.motivo(e), "O áudio continua guardado: use “Reanalisar último áudio” para tentar de novo.", sempre=True)
+        return
     if audio:
         guardar(audio, duracao, em_ingles, reenvio)
     falhar(f"erro: {e!r}")
@@ -687,7 +697,7 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
                                          original=texto)  # nunca levanta
     except Exception as e:  # noqa: BLE001 - qualquer falha vira log, luz vermelha, bipe grave e notificação
         info["erro"] = type(e).__name__
-        nao_transcrito(e, b"" if entregue else audio, duracao, em_ingles, reenvio)
+        nao_transcrito(e, b"" if entregue else audio, duracao, em_ingles, reenvio, reanalise)
     finally:
         vezes.sair(vez)
         log(linha_tempos(duracao, soltou, marcas, info))
@@ -805,7 +815,8 @@ def reanalisar(atraso: float = 0.0) -> None:
             return
         try:
             log(f"reanalisando o áudio sem voz ({n.duracao:.1f}s)")
-            LUZ.definir("proc")
+            if not gravando:  # já começou outro ditado: a luz é dele
+                LUZ.definir("proc")
             transcrever_e_colar(n.audio, n.duracao, n.em_ingles, reenvio=True, reanalise=n)
         finally:
             reenviando = False
@@ -929,6 +940,7 @@ if __name__ == "__main__":
     atualizador.limpar_antigos()
     versao = atualizador.versao_texto()
     log(f"iniciado v{versao} ({sys.platform})")
+    threading.Thread(target=nao_ouvidos.limpar, daemon=True).start()  # os 30 dias valem mesmo sem outro "não ouvi"
     bandeja = plat.Bandeja(ao_sair=sair, ao_atualizar=atualizar, versao=versao,
                            ao_colar=lambda: colar_ultimo(0.35),
                            ao_reanalisar=lambda: reanalisar(0.35))  # pelo menu: espera o foco voltar

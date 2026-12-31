@@ -28,12 +28,15 @@ def _apagar(base: str) -> None:
 
 
 def limpar() -> None:
-    """Fica com os últimos MAXIMO, de até DIAS dias."""
-    limite = time.strftime("%Y-%m-%d", time.localtime(time.time() - DIAS * 86400))
-    todas = _gravacoes()
-    for i, base in enumerate(todas):
-        if len(todas) - i > MAXIMO or os.path.basename(base)[:10] < limite:
-            _apagar(base)
+    """Fica com os últimos MAXIMO, de até DIAS dias. Nunca levanta."""
+    try:
+        limite = time.strftime("%Y-%m-%d", time.localtime(time.time() - DIAS * 86400))
+        todas = _gravacoes()
+        for i, base in enumerate(todas):
+            if len(todas) - i > MAXIMO or os.path.basename(base)[:10] < limite:
+                _apagar(base)
+    except OSError as e:  # arquivo aberto em outro programa: sai na próxima limpeza
+        log(f"limpeza dos áudios não ouvidos falhou ({type(e).__name__})")
 
 
 def guardar(pcm: bytes, **dados) -> str | None:

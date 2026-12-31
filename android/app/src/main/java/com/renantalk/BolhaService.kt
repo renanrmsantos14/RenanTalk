@@ -49,6 +49,8 @@ class BolhaService : AccessibilityService() {
      *  `reanalise`, o app não ouviu voz (o áudio também fica em NaoOuvidos; `registro` é o arquivo). */
     private class Pendente(val pcm: ByteArray, val gravarMs: Long, val aviso: String, val reanalise: Boolean = false) {
         @Volatile var registro: File? = null
+        /** O aviso já apareceu com a aba na tela: a reanálise não insiste a cada vez que o teclado abre. */
+        var visto = false
         private val criado = SystemClock.elapsedRealtime()
         /** Com o teclado fechado o áudio espera, mas não para sempre: ditado velho não cai em outro app. */
         fun venceu() = SystemClock.elapsedRealtime() - criado > VALIDADE_MS
@@ -125,6 +127,7 @@ class BolhaService : AccessibilityService() {
         ligado = true
         AtalhoActivity.publicar(this)
         instancia = this
+        fundo.execute { NaoOuvidos.limpar(this) } // os 30 dias valem mesmo sem outro "não ouvi"
         TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
     }
 
@@ -298,7 +301,7 @@ class BolhaService : AccessibilityService() {
             aba.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(suave).start()
         } else wm.updateViewLayout(aba, pAba)
         if (legendaVisivel) posicionarLegenda()
-        else if (fase == Fase.OCIOSA) pendenteValido()?.takeIf { !it.reanalise }?.let { avisar(it.aviso, reenvio = true) } // teclado voltou
+        else if (fase == Fase.OCIOSA) pendenteValido()?.takeIf { !it.reanalise || !it.visto }?.let { avisar(it.aviso, reenvio = true) } // teclado voltou
     }
 
     private fun esconderAba() {
@@ -579,8 +582,9 @@ class BolhaService : AccessibilityService() {
 
     private fun gravacaoInterrompida(limite: Boolean) {
         if (fase != Fase.GRAVANDO) return
+        val antes = pendente
         if (parar()) avisar(if (limite) "Limite de 5 minutos: enviando." else "Microfone interrompido: enviando o que gravei.")
-        else if (!limite) avisar("Microfone interrompido.", erro = true)
+        else if (!limite && pendente === antes) avisar("Microfone interrompido.", erro = true)
     }
 
     private fun microfoneFalhou(e: Throwable) {
@@ -663,7 +667,8 @@ class BolhaService : AccessibilityService() {
                     Log.i("RenanTalk", Regras.linhaTempos(gravarMs, t1 - t0, t2 - t1, SystemClock.elapsedRealtime() - c0, tamanho, formato))
                 }.onFailure { erro ->
                     val motivo = if (erro is Groq.Erro) erro.message!! else "Sem conexão com a Groq."
-                    val p = Pendente(pcm, gravarMs, "$motivo Toque para reenviar.")
+                    val p = Pendente(pcm, gravarMs, "$motivo Toque para reenviar.", reanalise != null)
+                    p.registro = reanalise?.registro
                     pendente = p
                     voltar()
                     avisar(p.aviso, erro = true, reenvio = true)
@@ -734,6 +739,7 @@ class BolhaService : AccessibilityService() {
             if (erro) getColor(R.color.erro) and 0x00FFFFFF or 0x80000000.toInt() else getColor(R.color.contorno)
         (legenda.background as GradientDrawable).setStroke(px(1), traco)
         ofertaNaTela = reenvio
+        if (reenvio) pendente?.visto = true
         desfazer = desfaz // outro recado substitui o "Desfazer"
         // só a oferta de reenvio e o "Desfazer" recebem toque; os outros avisos deixam o toque passar
         pLegenda.flags = if (oferta) pLegenda.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()

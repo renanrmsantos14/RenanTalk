@@ -29,10 +29,11 @@ class NaoOuvidosTest {
     }
 
     @Test fun ficaComOsUltimosEApagaOsVelhos() {
-        val velho = NaoOuvidos.guardar(app, pcm, "x")!!
-        velho.setLastModified(System.currentTimeMillis() - (NaoOuvidos.DIAS + 1) * 86_400_000L)
+        val novo = NaoOuvidos.guardar(app, pcm, "x")!!
+        val velho = File(novo.parentFile, "2020-01-01_00-00-00-000.json").apply { writeText("{}") }
+        NaoOuvidos.limpar(app)
+        assertTrue(!velho.exists() && novo.exists())
         repeat(NaoOuvidos.MAXIMO + 1) { NaoOuvidos.guardar(app, pcm, "x"); Thread.sleep(2) }
-        assertTrue(!velho.exists())
         assertEquals(NaoOuvidos.MAXIMO, NaoOuvidos.quantos(app))
         NaoOuvidos.apagar(app)
         assertEquals(0, NaoOuvidos.quantos(app))

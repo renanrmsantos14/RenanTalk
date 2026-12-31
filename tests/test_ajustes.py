@@ -597,7 +597,7 @@ class Ditado(unittest.TestCase):
         with mock.patch.object(d.ajustes, "ler", return_value=aj), \
                 mock.patch.object(d.plat, "bipe", side_effect=lambda *a: ordem.append(("bipe", a))), \
                 mock.patch.object(d, "LUZ"), mock.patch.object(d, "abrir", return_value=fluxo), \
-                mock.patch.object(d.fila_volume, "submit"):
+                mock.patch.object(d.rede, "aquecer"), mock.patch.object(d.fila_volume, "submit"):
             d.comecar()
             self.assertTrue(d.gravando)
             d.parar()

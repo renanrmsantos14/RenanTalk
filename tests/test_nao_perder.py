@@ -449,6 +449,19 @@ class Fluxo(unittest.TestCase):
             self.ocioso()
         self.assertEqual([g["reanalise"] for g in self.guardados()], ["sem fala"])
 
+    def test_reanalise_que_falha_por_rede_pode_ser_repetida(self):
+        d = self.d
+        d.pendente = anterior = d.Pendente(AUDIO, 1.0, False)
+        self.sem_voz(3.0)
+        esperado = d.nao_ouvido
+        with mock.patch.object(d, "transcrever", side_effect=OSError("rede")):
+            d.reanalisar()
+            self.assertTrue(ate(lambda: len(self.avisos()) == 2))
+            self.ocioso()
+        self.assertIs(d.nao_ouvido, esperado)
+        self.assertIs(d.pendente, anterior)
+        self.assertIn("Reanalisar", str(self.avisos()[1]))
+
     def test_reanalisar_sem_nada_avisa(self):
         self.d.reanalisar()
         self.assertTrue(ate(lambda: self.avisos()))

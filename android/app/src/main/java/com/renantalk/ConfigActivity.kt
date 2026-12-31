@@ -541,6 +541,7 @@ class ConfigActivity : Activity() {
     }
 
     private fun mostrarNaoOuvidos() {
+        NaoOuvidos.limpar(this) // os 30 dias valem mesmo sem outro "não ouvi"
         val quantos = NaoOuvidos.quantos(this)
         linhaNaoOuvidos.valor.text = if (quantos == 0) "Nenhum" else "$quantos"
         acoesNaoOuvidos.visibility = if (quantos == 0) View.GONE else View.VISIBLE
