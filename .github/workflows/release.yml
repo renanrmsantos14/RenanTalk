@@ -186,6 +186,10 @@ jobs:
     # App Android (bolha de ditado, em android/). PR: testes + APK de depuração. Main: APK assinado com a mesma versão.
     needs: versao
     runs-on: ubuntu-latest
+    env:
+      # O Maven Central recusa downloads dos runners quando há muitos pedidos (429): o espelho do Google vem antes dele.
+      ESPELHO_MAVEN: https://maven-central.storage-download.googleapis.com/maven2
+      ROBOLECTRIC_DEPENDENCY_REPO_URL: https://maven-central.storage-download.googleapis.com/maven2 # jars que os testes baixam
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -195,6 +199,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Espelho do Maven Central no Gradle
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/espelho.gradle <<'FIM'
+          beforeSettings { s ->
+            [s.pluginManagement, s.dependencyResolutionManagement].each {
+              it.repositories { maven { url = System.getenv('ESPELHO_MAVEN') } }
+            }
+          }
+          FIM
       - name: Testar e compilar (PR)
         if: github.event_name == 'pull_request'
         working-directory: android
