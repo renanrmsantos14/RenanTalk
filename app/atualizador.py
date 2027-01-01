@@ -1,6 +1,7 @@
 """Atualização automática pelos releases do GitHub (repositório público, sem token).
 
-Lê o último release, compara com app/VERSION, baixa RenanTalk.zip, copia por cima
+Descobre o último release pela página de releases (a API só aceita 60 consultas por hora por
+rede), compara com app/VERSION, baixa RenanTalk.zip, copia por cima
 da pasta do app e instala dependências novas. Quem reinicia o programa é o ditado.
 Enquanto isso, o popup animado (renantalk-config --atualizando) mostra o andamento.
 """
@@ -11,10 +12,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
 REPO = "renanrmsantos14/RenanTalk"
+RELEASES = f"https://github.com/{REPO}/releases"
 APP = os.path.dirname(os.path.abspath(__file__))
 SEM_JANELA = 0x08000000  # CREATE_NO_WINDOW
 def versao_texto() -> str:
@@ -25,7 +29,7 @@ def versao_texto() -> str:
         return "0.0.0 · dev"
 
 
-CAB = {"User-Agent": f"renantalk/{versao_texto().split(' ')[0]}", "Accept": "application/vnd.github+json"}
+CAB = {"User-Agent": f"renantalk/{versao_texto().split(' ')[0]}"}
 
 
 def eh_dev() -> bool:
@@ -47,6 +51,28 @@ def _baixar(url: str, progresso=None) -> bytes:
             lido += len(bloco)
             progresso(lido / total)
         return b"".join(partes)
+
+
+def _ultima_versao() -> str:
+    """Versão do último release: releases/latest redireciona para releases/tag/vX.Y.Z."""
+    with urllib.request.urlopen(urllib.request.Request(f"{RELEASES}/latest", headers=CAB, method="HEAD"), timeout=30) as r:
+        final = r.geturl()
+    if "/releases/tag/v" not in final:
+        raise ValueError(f"página de releases inesperada: {final}")
+    return final.rsplit("/v", 1)[1]
+
+
+def _sem_acesso(e: Exception) -> str:
+    """Motivo para mostrar à pessoa quando o GitHub não respondeu; "" se o erro é outro (fica só no log)."""
+    if isinstance(e, urllib.error.HTTPError):
+        if e.code in (403, 429):
+            espera = e.headers.get("Retry-After") or ""
+            quando = time.time() + (int(espera) if espera.isdigit() else 3600)
+            return f"O GitHub está ocupado. Tente às {time.strftime('%H:%M', time.localtime(quando))}."
+        return "O GitHub está fora do ar. Tente mais tarde." if e.code >= 500 else ""
+    if isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError)):
+        return "Sem conexão com o GitHub. Confira a internet."
+    return ""
 
 
 def _ler(caminho: str) -> str:
@@ -182,7 +208,7 @@ def limpar_antigos() -> None:
 
 
 def verificar_e_aplicar(popup: bool = False, antes_do_popup=None) -> tuple[str, str]:
-    """Retorna (situação, detalhe). Situação: 'atualizado', 'em_dia', 'dev' ou 'erro'.
+    """Retorna (situação, detalhe). Situação: 'atualizado', 'em_dia', 'dev', 'erro' ou 'sem_acesso' (detalhe para mostrar).
 
     popup=True abre a janela animada quando há versão nova (antes_do_popup() roda antes, ex.: esperar
     o ditado em andamento). O popup fica aberto até este processo sair e o ditado novo sinalizar.
@@ -192,20 +218,15 @@ def verificar_e_aplicar(popup: bool = False, antes_do_popup=None) -> tuple[str, 
         return "dev", "versão de desenvolvimento: atualização automática desligada"
     janela = ultimo_popup = Popup()
     try:
-        rel = json.loads(_baixar(f"https://api.github.com/repos/{REPO}/releases/latest"))
-        nova = rel["tag_name"].lstrip("v")
+        nova = _ultima_versao()
         if _tupla(nova) <= _tupla(versao_texto()):
             return "em_dia", f"já está na versão mais recente (v{nova})"
-        nome = PACOTE
-        asset = next((a for a in rel["assets"] if a["name"] == nome), None)
-        if not asset:
-            return "erro", f"release sem o arquivo {nome}"
         if popup:
             if antes_do_popup:
                 antes_do_popup()
             janela = ultimo_popup = Popup(nova)
         janela.fase("baixando", 0.0)
-        pacote = _baixar(asset["browser_download_url"], lambda f: janela.fase("baixando", round(f, 3)))
+        pacote = _baixar(f"{RELEASES}/download/v{nova}/{PACOTE}", lambda f: janela.fase("baixando", round(f, 3)))
         with tempfile.TemporaryDirectory() as tmp:
             zipfile.ZipFile(io.BytesIO(pacote)).extractall(tmp)
             if not os.path.exists(os.path.join(tmp, "ditado.pyw")):
@@ -225,7 +246,8 @@ def verificar_e_aplicar(popup: bool = False, antes_do_popup=None) -> tuple[str, 
         return "atualizado", f"v{nova}"
     except Exception as e:  # noqa: BLE001 - sem internet, GitHub fora etc.: tenta de novo mais tarde
         janela.erro()
-        return "erro", repr(e)
+        motivo = _sem_acesso(e)
+        return ("sem_acesso", motivo) if motivo else ("erro", repr(e))
 
 
 ultimo_popup = Popup()

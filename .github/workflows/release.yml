@@ -9,10 +9,10 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: ["app/**", "config/**", "android/**", "requirements.txt"]
+    paths: ["app/**", "config/**", "android/**", "instalador/**", "instalar.ps1", "requirements.txt"]
   pull_request:
     branches: [main]
-    paths: ["app/**", "config/**", "android/**", "tests/**", "scripts/**", "requirements.txt", ".github/workflows/release.yml"]
+    paths: ["app/**", "config/**", "android/**", "tests/**", "scripts/**", "instalador/**", "instalar.ps1", "requirements.txt", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 permissions:
@@ -123,6 +123,50 @@ jobs:
           name: janela-${{ matrix.nome }}
           path: config/target/release/${{ matrix.bin }}
 
+  instalador:
+    # Pacote do Windows e RenanTalk-Instalador.exe (NSIS). O release publica estes mesmos arquivos, já testados no PR.
+    needs: [versao, janela]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: janela-windows
+          path: janela
+      - name: Empacotar
+        run: |
+          cp -r app pacote
+          echo "${{ needs.versao.outputs.versao }} · ${{ needs.versao.outputs.data }}" > pacote/VERSION
+          cp requirements.txt janela/renantalk-config.exe pacote/
+          (cd pacote && zip -qr ../RenanTalk.zip .)
+      - name: Compilar o instalador
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends nsis
+          # o PowerShell 5.1 lê .ps1 sem BOM como ANSI e estraga os acentos; no repositório vai sem, por causa do "irm | iex"
+          printf '\xEF\xBB\xBF' | cat - instalar.ps1 > janela/instalar.ps1
+          makensis -V2 -WX "-DPASTA=$PWD/janela" "-DSAIDA=$PWD/RenanTalk-Instalador.exe" instalador/instalador.nsi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: |
+            RenanTalk.zip
+            RenanTalk-Instalador.exe
+
+  instalar:
+    # Instala num Windows sem Python e sem RenanTalk, depois atualiza por cima com o app aberto.
+    if: github.event_name == 'pull_request'
+    needs: instalador
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador
+          path: dist
+      - run: ./instalador/testar.ps1 -Pasta dist
+        shell: powershell
+
   android:
     # App Android (bolha de ditado, em android/). PR: testes + APK de depuração. Main: APK assinado com a mesma versão.
     needs: versao
@@ -170,8 +214,8 @@ jobs:
 
   release:
     # O APK não segura Windows/Linux: se o job android falhar, o release sai sem RenanTalk.apk.
-    needs: [versao, janela, android]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.versao.result == 'success' && needs.janela.result == 'success' }}
+    needs: [versao, janela, instalador, android]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.versao.result == 'success' && needs.janela.result == 'success' && needs.instalador.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -183,16 +227,15 @@ jobs:
           echo "${{ needs.versao.outputs.versao }} · ${{ needs.versao.outputs.data }}" > app/VERSION
           cp requirements.txt app/
           rm -rf app/__pycache__
-          cp -r app pacote-windows && cp dist/janela-windows/renantalk-config.exe pacote-windows/
           cp -r app pacote-linux && cp dist/janela-linux/renantalk-config pacote-linux/ && chmod +x pacote-linux/renantalk-config
-          (cd pacote-windows && zip -qr ../RenanTalk.zip .)
+          cp dist/instalador/RenanTalk.zip dist/instalador/RenanTalk-Instalador.exe .
           (cd pacote-linux && zip -qr ../RenanTalk-linux.zip .)
           [ -f dist/android/RenanTalk.apk ] && cp dist/android/RenanTalk.apk . || echo "::warning::Release sem RenanTalk.apk (job android falhou)"
       - name: Publicar release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v${{ needs.versao.outputs.versao }}" RenanTalk.zip RenanTalk-linux.zip $(ls RenanTalk.apk 2>/dev/null) \
+          gh release create "v${{ needs.versao.outputs.versao }}" RenanTalk-Instalador.exe RenanTalk.zip RenanTalk-linux.zip $(ls RenanTalk.apk 2>/dev/null) \
             --title "RenanTalk v${{ needs.versao.outputs.versao }}" \
-            --notes "Publicado em ${{ needs.versao.outputs.data }} (America/Sao_Paulo). RenanTalk.zip = Windows; RenanTalk-linux.zip = Linux; RenanTalk.apk = app Android (bolha de ditado). O app instalado se atualiza sozinho em até 6 h, ou pelo menu **Procurar atualização**." \
+            --notes "Publicado em ${{ needs.versao.outputs.data }} (America/Sao_Paulo). **Windows: baixe o RenanTalk-Instalador.exe e dê dois cliques, para instalar ou atualizar.** RenanTalk.apk = app Android (bolha de ditado). RenanTalk.zip e RenanTalk-linux.zip são os pacotes que o instalador e a atualização automática baixam. O app instalado se atualiza sozinho em até 6 h, ou pelo menu **Procurar atualização**." \
             --target "${{ github.sha }}"
