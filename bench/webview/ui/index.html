@@ -1,0 +1,298 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>barra</title>
+<style>
+  @font-face { font-family: ManropeMedia; src: url(manrope_medium.ttf); }
+  @font-face { font-family: ManropeForte; src: url(manrope_semibold.ttf); }
+  html, body { margin: 0; overflow: hidden; background: transparent; user-select: none; }
+  canvas { display: block; width: 100vw; height: 100vh; opacity: 0; }
+</style>
+<canvas></canvas>
+<script>
+"use strict";
+// A cena de barra/src (contas.rs e desenho.rs), só o estado "gravando". Medidas em px a 96 dpi.
+const ALTURA = 46, LARGURA = 320, LARGURA_MAX = 470, MARGEM = 19, FITA_ESQ = 84, GROSSURA = 3;
+const PASSO = 5.5, POR_SEGUNDO = 15, LETRA_S = 0.34, ENTRE_LETRAS_S = 0.016, DIGITO_S = 0.42;
+const SOMBRA = 22, ENTRADA_S = 0.22, SAIDA_S = 0.18, SOBE = 10;
+const JANELA = LARGURA_MAX + 2 * SOMBRA, ALTO = ALTURA + 2 * SOMBRA, MEIO = ALTO / 2;
+const FONTE_NOME = "13px ManropeMedia", FONTE_TEMPO = "15px ManropeForte";
+const CORES = { verde: [0x2BC4D9, 0x5BE79A], roxo: [0xFF7AC6, 0xA78BFA], ambar: [0xFF7A6B, 0xF5B94A] };
+const TAMANHOS = { fina: 0.85, grossa: 1.25 };
+
+const limite = (v, a, b) => Math.min(Math.max(v, a), b);
+const curva = p => 1 - (1 - limite(p, 0, 1)) ** 4;
+const nivel = rms => limite((20 * Math.log10(Math.max(rms, 1)) - 18) / 50, 0, 1) ** 1.5;
+
+const tela = document.querySelector("canvas");
+const ctx = tela.getContext("2d");
+const { invoke } = window.__TAURI__.core;
+const calmoMedia = matchMedia("(prefers-reduced-motion: reduce)");
+
+let visivel = false, calmo = false, quadroPedido = 0;
+let prontoEm = 0; // 1: falta desenhar o primeiro quadro do estado; 2: desenhado, avisa no próximo
+let t0 = 0, nascida = 0, anterior = 0, veloc = 0, larga = 0, saindo = null, topoEm = 0;
+let tamanho = 1, cores = [], nome = "", microfone = "", volume = 0, barras = [], pico = 0, relogio = [], segundo = -1;
+let sombra, degrade, luz, tintas = [], passoDigito = 0, doisPontos = 0;
+const custos = [], intervalos = [];
+let quadroAnterior = 0;
+
+const agora = () => performance.now() / 1000;
+
+function mistura(p) {
+  const canal = d => Math.round((cores[0] >> d & 255) + ((cores[1] >> d & 255) - (cores[0] >> d & 255)) * p);
+  return `rgb(${canal(16)},${canal(8)},${canal(0)})`;
+}
+
+// sombra de uma cápsula curta, desenhada uma vez; depois é esticada em três pedaços
+const CURTA = 66, PONTA = SOMBRA + CURTA / 2;
+function fazerSombra(k) {
+  const w = Math.round(2 * PONTA * k), h = Math.round(ALTO * k);
+  const fora = new OffscreenCanvas(w, h), c = fora.getContext("2d"), img = c.createImageData(w, h);
+  const r = ALTURA / 2, reto = CURTA / 2 - r;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const qx = Math.max(Math.abs((x + 0.5) / k - w / k / 2) - reto, 0), dy = (y + 0.5) / k - h / k / 2 - 4;
+      const d = Math.hypot(qx, dy) - r;
+      img.data[(y * w + x) * 4 + 3] = 0.38 * limite(0.5 - d / 14, 0, 1) ** 2 * 255;
+    }
+  }
+  c.putImageData(img, 0, 0);
+  return fora;
+}
+
+function preparar() {
+  const k = devicePixelRatio; // a janela já vem multiplicada pelo tamanho
+  tela.width = Math.round(JANELA * k * tamanho);
+  tela.height = Math.round(ALTO * k * tamanho);
+  sombra = fazerSombra(k * tamanho);
+  const gradiente = (de, ate) => {
+    const g = ctx.createLinearGradient(0, SOMBRA, 0, SOMBRA + ALTURA);
+    g.addColorStop(0, de);
+    g.addColorStop(1, ate);
+    return g;
+  };
+  degrade = gradiente("#25272D", "#141519");
+  luz = gradiente("rgba(255,255,255,0.22)", `rgba(255,255,255,${0.22 * 0.27})`);
+  tintas = Array.from({ length: 128 }, (_, i) => mistura(i / 127));
+  ctx.font = FONTE_TEMPO;
+  passoDigito = Math.max(...[..."0123456789"].map(d => ctx.measureText(d).width));
+  doisPontos = ctx.measureText(":").width;
+  ctx.font = FONTE_NOME;
+  nome = caber(microfone, FITA_ESQ - MARGEM - 4);
+}
+
+function caber(texto, largura) {
+  if (ctx.measureText(texto).width <= largura) return texto;
+  const letras = [...texto];
+  for (;;) {
+    const tentativa = letras.join("").trimEnd() + "…";
+    if (!letras.length || ctx.measureText(tentativa).width <= largura) return tentativa;
+    letras.pop();
+  }
+}
+
+/** `meio` é o centro da linha. */
+function escrever(texto, x, meio) {
+  const m = ctx.measureText(texto);
+  ctx.fillText(texto, x, meio + (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2);
+}
+
+function capsula(x, y, w, h) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, Math.min(w, h) / 2);
+}
+
+function corpo(x0) {
+  const esq = x0 - SOMBRA, dir = x0 + larga + SOMBRA, m = Math.floor(sombra.width / 2), h = sombra.height;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sombra, 0, 0, m, h, esq, 0, PONTA, ALTO);
+  ctx.drawImage(sombra, m, 0, 1, h, esq + PONTA, 0, Math.max(dir - esq - 2 * PONTA, 0), ALTO);
+  ctx.drawImage(sombra, m, 0, sombra.width - m, h, dir - PONTA, 0, PONTA, ALTO);
+  ctx.fillStyle = degrade;
+  capsula(x0, SOMBRA, larga, ALTURA);
+  ctx.fill();
+  ctx.strokeStyle = luz;
+  ctx.lineWidth = 1;
+  capsula(x0 + 0.5, SOMBRA + 0.5, larga - 1, ALTURA - 1);
+  ctx.stroke();
+}
+
+function desenharNome(x, t) {
+  ctx.font = FONTE_NOME;
+  ctx.fillStyle = "#9EA3AD";
+  if (calmo || t > LETRA_S + nome.length * ENTRE_LETRAS_S) return escrever(nome, x, MEIO);
+  let antes = 0, i = 0;
+  for (const letra of nome) {
+    const p = curva((t - i++ * ENTRE_LETRAS_S) / LETRA_S);
+    if (p > 0) {
+      ctx.globalAlpha = p;
+      escrever(letra, x + antes, MEIO + (1 - p) * 9);
+    }
+    antes += ctx.measureText(letra).width;
+  }
+  ctx.globalAlpha = 1;
+}
+
+function acertar(t, ag) {
+  const s = Math.floor(Math.max(t, 0));
+  if (s === segundo) return;
+  segundo = s;
+  const novo = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  if (novo.length !== relogio.length) {
+    relogio = [...novo].map(c => ({ novo: c, antes: c, mudou: -Infinity }));
+    return;
+  }
+  relogio.forEach((d, i) => {
+    if (d.novo !== novo[i]) relogio[i] = { novo: novo[i], antes: d.novo, mudou: ag };
+  });
+}
+
+/** Escreve o tempo na direita e devolve o espaço que ele tomou. */
+function desenharTempo(x0, t, ag) {
+  acertar(t, ag);
+  ctx.font = FONTE_TEMPO;
+  ctx.fillStyle = "#F5F6F8";
+  let x = larga - MARGEM;
+  for (let i = relogio.length - 1; i >= 0; i--) {
+    const d = relogio[i], casa = d.novo === ":" ? doisPontos : passoDigito;
+    x -= casa;
+    const p = calmo ? 1 : curva((ag - d.mudou) / DIGITO_S);
+    for (const [letra, alfa, desce] of [[d.novo, p, (1 - p) * 13], [d.antes, 1 - p, -p * 13]]) {
+      if (alfa <= 0) continue;
+      ctx.globalAlpha = alfa;
+      escrever(letra, x0 + x + (casa - ctx.measureText(letra).width) / 2, MEIO + desce);
+    }
+  }
+  ctx.globalAlpha = 1;
+  return larga - x;
+}
+
+function cena(t, ag, chega) {
+  const k = devicePixelRatio * tamanho;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, tela.width, tela.height);
+  ctx.setTransform(k, 0, 0, k, 0, (1 - chega) * SOBE * k);
+  const x0 = JANELA / 2 - larga / 2;
+  corpo(x0);
+  const esq = FITA_ESQ, dir = larga - desenharTempo(x0, t, ag) - 12;
+  desenharNome(x0 + MARGEM, t);
+
+  pico = Math.max(pico, nivel(volume * 2500)); // o ditado manda rms / 2500
+  volume = 0;
+  const devidas = Math.floor(Math.max(t, 0) * POR_SEGUNDO);
+  if (devidas > barras.length) {
+    while (barras.length < devidas) barras.push(pico);
+    pico = 0;
+  }
+  for (let i = barras.length - 1; i >= 0; i--) {
+    const idade = t * POR_SEGUNDO - i - 1, x = dir - idade * PASSO;
+    if (x < esq) break;
+    if (x <= 8 || x >= larga - 8) continue;
+    const u = Math.min((x - esq) / (dir - esq), 1);
+    const nasce = calmo ? 1 : limite(idade / 3.2, 0, 1);
+    const pulo = (1 - (1 - nasce) ** 3) * (1 + 0.25 * Math.sin(nasce * Math.PI));
+    const altura = Math.max(4 + barras[i] * 24 * pulo, GROSSURA);
+    ctx.globalAlpha = Math.min(u * 4, 1) * Math.min(nasce * 2, 1);
+    ctx.fillStyle = tintas[Math.round(u * 127)];
+    capsula(x0 + x - GROSSURA / 2, MEIO - altura / 2, GROSSURA, altura);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function quadro(marca) {
+  const inicio = performance.now();
+  quadroPedido = 0;
+  if (prontoEm === 2) {
+    prontoEm = 0;
+    invoke("pronto");
+  }
+  const ag = agora(), dt = ag - anterior;
+  anterior = ag;
+  const chega = calmo ? 1 : curva((ag - nascida) / ENTRADA_S);
+  const fica = saindo === null ? 1 : calmo ? 0 : 1 - (ag - saindo) / SAIDA_S;
+  if (fica <= 0) return sumir(); // sem pedir outro quadro: o laço para
+  if (calmo) {
+    larga = LARGURA;
+    veloc = 0;
+  } else {
+    const passo = limite(dt, 0, 0.05) / 8;
+    for (let i = 0; i < 8; i++) {
+      veloc += ((LARGURA - larga) * 260 - veloc * 23) * passo;
+      larga += veloc * passo;
+    }
+  }
+  cena(ag - t0, ag, chega);
+  tela.style.opacity = limite(chega * fica, 0, 1);
+  if (prontoEm === 1) prontoEm = 2;
+  if (ag - topoEm > 0.25) {
+    topoEm = ag;
+    invoke("no_topo");
+  }
+  if (quadroAnterior) intervalos.push(marca - quadroAnterior);
+  quadroAnterior = marca;
+  custos.push(performance.now() - inicio);
+  quadroPedido = requestAnimationFrame(quadro);
+}
+
+function sumir() {
+  tela.style.opacity = 0;
+  visivel = false;
+  saindo = null;
+  quadroAnterior = 0;
+  prontoEm = 0;
+  invoke("esconder");
+}
+
+async function mostrar(cor, grossura, topo, mic) {
+  const ag = agora();
+  calmo = calmoMedia.matches;
+  cores = CORES[cor] || [0xA37AFF, 0x66BFFF];
+  tamanho = TAMANHOS[grossura] || 1;
+  microfone = mic;
+  barras = [];
+  pico = 0;
+  volume = 0;
+  relogio = [];
+  segundo = -1;
+  t0 = ag;
+  saindo = null;
+  if (!visivel) {
+    visivel = true;
+    nascida = anterior = topoEm = ag;
+    veloc = 0;
+    larga = LARGURA * 0.8;
+    tela.style.opacity = 0;
+  }
+  await invoke("mostrar", { tamanho, topo });
+  if (!visivel) return;
+  preparar();
+  prontoEm = 1;
+  if (!quadroPedido) quadroPedido = requestAnimationFrame(quadro);
+}
+
+window.pedido = linha => {
+  const c = linha.replace(/[\r\n]+$/, "").split("\t");
+  if (c.length === 1 && c[0] === "some") {
+    if (visivel) saindo ??= agora();
+  } else if (c.length === 2 && c[0] === "volume") {
+    const v = Number(c[1]);
+    if (Number.isFinite(v)) volume = Math.max(volume, v);
+  } else if (c.length === 9 && c[0] === "estado" && c[1] === "rec") {
+    mostrar(c[4], c[5], c[6] === "topo", c[7]);
+  }
+};
+
+window.fim = () => {
+  const p99 = (v, casas) => (v.length ? v.sort((a, b) => a - b)[Math.floor(v.length * 99 / 100)].toFixed(casas) : "?");
+  const soma = v => v.reduce((a, b) => a + b, 0);
+  const medio = custos.length ? (soma(custos) / custos.length).toFixed(2) : "?";
+  const fps = intervalos.length ? (intervalos.length * 1000 / soma(intervalos)).toFixed(0) : "?";
+  invoke("medida", {
+    linha: `medida: ${custos.length} quadros, ${fps} fps, custo médio ${medio} ms, ` +
+           `p99 ${p99(custos, 2)} ms, intervalo p99 ${p99(intervalos, 1)} ms`,
+  });
+};
+
+Promise.all([document.fonts.load(FONTE_NOME), document.fonts.load(FONTE_TEMPO)]).finally(() => invoke("pagina_pronta"));
+</script>

@@ -1,0 +1,24 @@
+[package]
+name = "barra-webview"
+version = "0.1.0"
+edition = "2021"
+description = "Protótipo da barra do ditado em WebView2 (Tauri)"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["custom-protocol"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+# o mesmo perfil de config/
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 16
+strip = true
+panic = "abort"

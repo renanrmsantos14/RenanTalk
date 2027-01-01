@@ -1,5 +1,5 @@
 name: Bench da barra
-# Só nos ramos bench/**: compila o protótipo para comparar tecnologias. Não publica nada.
+# Só nos ramos bench/**: compila os protótipos para comparar tecnologias. Não publica nada.
 on:
   push:
     branches: ["bench/**"]
@@ -11,15 +11,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Testar
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Compilar WPF (dependente do runtime e autocontido)
         shell: bash
-        run: cargo test --release --manifest-path barra/Cargo.toml
-      - name: Compilar
-        if: always()
+        run: |
+          dotnet publish bench/wpf -c Release -r win-x64 --self-contained false -o saida/wpf
+          dotnet publish bench/wpf -c Release -r win-x64 --self-contained true -o saida/wpf-autocontido
+      - name: Compilar WebView2
         shell: bash
-        run: cargo build --release --manifest-path barra/Cargo.toml
+        run: |
+          cargo build --release --manifest-path bench/webview/Cargo.toml
+          mkdir -p saida/webview
+          cp bench/webview/target/release/barra-webview.exe saida/webview/
+      - name: Fumaça
+        shell: bash
+        run: |
+          python -m pip install --quiet psutil pillow
+          mkdir -p fotos
+          falhou=0
+          for x in wpf/barra-wpf wpf-autocontido/barra-wpf webview/barra-webview; do
+            echo "== $x"
+            python bench/fumaca.py "saida/$x.exe" "fotos/${x%%/*}.png" || falhou=1
+          done
+          du -sb saida/*
+          exit $falhou
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: bench
-          path: barra/target/release/renantalk-barra.exe
+          path: saida
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fotos
+          path: fotos
