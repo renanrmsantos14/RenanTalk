@@ -232,8 +232,25 @@ class AudioSemVad(unittest.TestCase):
         self.assertTrue(arquivo.startswith(b"RIFF"))
 
     def test_offline_nao_pronto_sem_modelo(self):
-        with mock.patch.object(audio, "PASTA_PARAKEET", os.path.join(TMP, "sem-modelo")):
+        with mock.patch.object(audio, "PASTA_LOCAL", os.path.join(TMP, "sem-modelo")):
             self.assertFalse(audio.offline_pronto())
+
+    def test_modelo_local_sai_da_memoria_parado(self):
+        motor = mock.MagicMock()
+        motor.OfflineRecognizer.from_transducer.return_value.create_stream.return_value.result.text = " oi "
+        with mock.patch.object(audio, "sherpa", return_value=motor), mock.patch.object(audio, "OCIOSO_S", 0.05):
+            self.assertEqual(audio.transcrever_offline(pcm(tom(1))), "oi")
+            audio._folga.join(5)
+        self.assertIsNone(audio._reconhecedor)
+
+    def test_audio_longo_vai_em_fatias_ao_modelo_local(self):
+        x = np.ones(70 * audio.TAXA, np.float32)
+        x[25 * audio.TAXA:26 * audio.TAXA] = 0  # a pausa é onde deve cortar
+        partes = audio._fatias(x)
+        self.assertTrue(all(len(p) <= audio.FATIA_LOCAL for p in partes))
+        self.assertTrue(25 * audio.TAXA <= len(partes[0]) <= 26 * audio.TAXA)
+        np.testing.assert_array_equal(np.concatenate(partes), x)
+        self.assertEqual(len(audio._fatias(x[:audio.TAXA])), 1)
 
 
 @unittest.skipUnless(os.environ.get("RENANTALK_VAD") and audio.sherpa(), "modelo do VAD não baixado")
@@ -396,7 +413,7 @@ class OfflineCli(unittest.TestCase):
     def test_sem_download_nao_esta_baixando(self):
         e = offline_cli.estado()
         self.assertEqual((e["pronto"], e["baixando"], e["erro"]), (False, False, ""))
-        self.assertEqual(e["tamanho_mb"], audio.TAMANHO_PARAKEET_MB)
+        self.assertEqual(e["tamanho_mb"], audio.TAMANHO_LOCAL_MB)
 
     def test_baixar_grava_andamento_e_termina_pronto(self):
         vistos = []
@@ -420,6 +437,13 @@ class OfflineCli(unittest.TestCase):
         e = offline_cli.estado()
         self.assertFalse(e["baixando"])
         self.assertIn("Não consegui baixar", e["erro"])
+
+    def test_garantir_tenta_de_novo_ate_baixar(self):
+        with mock.patch.object(audio, "offline_pronto", side_effect=[False, False, False, True, True]), \
+                mock.patch.object(offline_cli, "baixar") as b, mock.patch.object(offline_cli.time, "sleep") as dormir:
+            offline_cli.garantir()
+        self.assertEqual(b.call_count, 2)
+        dormir.assert_called_once_with(offline_cli.TENTAR_S)
 
     def test_download_parado_ha_muito_tempo_nao_conta_como_baixando(self):
         offline_cli._gravar({"baixando": True, "progresso": 0.3, "erro": ""})

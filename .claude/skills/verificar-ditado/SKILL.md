@@ -74,4 +74,6 @@ description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, 
 ## Texto certo (sem microfone nem Groq real)
 - `tests/test_lote3.py`: vocabulário em 600 caracteres, segmento com `no_speech_prob` alto descartado, silêncio longo no meio encurtado.
 - `tests/test_substituicoes.py`: "aperta enter" só ligado e depois de pontuação; "uma vírgula" e "nova linha de crédito" ficam como ditas; "Oi/Ei Renan" é texto comum (`test_escrita.py`).
+- Frase inventada ("Obrigado.", "Tchau."): `test_lote3.py` cobre voz no trecho, confiança, reanálise e sem VAD. Com a Groq simulada devolvendo "Obrigado." para ruído, nada é colado; com fala real de "obrigado", cola.
+- Sem cota: `rede.post` simulado com `HTTPError` 429. `retry-after` de até 8 s espera e repete; acima disso cola o texto do TinyASR (modelo em `%APPDATA%\RenanTalk\modelos`; a 1ª carga leva de 7 a 25 s). Só português; "Tchau" sozinho pode sair vazio.
 - Com áudio real (só numa máquina com chave): pausa de 5 s no meio não come palavra; ruído sem fala não vira "Obrigado.".

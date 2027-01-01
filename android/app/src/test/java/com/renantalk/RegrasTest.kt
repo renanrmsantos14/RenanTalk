@@ -56,6 +56,20 @@ class RegrasTest {
         assertEquals("oi", Regras.textoOuvido(" oi ", listOf(Regras.Segmento("oi", 0.1, -0.2)), false))
     }
 
+    @Test
+    fun `frase que o Whisper inventa so vale quando ele confia nela`() {
+        fun ouvido(texto: String, confianca: Double, reanalise: Boolean) =
+            Regras.textoOuvido(texto, listOf(Regras.Segmento(texto, 0.1, confianca)), reanalise)
+        for (reanalise in listOf(false, true)) {
+            assertEquals("", ouvido("Obrigado.", -0.52, reanalise))
+            assertEquals("", ouvido("Tchau.", -0.74, reanalise))
+            assertEquals("", ouvido(".", -0.37, reanalise))
+            assertEquals("Obrigada.", ouvido("Obrigada.", -0.35, reanalise))
+            assertEquals("Sim?", ouvido("Sim?", -0.55, reanalise))
+            assertEquals("Obrigado pela carona.", ouvido("Obrigado pela carona.", -0.9, reanalise))
+        }
+    }
+
     /** Groq simulada: falha com os erros dados, na ordem, e depois responde. Devolve o que foi pedido. */
     private fun groq(vararg erros: IOException, comFlac: Boolean = true): Pair<Result<String>, List<Boolean>> {
         val pedidos = mutableListOf<Boolean>()

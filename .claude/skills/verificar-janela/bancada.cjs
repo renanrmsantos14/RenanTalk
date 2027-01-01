@@ -80,7 +80,7 @@ const DADOS = {
   },
   dispositivos: [{nome: 'Microfone (USB Audio Device)', padrao: true}, {nome: 'Headset (Bluetooth)', padrao: false}],
   saidas: ['Alto-falantes (Realtek Audio)', 'Fones (USB Audio Device)'],
-  offline: {pronto: false, baixando: false, progresso: 0, erro: '', tamanho_mb: 488, sem_motor: false},
+  offline: {pronto: false, baixando: false, progresso: 0, erro: '', tamanho_mb: 55, sem_motor: false},
 };
 
 // Roda DENTRO da página (é serializada pelo addInitScript): não pode usar nada de fora além de `dados`.

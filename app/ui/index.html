@@ -717,7 +717,7 @@ nav .cel-vivo{
           <p class="msg err" id="aju-msg-idioma" role="alert"></p>
         </div>
         <div class="linha">
-          <div class="nome"><b>Ditado sem internet</b>
+          <div class="nome"><b>Ditado sem a Groq</b>
           <small id="aju-off" role="status">Verificando…</small></div>
           <button type="button" class="btn" id="aju-off-baixar" hidden>Baixar modelo</button>
           <div class="aju-barra" id="aju-off-barra" hidden><i></i></div>
@@ -1952,7 +1952,7 @@ SECOES.pal = {
   }
 
   // Modelo offline: mostra o estado e acompanha o download (que segue mesmo se a janela fechar).
-  const SEM_MODELO = 'Sem a Groq, transcreve aqui: mais lento e sem o vocabulário.';
+  const SEM_MODELO = 'Quando faltar internet ou a cota da Groq acabar, transcreve neste PC.';
   let tOffline;
   async function offline() {
     clearTimeout(tOffline);
@@ -1975,7 +1975,7 @@ SECOES.pal = {
         ? `Baixando… ${Math.round(r.progresso / .9 * 100)}%` : 'Preparando o modelo…';
       tOffline = setTimeout(offline, 1500);
     } else if (r.pronto) {
-      apoio.textContent = 'Pronto: usado só quando faltar internet.';
+      apoio.textContent = 'Pronto: entra quando falta internet ou a cota da Groq acaba. Só português.';
     } else {
       apoio.textContent = SEM_MODELO;
       msg.textContent = r.erro || '';

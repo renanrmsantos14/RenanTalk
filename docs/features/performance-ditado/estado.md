@@ -17,6 +17,7 @@
 |---|---|---|---|
 | 15/12/2026 | Offline só no desktop, só sem rede, modelo baixado por botão | 488 MB não cabem no instalador; Groq segue mais precisa em pt-BR | Renan |
 | 15/12/2026 | Pedaços só acima de 20 s, ≥10 s cada, cortados em pausa do VAD | Groq cobra 10 s mínimos por chamada | Renan |
+| 01/01/2027 | TinyASR pt no lugar do Parakeet, baixado na abertura, também sem cota | [barra-ditado](../barra-ditado/estado.md) | Renan |
 | 15/12/2026 | sherpa-onnx para VAD e Parakeet | Uma lib para os dois, Python e Android | Renan |
 | 15/12/2026 | FLAC no desktop via `soundfile`, Android via `MediaCodec` | sherpa-onnx não codifica FLAC | Claude (no Go) |
 | 15/12/2026 | Android fica com 1, 2 e 4; VAD, pedaços e offline viram pendência | AAR do sherpa-onnx não verificável da VM (403 no repo) | Claude (no Go) |

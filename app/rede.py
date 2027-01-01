@@ -117,7 +117,7 @@ def post(caminho: str, corpo: bytes, cabecalhos: dict, timeout: float = 30) -> b
 
 
 def sem_rede(e: BaseException) -> bool:
-    """Falha de rede (sem internet, DNS, timeout), não erro da Groq (chave, cota): só aí vale o modo offline."""
+    """Falha de rede (sem internet, DNS, timeout), não erro da Groq (chave, cota)."""
     if isinstance(e, urllib.error.HTTPError):
         return False
     if isinstance(e, urllib.error.URLError):
@@ -125,13 +125,25 @@ def sem_rede(e: BaseException) -> bool:
     return isinstance(e, (OSError, socket.timeout, http.client.HTTPException))
 
 
+def cota(e: BaseException) -> bool:
+    return isinstance(e, urllib.error.HTTPError) and e.code == 429
+
+
+def espera_da_cota(e: BaseException) -> float | None:
+    """Segundos que a Groq pede para esperar quando recusa por cota; None se não disse."""
+    try:
+        return float(e.headers["retry-after"])
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
 def _esgotou(e: BaseException) -> bool:
     return isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
 
 
 def passageira(e: BaseException) -> bool:
-    """Falha que pode sumir sozinha (rede, tempo esgotado, 5xx da Groq): vale tentar de novo e vale o modo offline.
-    Chave recusada e cota não entram."""
+    """Falha que pode sumir sozinha (rede, tempo esgotado, 5xx da Groq): vale tentar de novo. Chave recusada e cota não
+    entram."""
     if isinstance(e, urllib.error.HTTPError):
         return e.code >= 500
     return sem_rede(e)
@@ -142,7 +154,7 @@ def motivo(e: BaseException) -> str:
     if isinstance(e, urllib.error.HTTPError):
         if e.code in (401, 403):
             return "Chave Groq recusada"
-        if e.code == 429:
+        if cota(e):
             return "Cota da Groq esgotada"
         if e.code >= 500:
             return f"Groq fora do ar (erro {e.code})"
