@@ -4,15 +4,15 @@ name: Release
 # Mudança só neste arquivo não publica no merge: se precisar, rode à mão (workflow_dispatch).
 # Merge/push na main que mexe no app, na janela ou no Android: release novo (PATCH + 1) com Windows, Linux e o APK.
 # O RenanTalk instalado procura releases a cada 6 h (ou pelo menu) e se atualiza sozinho.
-# A janela em Rust só é recompilada quando config/ ou app/ui/ mudam; senão, reaproveita os
+# A janela e a barra em Rust só são recompiladas quando config/, barra/ ou app/ui/ mudam; senão, reaproveita os
 # executáveis do último release (release em ~1 min em vez de vários).
 on:
   push:
     branches: [main]
-    paths: ["app/**", "config/**", "android/**", "instalador/**", "instalar.ps1", "requirements.txt"]
+    paths: ["app/**", "config/**", "barra/**", "android/**", "instalador/**", "instalar.ps1", "requirements.txt"]
   pull_request:
     branches: [main]
-    paths: ["app/**", "config/**", "android/**", "tests/**", "scripts/**", "instalador/**", "instalar.ps1", "requirements.txt", ".github/workflows/release.yml"]
+    paths: ["app/**", "config/**", "barra/**", "android/**", "tests/**", "scripts/**", "instalador/**", "instalar.ps1", "requirements.txt", ".github/workflows/release.yml"]
   workflow_dispatch:
 
 permissions:
@@ -65,8 +65,8 @@ jobs:
           IFS=. read -r maior menor patch <<< "${ultima#v}"
           echo "versao=$maior.$menor.$((patch + 1))" >> "$GITHUB_OUTPUT"
           echo "data=$(TZ=America/Sao_Paulo date '+%d/%m/%Y %H:%M')" >> "$GITHUB_OUTPUT"
-          # A janela embute app/ui; sem mudança ali nem em config/ desde o último release, reaproveita o binário.
-          if [ "${{ github.event_name }}" = "pull_request" ] || [ "$ultima" = "v0.0.0" ]              || ! gh release view "$ultima" --json assets --jq '.assets[].name' 2>/dev/null | grep -q RenanTalk-linux.zip              || ! git diff --quiet "$ultima" HEAD -- config app/ui; then
+          # A janela embute app/ui; sem mudança ali, em config/ nem em barra/ desde o último release, reaproveita o binário.
+          if [ "${{ github.event_name }}" = "pull_request" ] || [ "$ultima" = "v0.0.0" ]              || ! gh release view "$ultima" --json assets --jq '.assets[].name' 2>/dev/null | grep -q RenanTalk-linux.zip              || ! git diff --quiet "$ultima" HEAD -- config barra app/ui; then
             echo "recompilar=true" >> "$GITHUB_OUTPUT"
           else
             echo "recompilar=false" >> "$GITHUB_OUTPUT"
@@ -81,7 +81,7 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            bin: renantalk-config.exe
+            bin: renantalk-config.exe renantalk-barra.exe
             nome: windows
           - os: ubuntu-22.04
             bin: renantalk-config
@@ -97,8 +97,7 @@ jobs:
         run: |
           pacote=$([ "${{ matrix.nome }}" = "windows" ] && echo RenanTalk.zip || echo RenanTalk-linux.zip)
           gh release download --repo "${{ github.repository }}" --pattern "$pacote" --dir anterior
-          mkdir -p config/target/release
-          python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], 'config/target/release')" "anterior/$pacote" "${{ matrix.bin }}"
+          python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall('saida', sys.argv[2:])" "anterior/$pacote" ${{ matrix.bin }}
       - name: Dependências do Tauri (Linux, com cache)
         if: needs.versao.outputs.recompilar == 'true' && runner.os == 'Linux'
         uses: awalsh128/cache-apt-pkgs-action@v1
@@ -110,7 +109,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: needs.versao.outputs.recompilar == 'true'
         with:
-          workspaces: config
+          workspaces: |
+            config
+            barra
           save-if: ${{ github.event_name != 'pull_request' }}
       - name: Compilar janela de configurações
         if: needs.versao.outputs.recompilar == 'true'
@@ -118,10 +119,22 @@ jobs:
       - name: Testes da janela (Linux, só no PR)
         if: needs.versao.outputs.recompilar == 'true' && runner.os == 'Linux' && github.event_name == 'pull_request'
         run: cargo test --release --manifest-path config/Cargo.toml
+      - name: Compilar e testar a barra do ditado (só Windows)
+        if: needs.versao.outputs.recompilar == 'true' && runner.os == 'Windows'
+        shell: bash
+        run: |
+          cargo test --release --manifest-path barra/Cargo.toml
+          cargo build --release --manifest-path barra/Cargo.toml
+      - name: Juntar os executáveis
+        if: needs.versao.outputs.recompilar == 'true'
+        shell: bash
+        run: |
+          mkdir saida
+          for bin in ${{ matrix.bin }}; do cp {config,barra}/target/release/"$bin" saida/ 2>/dev/null || [ -f "saida/$bin" ]; done
       - uses: actions/upload-artifact@v4
         with:
           name: janela-${{ matrix.nome }}
-          path: config/target/release/${{ matrix.bin }}
+          path: saida
 
   instalador:
     # Pacote do Windows e RenanTalk-Instalador.exe (NSIS). O release publica estes mesmos arquivos, já testados no PR.
@@ -137,7 +150,7 @@ jobs:
         run: |
           cp -r app pacote
           echo "${{ needs.versao.outputs.versao }} · ${{ needs.versao.outputs.data }}" > pacote/VERSION
-          cp requirements.txt janela/renantalk-config.exe pacote/
+          cp requirements.txt janela/renantalk-config.exe janela/renantalk-barra.exe pacote/
           (cd pacote && zip -qr ../RenanTalk.zip .)
       - name: Compilar o instalador
         run: |
