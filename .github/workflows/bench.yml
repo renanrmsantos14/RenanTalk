@@ -18,11 +18,10 @@ jobs:
         shell: bash
         run: |
           blood --version
-          blood build --help || true
           cp -r bench/barra "$RUNNER_TEMP/barra" && cd "$RUNNER_TEMP/barra"
           blood pkg lock
           mkdir -p "$GITHUB_WORKSPACE/saida"
-          blood build barra.main -o barra.exe
+          blood build barra.main -o barra.exe --release
           cp barra.exe *.ttf LICENCA-MANROPE.txt "$GITHUB_WORKSPACE/saida/"
           ls -l "$GITHUB_WORKSPACE/saida"
       - name: Fumaça
