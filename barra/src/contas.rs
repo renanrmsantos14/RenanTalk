@@ -166,11 +166,13 @@ impl Gravacao {
         }
     }
 
-    /// A gravação inteira em QUANTAS barras: (índice, posição de 0 a 1, volume).
+    /// A gravação inteira em QUANTAS barras: (índice, posição de 0 a 1, volume médio do trecho).
     /// Sem gravação (reanálise de um áudio guardado), barras iguais.
     fn inteira(&self) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
         (0..QUANTAS).map(|i| {
-            let v = self.barras.get(i * self.barras.len() / QUANTAS).copied().unwrap_or(0.3);
+            let (de, ate) = (i * self.barras.len() / QUANTAS, (i + 1) * self.barras.len() / QUANTAS);
+            let trecho = self.barras.get(de..ate.max(de + 1));
+            let v = trecho.map_or(0.3, |t| t.iter().sum::<f64>() / t.len() as f64);
             (i as f64, i as f64 / (QUANTAS - 1) as f64, v)
         })
     }
@@ -319,6 +321,13 @@ mod testes {
             assert_eq!(fim.len(), QUANTAS);
             assert!(fim.iter().all(|b| b.cor == tema.certo && (b.x - 40.0).abs() <= 7.01 && b.y.abs() <= 5.51));
         }
+    }
+
+    #[test]
+    fn gravacao_longa_mostra_a_media_de_cada_trecho() {
+        // fala e pausa alternadas: pegar uma barra a cada quatro cairia sempre na pausa
+        let g = Gravacao { barras: [0.0, 0.8, 0.0, 0.8].repeat(QUANTAS), ..Default::default() };
+        assert!(g.inteira().all(|(_, _, v)| (v - 0.4).abs() < 1e-9));
     }
 
     /// Contraste WCAG entre duas cores.
