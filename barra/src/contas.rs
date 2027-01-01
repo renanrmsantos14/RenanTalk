@@ -123,9 +123,10 @@ fn no_certo(u: f64) -> (f64, f64) {
     (entre(-2.0, 7.0, (d - 7.1) / 13.5), entre(5.5, -4.5, (d - 7.1) / 13.5))
 }
 
-/// Volume (0 a 1) em altura de barra, numa escala de 50 dB: microfone baixo também mexe as barras.
+/// Volume (1 é voz normal, 2,3 é alta) em altura de barra, de 0 a 1. A curva deixa folga acima da voz
+/// normal, para as sílabas aparecerem, e ainda mexe as barras com microfone baixo.
 pub fn nivel(volume: f64) -> f64 {
-    (1.0 + 20.0 * volume.log10() / 50.0).clamp(0.0, 1.0).powf(1.5)
+    (volume / 2.3).clamp(0.0, 1.0).powf(0.4)
 }
 
 fn tempo(segundos: f64) -> String {
@@ -284,8 +285,9 @@ mod testes {
     #[test]
     fn voz_sobe_a_barra_e_silencio_nao() {
         assert_eq!(nivel(0.0), 0.0);
-        assert!(nivel(0.024) > 0.1 && nivel(0.24) > nivel(0.024));
-        assert_eq!(nivel(1.0), 1.0);
+        assert!(ALTA * nivel(0.008) < BARRA && ALTA * nivel(0.05) > BARRA, "chiado é bolinha, voz baixa não");
+        assert!((0.6..0.8).contains(&nivel(1.0)), "voz normal deixa folga");
+        assert_eq!((nivel(2.3), nivel(9.0)), (1.0, 1.0));
     }
 
     #[test]

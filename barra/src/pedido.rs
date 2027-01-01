@@ -3,7 +3,7 @@
 //! ```text
 //! estado <nome> <inglês 0/1> <botão 0/1> <cor> <tamanho> <topo|embaixo> <microfone> <texto>
 //! some
-//! volume <0 a 1>
+//! volume <1 é voz normal>
 //! voz <0/1>
 //! ```
 
