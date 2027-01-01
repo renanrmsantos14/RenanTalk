@@ -288,7 +288,7 @@ const ordemEMiniatura = () => na({aba: 'sub'}, async ({pagina, texto}) => {
   const fundo = await pagina.$$eval('#apar .linha, #aju-tela',
     l => Math.max(...l.map(x => x.getBoundingClientRect().bottom)));
   assert.ok(fundo <= 580 - 25, 'a Aparência passa da janela: ' + fundo);
-  const luz = () => pagina.getAttribute('#aju-previa', 'style');
+  const luz = () => pagina.$eval('#aju-previa', e => e.outerHTML);
   for (const botao of ['#aju-cor [data-v=roxo]', '#aju-esp [data-v=grossa]', '#aju-pos [data-v=topo]']) {
     const antes = await luz();
     await pagina.click(botao);

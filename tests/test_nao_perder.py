@@ -388,6 +388,23 @@ class Fluxo(unittest.TestCase):
         self.assertEqual(len(self.avisos()), 1)
         self.assertIn("Microfone X", str(self.avisos()[0]))
 
+    def test_barra_diz_que_nao_ouviu_com_o_botao_todas_as_vezes(self):
+        d = self.d
+        for vez in range(1, 5):  # a notificação sai uma vez a cada AVISO_S; a barra, sempre
+            d.LUZ.definir.reset_mock()
+            with mock.patch.object(d.som, "trechos_de_fala", return_value=[]), \
+                    mock.patch.object(d.sd, "query_devices", return_value={"name": "Microfone X"}):
+                d.encaminhar(AUDIO, None, "iniciar", 0.0, 3.0, 3.0, object(), {})
+            d.LUZ.definir.assert_called_once_with("nada", texto="Não ouvi sua voz", botao=True)
+            self.assertIsNotNone(d.nao_ouvido, vez)
+        self.assertEqual(len(self.avisos()), 1)
+
+    def test_instrucao_do_corrigir_sem_voz_nao_tem_botao(self):
+        d = self.d
+        with mock.patch.object(d.som, "trechos_de_fala", return_value=[]):
+            d.encaminhar(AUDIO, None, "corrigir", 0.0, 3.0, 3.0, object(), {})
+        d.LUZ.definir.assert_called_once_with("nada", texto="Não ouvi sua voz", botao=False)
+
     def test_toque_curto_sem_voz_nao_avisa(self):
         self.assertFalse(self.sem_voz(0.6))
         self.assertEqual(self.avisos(), [])

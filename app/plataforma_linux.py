@@ -366,8 +366,13 @@ class Luz:
         self.jan.connect("draw", self._desenhar)
         self.jan.connect("realize", lambda w: w.get_window().input_shape_combine_region(cairo.Region(), 0, 0))
 
-    def definir(self, estado: str, ingles: bool = False) -> None:
+    def definir(self, estado: str, ingles: bool = False, **_da_barra) -> None:
+        """A luz não tem texto nem botão: os estados da barra do Windows viram o aceso e o vermelho de sempre."""
+        estado = {"colado": "done", "nada": "erro"}.get(estado, estado)
         GLib.idle_add(self._definir, estado, ingles)
+
+    def ouviu_voz(self, ouviu: bool) -> None:
+        """Só a barra do Windows avisa "Não ouço sua voz"."""
 
     def audio(self, v: float) -> None:
         self.alvo = v
