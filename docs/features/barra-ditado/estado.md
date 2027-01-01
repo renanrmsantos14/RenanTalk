@@ -5,8 +5,8 @@
 - Fora do escopo: barra nova no Linux (a luz atual continua; a detecção nova vale lá também); trocar o serviço de transcrição.
 - Nível: 2 (PC e Android, vários fluxos)
 - Etapa: 5 de 7 Construir
-- Próximo passo: CI do PR da barra no PC verde, provar C3, C7, C9 e C10 neste PC com o artefato e pedir o ok do merge (tarefa 3); depois Android (4) e Ajustes › Som (5). C2, C4 e C6 ainda sem prova em celular real
-- Branch e PR: feat/barra-fita (tarefa 3, sem PR ainda). Mergeados: [#60](https://github.com/renanrmsantos14/RenanTalk/pull/60) (tarefas 1 e 2, v0.0.58) e [#61](https://github.com/renanrmsantos14/RenanTalk/pull/61) (v0.0.59)
+- Próximo passo: ok do Renan para o merge do #62 (publica a versão); depois Android (4) e Ajustes › Som (5). C2, C4 e C6 ainda sem prova em celular real
+- Branch e PR: feat/barra-fita, [#62](https://github.com/renanrmsantos14/RenanTalk/pull/62) (tarefa 3). Mergeados: [#60](https://github.com/renanrmsantos14/RenanTalk/pull/60) (tarefas 1 e 2, v0.0.58) e [#61](https://github.com/renanrmsantos14/RenanTalk/pull/61) (v0.0.59)
 - Protótipo: `prototipo.html`, A. Barras, com fonte Manrope (substitui a Fita)
 - Conceito: retorno do sistema · as barras correm com a voz e, ao enviar, a própria gravação fica na barra enquanto um brilho a percorre, até as barras virarem o ✓
 - Direção: âncora na ilha atual do Android; cena: por cima de qualquer app, claro ou escuro; barra sempre escura com um azul de ação; assinatura: as barras da gravação que viram o ✓. Inventário que continua: cor, posição, liga/desliga, bandeira do inglês, mãos livres
@@ -44,7 +44,7 @@ CPU, GPU, memória e abertura: PC livre. Quadros e intervalos são contados por 
 |---|---|---|---|---|---|
 | 1 | Detecção, áudios guardados e reanálise no PC (`app/audio.py`, `app/ditado.pyw`) | — | C1, C3, C5 | sessão principal | 31/12/2026 |
 | 2 | Detecção, áudios guardados e reanálise no Android (`Regras.kt`, `BolhaService.kt`, `ConfigActivity.kt`) | — | C2, C4, C6 | sessão principal | código 31/12/2026; falta celular real |
-| 3 | Barra no PC (`barra/`, `app/luz.py`) (tela: design-ui) | 1 | C3, C7, C9, C10 | sessão principal | |
+| 3 | Barra no PC (`barra/`, `app/luz.py`) (tela: design-ui) | 1 | C3, C7, C9, C10 | sessão principal | 01/01/2027, provada no PC; falta o merge |
 | 4 | Barra no Android (`IlhaView.kt`) (tela: design-ui) | 2 | C4, C8, C9 | sessão principal | |
 | 5 | Seletor de microfone com nível e nome do celular (`app/ui/index.html`) (tela: design-ui) | — | C11 | sessão principal | |
 
