@@ -6,7 +6,7 @@
 - Nível: 2 (PC e Android, vários fluxos)
 - Etapa: 5 de 7 Construir
 - Próximo passo: ok do merge da barra no Android (4); depois Ajustes › Som (5), em outra sessão. C2, C4 e C6 ainda sem prova em celular real
-- Branch e PR: feat/barra-android. Mergeados: [#65](https://github.com/renanrmsantos14/RenanTalk/pull/65) ("Obrigado" e reserva local, v0.0.62), [#63](https://github.com/renanrmsantos14/RenanTalk/pull/63) (tarefa 3b, v0.0.61), [#64](https://github.com/renanrmsantos14/RenanTalk/pull/64) (CI), [#60](https://github.com/renanrmsantos14/RenanTalk/pull/60) (tarefas 1 e 2, v0.0.58), [#61](https://github.com/renanrmsantos14/RenanTalk/pull/61) (v0.0.59) e [#62](https://github.com/renanrmsantos14/RenanTalk/pull/62) (tarefa 3, v0.0.60)
+- Branch e PR: feat/barra-android, [#66](https://github.com/renanrmsantos14/RenanTalk/pull/66). Mergeados: [#65](https://github.com/renanrmsantos14/RenanTalk/pull/65) ("Obrigado" e reserva local, v0.0.62), [#63](https://github.com/renanrmsantos14/RenanTalk/pull/63) (tarefa 3b, v0.0.61), [#64](https://github.com/renanrmsantos14/RenanTalk/pull/64) (CI), [#60](https://github.com/renanrmsantos14/RenanTalk/pull/60) (tarefas 1 e 2, v0.0.58), [#61](https://github.com/renanrmsantos14/RenanTalk/pull/61) (v0.0.59) e [#62](https://github.com/renanrmsantos14/RenanTalk/pull/62) (tarefa 3, v0.0.60)
 - Protótipo: `prototipo-faixas.html`, O. Cheia, com o bloco no tema do Windows (substitui a A. Barras de `prototipo.html`); fonte Manrope
 - Conceito: retorno do sistema · a faixa de áudio anda com a voz e, ao enviar, a gravação inteira fica na barra e se acende da esquerda para a direita, até virar o ✓
 - Direção: faixa de áudio comum, moderna e simples; cena: por cima de qualquer app, no tema do Windows; cor chapada, nunca degradê; assinatura: poucas barras grossas e redondas que viram o ✓. Inventário que continua: cor, posição, liga/desliga, bandeira do inglês, mãos livres
@@ -66,7 +66,7 @@ CPU, GPU, memória e abertura: PC livre. Quadros e intervalos são contados por 
 | 2 | Detecção, áudios guardados e reanálise no Android (`Regras.kt`, `BolhaService.kt`, `ConfigActivity.kt`) | — | C2, C4, C6 | sessão principal | código 31/12/2026; falta celular real |
 | 3 | Barra no PC (`barra/`, `app/luz.py`) (tela: design-ui) | 1 | C3, C7, C9, C10 | sessão principal | 01/01/2027, provada no PC, v0.0.60 |
 | 3b | Desenho novo da barra no PC (tela: design-ui) | 3 | C7, C9, C10 | sessão principal | 01/01/2027: 1ª prova nos dois temas achou a voz normal no teto da barra; corrigido e provado de novo, 17 de 17 em cada tema |
-| 4 | Barra no Android (`IlhaView.kt`) (tela: design-ui) | 2 | C4, C8, C9 | sessão principal | |
+| 4 | Barra no Android (`IlhaView.kt`) (tela: design-ui) | 2 | C4, C8, C9 | sessão principal | 01/01/2027: C8 e C9 provados por prints e emulador; C4 com o envio provado, falta fala real ([#66](https://github.com/renanrmsantos14/RenanTalk/pull/66)) |
 | 5 | Seletor de microfone com nível e nome do celular (`app/ui/index.html`) (tela: design-ui) | — | C11 | sessão principal | |
 
 ## Pendências e fora de escopo

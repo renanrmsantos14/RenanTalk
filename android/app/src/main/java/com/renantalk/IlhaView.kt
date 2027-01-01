@@ -274,8 +274,9 @@ class IlhaView(contexto: Context) : View(contexto) {
         if (abs(alvoAceso - aceso) < 0.01f || !ValueAnimator.areAnimatorsEnabled()) aceso = alvoAceso
         val t = (agora - trocouEm) / 1000f
         // o antigo some rápido; o novo entra logo depois da cápsula começar a mudar
-        val sai = 1f - suave((t / 0.12f).coerceIn(0f, 1f))
-        val aparece = if (mesmasBarras) 1f else entrada(t)
+        val semAnimacao = !ValueAnimator.areAnimatorsEnabled()
+        val sai = if (semAnimacao) 0f else 1f - suave((t / 0.12f).coerceIn(0f, 1f))
+        val aparece = if (mesmasBarras || semAnimacao) 1f else entrada(t)
 
         val topo = margem.toFloat()
         val raio = altura / 2f
