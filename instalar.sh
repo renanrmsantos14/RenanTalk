@@ -21,8 +21,9 @@ fi
 pkill -f "RenanTalk/app/ditado.pyw" 2>/dev/null || true
 
 # Baixa e extrai o último release
-URL=$(curl -fsSL -H "User-Agent: renantalk-instalar" "https://api.github.com/repos/$REPO/releases/latest" \
-  | python3 -c "import json,sys; r=json.load(sys.stdin); print(next(a['browser_download_url'] for a in r['assets'] if a['name']=='RenanTalk-linux.zip'))")
+# (pela página de releases: a API do GitHub limita a 60 consultas por hora por rede)
+TAG=$(basename "$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest")")
+URL="https://github.com/$REPO/releases/download/$TAG/RenanTalk-linux.zip"
 mkdir -p "$APP"
 curl -fsSL "$URL" -o /tmp/RenanTalk.zip
 python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" /tmp/RenanTalk.zip "$APP"
@@ -32,7 +33,6 @@ rm -f /tmp/RenanTalk.zip
 # Popup animado durante o resto da instalação (some quando o RenanTalk abrir; ver config/src/atualizando.rs)
 SINAL="${XDG_CONFIG_HOME:-$HOME/.config}/RenanTalk/atualizado.sinal"
 rm -f "$SINAL"
-TAG=$(basename "$(dirname "$URL")")
 POPUP=0
 if [ -n "${DISPLAY:-}" ] && [ -x "$APP/renantalk-config" ]; then
   exec 3> >("$APP/renantalk-config" --atualizando "$TAG" "$SINAL" --instalar >/dev/null 2>&1) && POPUP=1

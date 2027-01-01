@@ -1,10 +1,11 @@
 import io
-import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import urllib.error
 import zipfile
 from unittest import mock
 
@@ -66,7 +67,6 @@ class Aplicar(unittest.TestCase):
             for nome, texto in {"VERSION": "2.0.0 · y", "ditado.pyw": "novo", "ui/tela.html": "t",
                                 "requirements.txt": requisitos}.items():
                 z.writestr(nome, texto)
-        rel = {"tag_name": "v2.0.0", "assets": [{"name": atualizador.PACOTE, "browser_download_url": "u"}]}
 
         def pip(*_a, **_k):
             self.no_pip = self.ler("ditado.pyw")
@@ -74,7 +74,8 @@ class Aplicar(unittest.TestCase):
                 raise codigo_pip
             return subprocess.CompletedProcess([], codigo_pip)
 
-        with mock.patch.object(atualizador, "_baixar", side_effect=[json.dumps(rel).encode(), pacote.getvalue()]), \
+        with mock.patch.object(atualizador, "_baixar", return_value=pacote.getvalue()) as self.baixar, \
+                mock.patch.object(atualizador, "_ultima_versao", return_value="2.0.0"), \
                 mock.patch.object(atualizador.subprocess, "run", side_effect=pip) as self.run:
             return atualizador.verificar_e_aplicar()
 
@@ -83,6 +84,8 @@ class Aplicar(unittest.TestCase):
         self.assertEqual(self.no_pip, "velho")
         self.assertEqual((self.ler("ditado.pyw"), self.ler("VERSION"), self.ler("ui/tela.html")),
                          ("novo", "2.0.0 · y", "t"))
+        self.assertEqual(self.baixar.call_args.args[0], "https://github.com/renanrmsantos14/RenanTalk/releases/download/"
+                         f"v2.0.0/{atualizador.PACOTE}")
         self.assertFalse(os.path.exists(os.path.join(self.app, ".nova")))
 
     def test_pip_que_falha_deixa_a_versao_antiga_e_a_proxima_checagem_tenta_de_novo(self):
@@ -109,6 +112,28 @@ class Aplicar(unittest.TestCase):
             self.assertEqual(self.aplicar()[0], "erro")
         self.assertEqual(self.ler("VERSION"), "1.0.0 · x")
         self.assertEqual(self.aplicar()[0], "atualizado")
+
+    def procurar(self, **abrir):
+        with mock.patch.object(atualizador.urllib.request, "urlopen", **abrir) as self.urlopen:
+            return atualizador.verificar_e_aplicar()
+
+    def test_versao_vem_da_pagina_de_releases_e_nao_da_api(self):
+        r = mock.MagicMock()
+        r.__enter__.return_value.geturl.return_value = f"{atualizador.RELEASES}/tag/v1.0.0"
+        self.assertEqual(self.procurar(return_value=r)[0], "em_dia")
+        self.assertNotIn("api.github.com", self.urlopen.call_args.args[0].full_url)
+
+    def test_github_sem_acesso_diz_o_motivo(self):
+        def http(codigo, **cab):
+            return urllib.error.HTTPError("u", codigo, "x", cab, None)
+
+        hora = time.strftime("%H:%M", time.localtime(time.time() + 7200))
+        for erro, trecho in ((http(429, **{"Retry-After": "7200"}), hora), (http(403), "ocupado"),
+                             (http(503), "fora do ar"), (urllib.error.URLError("dns"), "internet")):
+            situacao, motivo = self.procurar(side_effect=erro)
+            self.assertEqual(situacao, "sem_acesso")
+            self.assertIn(trecho, motivo)
+        self.assertEqual(self.procurar(side_effect=http(404))[0], "erro")
 
 
 if __name__ == "__main__":

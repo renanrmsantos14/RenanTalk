@@ -2191,7 +2191,7 @@ SECOES.pal = {
       dev: 'Versão de desenvolvimento: sem atualização automática.',
     };
     m.className = 'msg ' + (textos[r.situacao] ? 'ok' : 'err');
-    m.textContent = textos[r.situacao] || 'Não consegui procurar agora. Veja o log.';
+    m.textContent = textos[r.situacao] || (r.situacao === 'sem_acesso' && r.detalhe) || 'Não consegui procurar agora. Veja o log.';
     // esta janela é da versão antiga: o ditado novo abre outra já atualizada
     if (r.situacao === 'atualizado' && TAURI) setTimeout(fechar, 1500);
   };

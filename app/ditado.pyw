@@ -921,7 +921,8 @@ def atualizar(manual: bool = False) -> None:
             log(f"atualização: não reiniciou ({type(e).__name__})")
     elif manual:
         bandeja.notificar({"em_dia": "Você já está na versão mais recente.",
-                           "dev": "Versão de desenvolvimento: sem atualização automática."}.get(situacao,
+                           "dev": "Versão de desenvolvimento: sem atualização automática.",
+                           "sem_acesso": detalhe}.get(situacao,
                            "Não consegui procurar atualização agora. Veja o log."))
 
 

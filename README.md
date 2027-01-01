@@ -35,13 +35,19 @@ A voz do celular (app Android do RenanTalk) chega ao PC como um microfone, pelo 
 
 ## Instalação
 
-Requisitos: Windows 10/11, Python 3.10+ e uma chave gratuita da Groq ([console.groq.com/keys](https://console.groq.com/keys)).
+Requisitos: Windows 10/11 e uma chave gratuita da Groq ([console.groq.com/keys](https://console.groq.com/keys)).
+
+Baixe o **[RenanTalk-Instalador.exe](https://github.com/renanrmsantos14/RenanTalk/releases/latest/download/RenanTalk-Instalador.exe)** e dê dois cliques. O mesmo arquivo serve para instalar e para atualizar: ele sempre busca a última versão.
+
+Ele instala o que faltar (inclusive o Python), fecha o RenanTalk aberto sem cortar um ditado, coloca o programa para iniciar com o Windows e o abre. Ajustes, chave e histórico ficam como estão. Na primeira vez, o RenanTalk pede a chave da Groq.
+
+O arquivo não tem assinatura paga. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e em **Executar assim mesmo**. Se a instalação falhar, o motivo está em `%LOCALAPPDATA%\RenanTalk\instalar.log`.
+
+Pelo PowerShell, o resultado é o mesmo:
 
 ```powershell
 irm https://raw.githubusercontent.com/renanrmsantos14/RenanTalk/main/instalar.ps1 | iex
 ```
-
-O instalador baixa o último release, instala as dependências, coloca o RenanTalk para iniciar com o Windows e abre o programa. Na primeira vez, ele pede a chave da Groq.
 
 ## Ícone perto do relógio
 
@@ -89,7 +95,8 @@ app/
 config/           janela de configurações em Rust/Tauri
 android/          app Android
 .github/workflows/release.yml
-instalar.ps1
+instalador/       RenanTalk-Instalador.exe (NSIS) e o teste dele no CI
+instalar.ps1     instalação e atualização no Windows (o .exe roda este script)
 ```
 
 Para rodar do código-fonte: `py -3 -m pip install --user -r requirements.txt` e `pythonw app\ditado.pyw`. Com `VERSION` em modo `dev`, a atualização automática fica desligada.
