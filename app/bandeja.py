@@ -7,7 +7,23 @@ from ctypes import wintypes as W
 import ajustes
 from comum import (ARQ_LOG, ICONE, ICONES, NOME, abrir_configuracoes, definir_inicio_automatico,
                    inicio_automatico)
-from luz import WNDCLASSW, WNDPROC, k32, u32
+
+u32 = ctypes.windll.user32
+k32 = ctypes.windll.kernel32
+try:  # coordenadas em pixels reais em telas com escala
+    u32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+except Exception:  # noqa: BLE001
+    pass
+
+LRESULT = ctypes.c_ssize_t
+WNDPROC = ctypes.WINFUNCTYPE(LRESULT, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
+
+
+class WNDCLASSW(ctypes.Structure):
+    _fields_ = [("style", W.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int),
+                ("hInstance", W.HINSTANCE), ("hIcon", W.HICON), ("hCursor", W.HANDLE), ("hbrBackground", W.HBRUSH),
+                ("lpszMenuName", W.LPCWSTR), ("lpszClassName", W.LPCWSTR)]
+
 
 WM_TRAY = 0x8000 + 1
 ITEM_LOG, ITEM_ATUALIZAR, ITEM_SAIR, ITEM_VOCAB, ITEM_INICIO, ITEM_COLAR, ITEM_REANALISAR = 2, 3, 4, 5, 6, 7, 8
@@ -41,6 +57,12 @@ class BMIH(ctypes.Structure):
 g32 = ctypes.windll.gdi32
 g32.CreateDIBSection.argtypes = [W.HDC, ctypes.c_void_p, W.UINT, ctypes.POINTER(ctypes.c_void_p), W.HANDLE, W.DWORD]
 g32.CreateDIBSection.restype = W.HBITMAP
+k32.GetModuleHandleW.restype = W.HMODULE
+u32.DefWindowProcW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
+u32.DefWindowProcW.restype = LRESULT
+u32.CreateWindowExW.argtypes = [W.DWORD, W.LPCWSTR, W.LPCWSTR, W.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                W.HWND, W.HMENU, W.HINSTANCE, W.LPVOID]
+u32.CreateWindowExW.restype = W.HWND
 u32.SetMenuItemInfoW.argtypes = [W.HMENU, W.UINT, W.BOOL, ctypes.POINTER(MENUITEMINFOW)]
 u32.SetMenuDefaultItem.argtypes = [W.HMENU, W.UINT, W.UINT]
 u32.GetMenuItemCount.argtypes = [W.HMENU]

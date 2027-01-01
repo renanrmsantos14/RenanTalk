@@ -1,11 +1,11 @@
 ---
 name: verificar-ditado
-description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, colar último ditado, gravação no histórico, ajustes.json, luz. Use após mudar app/*.py, app/ditado.pyw ou tests/**, ou quando pedirem para testar o ditado."
+description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, colar último ditado, gravação no histórico, ajustes.json, barra do ditado. Use após mudar app/*.py, app/ditado.pyw, barra/** ou tests/**, ou quando pedirem para testar o ditado."
 ---
 # Verificar ditado (app da bandeja)
 
 ## Cobre
-- Código: `app/ditado.pyw`, `app/ajustes.py`, `app/historico.py`, `app/comum.py`, `app/luz.py`, `app/bandeira.py`, `app/bandeja.py` (Windows), `app/plataforma_linux.py`, `app/plataforma_windows.py`, `app/substituicoes.py`, `app/sugestoes.py`, `app/escrita.py`.
+- Código: `app/ditado.pyw`, `app/ajustes.py`, `app/historico.py`, `app/comum.py`, `app/luz.py` e `barra/` (barra do Windows), `app/bandeira.py`, `app/bandeja.py` (Windows), `app/plataforma_linux.py`, `app/plataforma_windows.py`, `app/substituicoes.py`, `app/sugestoes.py`, `app/escrita.py`.
 
 ## Preparar ambiente
 - Testes: `python3 -m unittest discover -s tests` → `OK` (39+ testes; isolam `XDG_CONFIG_HOME`/`APPDATA`).
@@ -25,8 +25,14 @@ description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, 
 4. Trocar `atalho_ditar` no `ajustes.json` com o app aberto → o listener passa a usar o novo atalho sem reiniciar (cache por mtime).
 5. `ajustes.json` corrompido (`{`, `"volume": NaN`, atalho `["alt","win"]`) → o app segue com os padrões e registra no log.
 6. Abaixar os outros sons (Linux): `abaixar_outros: true, volume_outros: 30` no `ajustes.json`; um fluxo de teste em laço (`while true; do paplay --client-name=TesteRenanTalk silencio.wav; done &`, wav de silêncio gerado com `sox -n -r 16000 silencio.wav trim 0 2` ou numpy+wave); `xdotool keydown ctrl super`, 2 s, `pactl -f json list sink-inputs` → os outros fluxos a 30% (65536 → 19661) e o `PipeWire ALSA [python3.x]` do próprio app intacto; `xdotool keyup super ctrl`, 2 s → todos de volta ao valor de antes e estáveis 3 s depois. Com o ajuste desligado nada muda. App que fecha no meio: com um wav de 1 s no laço (o fluxo troca durante o ditado), segurar 3,5 s → ao soltar, o fluxo novo do `TesteRenanTalk` vem a 65536, não a 30% (o PipeWire guarda o volume por app). Anote o volume do Spotify antes e confira depois (ele reage à mudança externa). Rampa: amostrando `pactl -f json list sink-inputs` a cada ~30 ms, o volume desce em degraus pequenos por ~0,25 s (100 → 99 → 95 → … → 30%) e sobe por ~0,5 s, sem salto; o volume final é o exato de antes.
-7. Luz no ditado em inglês (Linux): com `Gtk.main` numa thread, `L = plat.Luz(); L.definir("rec", True); L.audio(0.6)` e `import -window root -crop 1024x60+0+708` → bandeira dos EUA pequena (23x12 px, 7 listras para não virar rosa) no centro, logo acima do núcleo; `definir("rec")` sem o segundo argumento → só a linha. Com `posicao: topo` a bandeira fica em pé, abaixo da linha. No Windows (`luz.py`), o mesmo pelo `LUZ.definir("rec", True)` e print da tela.
-8. Sem voz: escolher em Ajustes › Som › Microfone uma entrada muda (no Windows, CABLE Output sem o celular conectado) e ditar 3 s → nada colado, luz vermelha, bipe grave e notificação "Não ouvi sua voz" com o nome do microfone; o log tem "sem voz: nada para colar". Repetir em menos de 5 min → só luz e bipe. Gravar menos de 1 s → sem aviso. Sem microfone: `tests/test_nao_perder.py`. O áudio e o JSON aparecem em `nao-ouvidos` na pasta de dados; "Reanalisar último áudio" no menu do ícone manda a gravação inteira direto para a transcrição e anota `reanalise` no JSON.
+7. Luz no ditado em inglês (Linux): com `Gtk.main` numa thread, `L = plat.Luz(); L.definir("rec", True); L.audio(0.6)` e `import -window root -crop 1024x60+0+708` → bandeira dos EUA pequena (23x12 px, 7 listras para não virar rosa) no centro, logo acima do núcleo; `definir("rec")` sem o segundo argumento → só a linha. Com `posicao: topo` a bandeira fica em pé, abaixo da linha. No Windows, `luz.Luz().definir("rec", True)` e print da tela → a bandeira abre a barra, antes do nome do microfone.
+8. Sem voz: escolher em Ajustes › Som › Microfone uma entrada muda (no Windows, CABLE Output sem o celular conectado) e ditar 3 s → a barra diz "Não ouço sua voz" durante a gravação e, ao soltar, "Não ouvi sua voz" com **Reanalisar** (no Linux, luz vermelha); nada colado, bipe grave e notificação com o nome do microfone; o log tem "sem voz: nada para colar". Repetir em menos de 5 min → barra com Reanalisar e bipe de novo, sem notificação. Clicar em Reanalisar → o campo de texto continua com o foco; com outro ditado em andamento → aviso "Ainda não dá para reanalisar". Gravar menos de 1 s → sem aviso. Sem microfone: `tests/test_nao_perder.py`. O áudio e o JSON aparecem em `nao-ouvidos` na pasta de dados; "Reanalisar último áudio" no menu do ícone manda a gravação inteira direto para a transcrição e anota `reanalise` no JSON.
+
+## Barra do Windows
+- Compila e testa no CI (`release.yml`, job Windows; artefato `janela-windows`). Nunca `workflow_dispatch` na branch: publica release.
+- Rodar: `renantalk-barra.exe` lê uma linha por pedido no stdin, campos separados por TAB (formato em `barra/src/pedido.rs`), e devolve `reanalisar` no stdout; fechar o stdin encerra. Os estados: `rec`, `proc`, `colado`, `nada`, `erro`.
+- Sem o programa o ditado segue, só sem barra, e o log diz "barra: não abriu".
+- Conversa do Python com ela: `tests/test_barra.py`. Aviso de só ruído: `tests/test_nao_perder.py`.
 
 ## Substituições e sugestões (sem microfone)
 - Fluxo inteiro com a transcrição simulada: carregar `app/ditado.pyw` com `importlib.machinery.SourceFileLoader`, trocar `d.transcrever` por uma função que devolve `"Mande para meu email vírgula ok ponto final nova linha obrigado"`, `d.plat.colar` por uma lista e `d.plat.app_ativo` por `lambda: "teste"`; chamar `d.transcrever_e_colar(b"x", 2.0)`.

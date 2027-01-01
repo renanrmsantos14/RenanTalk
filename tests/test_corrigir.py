@@ -169,7 +169,7 @@ class Fluxo(unittest.TestCase):
 
     def assert_recusou(self):
         self.assertFalse([c for c in self.campo if c[0] == "substituir"])  # o campo não foi tocado
-        self.d.LUZ.definir.assert_called_with("erro")
+        self.assertEqual(self.d.LUZ.definir.call_args.args, ("erro",))
         self.d.plat.bipe.assert_called_with(300, 250)
 
     def test_troca_o_trecho_no_lugar_e_atualiza_o_historico(self):
@@ -178,7 +178,7 @@ class Fluxo(unittest.TestCase):
         anterior = "Reunião na terça às 10 "
         self.assertEqual(self.campo, [("colar", anterior), ("substituir", len(anterior), "Reunião na quarta às 10 ")])
         self.d.historico.editar.assert_called_once_with(7, "Reunião na quarta às 10")
-        self.d.LUZ.definir.assert_called_with("done")
+        self.d.LUZ.definir.assert_called_with("colado", texto="Corrigido")
         self.assertEqual(self.d.ultimo.texto, "Reunião na quarta às 10 ")  # dá para corrigir de novo
 
     def test_corrige_de_novo_o_texto_ja_corrigido(self):
@@ -226,7 +226,7 @@ class Fluxo(unittest.TestCase):
         self.ditar()
         self.d.plat.substituir.side_effect = lambda n, t: False
         self.corrigir()
-        self.d.LUZ.definir.assert_called_with("erro")
+        self.assertEqual(self.d.LUZ.definir.call_args.args, ("erro",))
         self.d.historico.editar.assert_not_called()
         self.assertIsNone(self.d.ultimo)
 

@@ -388,6 +388,23 @@ class Fluxo(unittest.TestCase):
         self.assertEqual(len(self.avisos()), 1)
         self.assertIn("Microfone X", str(self.avisos()[0]))
 
+    def test_barra_diz_que_nao_ouviu_com_o_botao_todas_as_vezes(self):
+        d = self.d
+        for vez in range(1, 5):  # a notificação sai uma vez a cada AVISO_S; a barra, sempre
+            d.LUZ.definir.reset_mock()
+            with mock.patch.object(d.som, "trechos_de_fala", return_value=[]), \
+                    mock.patch.object(d.sd, "query_devices", return_value={"name": "Microfone X"}):
+                d.encaminhar(AUDIO, None, "iniciar", 0.0, 3.0, 3.0, object(), {})
+            d.LUZ.definir.assert_called_once_with("nada", texto="Não ouvi sua voz", botao=True)
+            self.assertIsNotNone(d.nao_ouvido, vez)
+        self.assertEqual(len(self.avisos()), 1)
+
+    def test_instrucao_do_corrigir_sem_voz_nao_tem_botao(self):
+        d = self.d
+        with mock.patch.object(d.som, "trechos_de_fala", return_value=[]):
+            d.encaminhar(AUDIO, None, "corrigir", 0.0, 3.0, 3.0, object(), {})
+        d.LUZ.definir.assert_called_once_with("nada", texto="Não ouvi sua voz", botao=False)
+
     def test_toque_curto_sem_voz_nao_avisa(self):
         self.assertFalse(self.sem_voz(0.6))
         self.assertEqual(self.avisos(), [])
@@ -461,6 +478,81 @@ class Fluxo(unittest.TestCase):
         self.assertIs(d.nao_ouvido, esperado)
         self.assertIs(d.pendente, anterior)
         self.assertIn("Reanalisar", str(self.avisos()[1]))
+
+    def test_reanalisar_ocupado_avisa_e_guarda_o_audio(self):
+        d = self.d
+        for ocupado in ("gravando", "reenviando", "reiniciando"):
+            d.nao_ouvido = guardado = mock.MagicMock()
+            setattr(d, ocupado, True)
+            with mock.patch.object(d, "transcrever_e_colar") as enviar:
+                antes = len(self.avisos())
+                d.reanalisar()
+                self.assertTrue(ate(lambda: len(self.avisos()) > antes), ocupado)
+            setattr(d, ocupado, False)
+            self.assertIn("Ainda não dá para reanalisar", str(self.avisos()[-1]))
+            self.assertIs(d.nao_ouvido, guardado)
+            enviar.assert_not_called()
+
+    def test_falha_do_ditado_anterior_nao_toma_a_barra_de_quem_grava(self):
+        d = self.d
+        for gravando in (True, False):
+            d.gravando = gravando
+            d.LUZ.definir.reset_mock()
+            d.falhar("erro: teste", "Sem internet")
+            d.pendente = mock.MagicMock(duracao=1.0, em_ingles=False, audio=b"")
+            with mock.patch.object(d, "transcrever_e_colar") as enviar, \
+                    mock.patch.object(d.som, "trechos_de_fala", return_value=None):
+                self.assertTrue(d.reenviar())
+            enviar.assert_called_once()
+            self.assertEqual([c.args[0] for c in d.LUZ.definir.call_args_list], [] if gravando else ["erro", "proc"])
+
+    def test_sem_voz_com_outro_na_fila_tira_a_barra_da_gravacao(self):
+        d = self.d
+        d.vezes.entrar()  # o ditado anterior ainda transcreve
+        vez = d.vezes.entrar()
+        d.LUZ.definir.reset_mock()
+        with mock.patch.object(d.som, "trechos_de_fala", return_value=[]), mock.patch.object(d, "nao_ouvi"):
+            d.encaminhar(b"\0\0", None, "iniciar", 0.0, 0.0, 2.0, vez, {})
+        d.LUZ.definir.assert_called_once_with("proc")
+
+    def escutando(self, ouve):
+        """Uma gravação com a detecção trocada; devolve (sessão, thread). Os prazos são curtos."""
+        d = self.d
+        for p in (mock.patch.object(d, "OUVIR_S", 0.01), mock.patch.object(d, "SO_RUIDO_S", 0.1),
+                  mock.patch.object(d.som, "Escuta", return_value=mock.MagicMock(ouvir=ouve))):
+            p.start()
+            self.addCleanup(p.stop)
+        d.LUZ.ouviu_voz.reset_mock()
+        d.quadros, d.inicio, d.gravando = [b"a", b"b"], time.time(), True
+        t = threading.Thread(target=d.escutar_voz, args=(d.inicio,), daemon=True)
+        t.start()
+        return t
+
+    def test_fala_reconhecida_avisa_a_barra_e_para_de_procurar(self):
+        ouvidos = []
+        t = self.escutando(lambda pcm: ouvidos.append(pcm) or True)
+        t.join(5)
+        self.assertFalse(t.is_alive())
+        self.d.LUZ.ouviu_voz.assert_called_once_with(True)
+        self.assertEqual(ouvidos, [b"ab"])
+
+    def test_so_ruido_avisa_depois_do_prazo_e_a_fala_desfaz(self):
+        d, fala, comeco = self.d, threading.Event(), time.time()
+        t = self.escutando(lambda pcm: fala.is_set())
+        self.assertTrue(ate(lambda: d.LUZ.ouviu_voz.called))
+        self.assertGreaterEqual(time.time() - comeco, 0.1)
+        d.LUZ.ouviu_voz.assert_called_with(False)
+        fala.set()
+        t.join(5)
+        d.LUZ.ouviu_voz.assert_called_with(True)
+
+    def test_sessao_nova_encerra_a_escuta_da_anterior(self):
+        d = self.d
+        t = self.escutando(lambda pcm: False)
+        d.inicio += 1  # outro ditado começou
+        t.join(5)
+        self.assertFalse(t.is_alive())
+        d.LUZ.ouviu_voz.assert_not_called()
 
     def test_reanalisar_sem_nada_avisa(self):
         self.d.reanalisar()

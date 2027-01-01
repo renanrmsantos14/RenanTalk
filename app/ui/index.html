@@ -434,7 +434,13 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
   position:relative;flex:none;width:88px;height:50px;overflow:hidden;border-radius:7px;
   background:var(--sup);box-shadow:inset 0 0 0 1px var(--contorno);
 }
-.aju-tela i{position:absolute;left:0;right:0}
+.aju-tela i{
+  position:absolute;left:50%;display:flex;align-items:center;justify-content:center;gap:1.5px;border-radius:99px;
+  background:linear-gradient(#25272d,#141519);box-shadow:inset 0 0 0 .5px #ffffff38;transform:translateX(-50%);
+}
+.aju-tela i[hidden]{display:none}
+.aju-tela i.fio{left:0;right:0;transform:none;border-radius:0}
+.aju-tela i b{width:1.5px;border-radius:1px}
 .aju-mono{font:500 13px var(--mono);overflow-wrap:anywhere}
 .aju-estado.ok{color:var(--certo)}
 .aju-estado.aviso{color:var(--aviso)}
@@ -741,40 +747,40 @@ nav .cel-vivo{
             aria-label="Notificações da bandeja">
         </div>
         <div class="linha">
-          <div class="nome"><b>Luz do ditado</b>
-          <small>Linha de luz na borda da tela. Desligada, só o bipe avisa.</small></div>
-          <div class="aju-tela" id="aju-tela" role="img" aria-label="Prévia da luz"><i id="aju-previa"></i></div>
-          <input type="checkbox" class="interruptor" role="switch" id="aju-luz" aria-label="Luz do ditado">
+          <div class="nome"><b data-luz="Luz do ditado">Barra do ditado</b>
+          <small data-luz="Linha de luz na borda da tela. Desligada, só o bipe avisa.">Mostra a voz, o envio e os erros. Desligada, só o bipe avisa.</small></div>
+          <div class="aju-tela" id="aju-tela" role="img" aria-label="Prévia da barra"><i id="aju-previa"></i></div>
+          <input type="checkbox" class="interruptor" role="switch" id="aju-luz" aria-label="Barra do ditado" data-luz-aria="Luz do ditado">
         </div>
         <div id="aju-luz-mais">
         <div class="linha">
           <div class="nome"><b>Cor</b></div>
-          <div class="opcoes aju-ctl" id="aju-cor" role="group" aria-label="Cor da luz">
+          <div class="opcoes aju-ctl" id="aju-cor" role="group" aria-label="Cor da barra" data-luz-aria="Cor da luz">
             <button type="button" data-v="azul">
-              <span class="aju-amostra" style="background:#2563eb"></span>Azul
+              <span class="aju-amostra"></span>Azul
             </button>
             <button type="button" data-v="verde">
-              <span class="aju-amostra" style="background:#16a34a"></span>Verde
+              <span class="aju-amostra"></span>Verde
             </button>
             <button type="button" data-v="roxo">
-              <span class="aju-amostra" style="background:#7c3aed"></span>Roxo
+              <span class="aju-amostra"></span>Roxo
             </button>
             <button type="button" data-v="ambar">
-              <span class="aju-amostra" style="background:#d97706"></span>Âmbar
+              <span class="aju-amostra"></span>Âmbar
             </button>
           </div>
         </div>
         <div class="linha">
-          <div class="nome"><b>Espessura</b></div>
-          <div class="opcoes aju-ctl" id="aju-esp" role="group" aria-label="Espessura da luz">
-            <button type="button" data-v="fina">Fina</button>
+          <div class="nome"><b data-luz="Espessura">Tamanho</b></div>
+          <div class="opcoes aju-ctl" id="aju-esp" role="group" aria-label="Tamanho da barra" data-luz-aria="Espessura da luz">
+            <button type="button" data-v="fina" data-luz="Fina">Pequena</button>
             <button type="button" data-v="media">Média</button>
-            <button type="button" data-v="grossa">Grossa</button>
+            <button type="button" data-v="grossa" data-luz="Grossa">Grande</button>
           </div>
         </div>
         <div class="linha">
           <div class="nome"><b>Posição</b></div>
-          <div class="opcoes aju-ctl" id="aju-pos" role="group" aria-label="Posição da luz">
+          <div class="opcoes aju-ctl" id="aju-pos" role="group" aria-label="Posição da barra" data-luz-aria="Posição da luz">
             <button type="button" data-v="embaixo">Embaixo</button>
             <button type="button" data-v="topo">Topo</button>
           </div>
@@ -1986,30 +1992,63 @@ SECOES.pal = {
   };
 
   // ----- aparência -----
-  // cores reais da luz (as mesmas de app/luz.py), de propósito fora da paleta da janela
+  // cores e tamanhos reais da barra (os mesmos de barra/src/contas.rs), de propósito fora da paleta da janela
   const CORES = {
-    azul: ['120,170,255', '37,99,235', '#2563eb'], verde: ['134,239,172', '22,163,74', '#16a34a'],
-    roxo: ['196,167,255', '124,58,237', '#7c3aed'], ambar: ['253,224,130', '217,119,6', '#d97706'],
+    azul: ['#a37aff', '#66bfff'], verde: ['#2bc4d9', '#5be79a'], roxo: ['#ff7ac6', '#a78bfa'], ambar: ['#ff7a6b', '#f5b94a'],
   };
-  const PX = {fina: 1, media: 2, grossa: 4};  // na escala da miniatura
+  const TAMANHOS = {fina: 0.85, media: 1, grossa: 1.25};
+  // o Linux mantém a linha de luz: textos, cores e prévia são os dela (app/plataforma_linux.py)
+  const BARRA = navigator.userAgent.includes('Windows');
+  const CORES_LUZ = {
+    azul: ['120,170,255', '37,99,235'], verde: ['134,239,172', '22,163,74'],
+    roxo: ['196,167,255', '124,58,237'], ambar: ['253,224,130', '217,119,6'],
+  };
+  const FIOS = {fina: 1, media: 2, grossa: 4};  // na escala da miniatura
+  if (!BARRA) {
+    document.querySelectorAll('[data-luz]').forEach(e => { e.textContent = e.dataset.luz; });
+    document.querySelectorAll('[data-luz-aria]').forEach(e => e.setAttribute('aria-label', e.dataset.luzAria));
+    $('aju-previa').classList.add('fio');
+  }
+  $('aju-cor').querySelectorAll('button').forEach(b => {
+    const cor = b.dataset.v;
+    b.querySelector('.aju-amostra').style.background =
+      BARRA ? `linear-gradient(90deg,${CORES[cor]})` : `rgb(${CORES_LUZ[cor][1]})`;
+  });
+  const VOZ = [3, 5, 4, 7, 9, 6, 8, 5, 7, 4, 6, 3];  // alturas da prévia
   const luz = () => ({ligada: true, cor: 'azul', espessura: 'media', posicao: 'embaixo', ...aj.luz});
   const GRUPOS_LUZ = [['aju-cor', 'cor'], ['aju-esp', 'espessura'], ['aju-pos', 'posicao']];
   const marcar = (grupo, valor) => $(grupo).querySelectorAll('button')
     .forEach(b => b.setAttribute('aria-pressed', b.dataset.v === valor));
   function pintarApar() {
-    const l = luz(), [centro, ponta, hex] = CORES[l.cor], px = PX[l.espessura], topo = l.posicao === 'topo';
+    const l = luz(), nome = BARRA ? 'Prévia da barra' : 'Prévia da luz';
     marcar('aju-tema', aj.tema);
     $('aju-notif').checked = aj.notificacoes;
     $('aju-luz').checked = l.ligada;
     $('aju-luz-mais').hidden = !l.ligada;
     $('aju-previa').hidden = !l.ligada;
-    $('aju-tela').setAttribute('aria-label', l.ligada ? 'Prévia da luz' : 'Prévia da luz: desligada');
+    $('aju-tela').setAttribute('aria-label', l.ligada ? nome : `${nome}: desligada`);
     GRUPOS_LUZ.forEach(([g, k]) => marcar(g, l[k]));
+    (BARRA ? previaBarra : previaLuz)(l, l.posicao === 'topo');
+  }
+  function previaLuz(l, topo) {
+    const [centro, ponta] = CORES_LUZ[l.cor], px = FIOS[l.espessura];
     Object.assign($('aju-previa').style, {
       height: px + 'px', top: topo ? '0' : 'auto', bottom: topo ? 'auto' : '0',
       background: `linear-gradient(90deg,rgba(${ponta},0),rgba(${centro},1) 50%,rgba(${ponta},0))`,
-      boxShadow: `0 ${topo ? '' : '-'}${px * 2}px ${px * 5}px ${px}px ${hex}88`,
+      boxShadow: `0 ${topo ? '' : '-'}${px * 2}px ${px * 5}px ${px}px rgba(${ponta},.53)`,
     });
+  }
+  function previaBarra(l, topo) {
+    const [de, ate] = CORES[l.cor], k = TAMANHOS[l.espessura];
+    Object.assign($('aju-previa').style, {
+      width: 58 * k + 'px', height: 14 * k + 'px', top: topo ? '5px' : 'auto', bottom: topo ? 'auto' : '5px',
+    });
+    $('aju-previa').replaceChildren(...VOZ.map((altura, i) => {
+      const barra = document.createElement('b');
+      barra.style.height = altura * k + 'px';
+      barra.style.background = `color-mix(in srgb, ${ate} ${i / (VOZ.length - 1) * 100}%, ${de})`;
+      return barra;
+    }));
   }
   function mudarLuz(parte) {
     salvarApar({luz: {...luz(), ...parte}}, 'aju-msg-apar');

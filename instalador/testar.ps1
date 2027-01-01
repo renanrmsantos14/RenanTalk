@@ -38,7 +38,7 @@ try {
 
     Write-Host '== instalação do zero'
     Install-Agora
-    foreach ($nome in 'ditado.pyw', 'VERSION', 'requirements.txt', 'renantalk-config.exe', 'ui\index.html') {
+    foreach ($nome in 'ditado.pyw', 'VERSION', 'requirements.txt', 'renantalk-config.exe', 'renantalk-barra.exe', 'ui\index.html') {
         Confirm-Que (Test-Path (Join-Path $app $nome)) "instalou $nome"
     }
     $shell = New-Object -ComObject WScript.Shell

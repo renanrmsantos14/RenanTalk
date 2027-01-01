@@ -1,6 +1,6 @@
 # RenanTalk
 
-Ditado por voz com Groq: app de bandeja em Python (`app/`), janela de configurações em Rust/Tauri (`config/`, tela em `app/ui/index.html`) e app Android (`android/`, Gradle Kotlin DSL). Release automático pelo `.github/workflows/release.yml` a cada merge na `main` que mexe em `app/`, `config/`, `android/` ou `requirements.txt`.
+Ditado por voz com Groq: app de bandeja em Python (`app/`), janela de configurações em Rust/Tauri (`config/`, tela em `app/ui/index.html`), barra do ditado do Windows em Rust com GDI+ (`barra/`) e app Android (`android/`, Gradle Kotlin DSL). Release automático pelo `.github/workflows/release.yml` a cada merge na `main` que mexe em `app/`, `config/`, `barra/`, `android/` ou `requirements.txt`.
 
 ## Testes
 - Python: `python3 -m unittest discover -s tests` (stdlib + mocks; os testes isolam `XDG_CONFIG_HOME`/`APPDATA`).

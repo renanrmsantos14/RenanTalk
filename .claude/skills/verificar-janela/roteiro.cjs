@@ -2,12 +2,13 @@
 // Não repete as validações do Rust nem olha pixel: prova o que a tela manda e o que faz com a resposta.
 'use strict';
 const assert = require('assert/strict');
-const {abrir, abrirAntigo, DADOS} = require('./bancada.cjs');
+const {AsyncLocalStorage} = require('async_hooks');
+const {abrir, abrirAntigo, DADOS, LINUX} = require('./bancada.cjs');
 
 const pausa = ms => new Promise(r => setTimeout(r, ms));
 const chamados = new Set();
-let passoAtual = '';
-const passo = nome => { passoAtual = nome; console.log('· ' + nome); };
+const parteAtual = new AsyncLocalStorage();  // as partes rodam juntas: cada uma lembra o seu passo
+const passo = nome => { parteAtual.getStore().passo = nome; console.log('· ' + nome); };
 // os 2 cliques da confirmação, com a espera que o 2º exige
 async function confirmar(pagina, seletor) {
   await pagina.click(seletor);
@@ -21,8 +22,8 @@ async function mensagem(pagina, seletor) {
 }
 
 // Abre a tela, roda o roteiro e exige console limpo no fim.
-async function na(dados, roteiro, respostas = {}) {
-  const tela = await abrir({tema: 'escuro', dados, respostas});
+async function na(dados, roteiro, respostas = {}, opcoes = {}) {
+  const tela = await abrir({tema: 'escuro', dados, respostas, ...opcoes});
   const {pagina} = tela;
   const corpos = async comando => (await tela.chamadas()).filter(c => c.comando === comando).map(c => c.corpo);
   // o corpo da última chamada é o esperado, e ela aconteceu `vezes` vezes
@@ -288,7 +289,7 @@ const ordemEMiniatura = () => na({aba: 'sub'}, async ({pagina, texto}) => {
   const fundo = await pagina.$$eval('#apar .linha, #aju-tela',
     l => Math.max(...l.map(x => x.getBoundingClientRect().bottom)));
   assert.ok(fundo <= 580 - 25, 'a Aparência passa da janela: ' + fundo);
-  const luz = () => pagina.getAttribute('#aju-previa', 'style');
+  const luz = () => pagina.$eval('#aju-previa', e => e.outerHTML);
   for (const botao of ['#aju-cor [data-v=roxo]', '#aju-esp [data-v=grossa]', '#aju-pos [data-v=topo]']) {
     const antes = await luz();
     await pagina.click(botao);
@@ -297,6 +298,20 @@ const ordemEMiniatura = () => na({aba: 'sub'}, async ({pagina, texto}) => {
   await pagina.click('#aju-luz');
   assert.ok(await pagina.locator('#aju-previa').isHidden() && await pagina.locator('#aju-tela').isVisible());
 });
+
+const aparenciaLinux = () => na({aba: 'apar'}, async ({pagina, texto}) => {
+  passo('Aparência no Linux fala da luz e a miniatura é a linha');
+  const linhas = await texto('#apar');
+  assert.ok(/Luz do ditado/.test(linhas) && /Espessura/.test(linhas) && /Grossa/.test(linhas), linhas);
+  assert.ok(!/Barra do ditado|Tamanho|Grande/.test(linhas), linhas);
+  const previa = () => pagina.$eval('#aju-previa', e => [e.childElementCount, e.offsetHeight, e.offsetWidth, e.style.background]);
+  const [filhos, , largura, antes] = await previa();
+  assert.ok(filhos === 0 && largura >= 86, 'a linha vai de ponta a ponta: ' + largura);
+  await pagina.click('#aju-esp [data-v=grossa]');
+  await pagina.click('#aju-cor [data-v=verde]');
+  const [, altura, , depois] = await previa();
+  assert.ok(altura === 4 && depois !== antes, altura + ' ' + depois);
+}, {}, {agente: LINUX});
 
 const celularCurto = () => na({aba: 'cel'}, async ({pagina, corpos}) => {
   passo('Celular: três passos; "Não conectou?" fechado, abre pelo teclado e não fecha a cada leitura');
@@ -695,14 +710,18 @@ async function cobertura() {
 }
 
 module.exports = async () => {
-  try {
-    for (const parte of [
-      inicioEHistorico, palavrasEEscrita, atalhosESom, restoDosAjustes, recusado, semSobrescrever, escEmCampo,
-      confirmacoes, apagarRecusado, ordemEMiniatura, celularCurto, botaoDesabilitado, saidaSumida, backendCaido,
-      cargaLenta, gravarEReler, fecharComPendencia, trocaRecusada, copiar, nomesAntigos, modoAntigo, cobertura,
-    ]) await parte();
-  } catch (e) {
-    throw new Error(`FALHOU em "${passoAtual}": ${e.message}`);
-  }
+  const falhas = [];
+  const rodar = parte => parteAtual.run({passo: parte.name}, () => parte().catch(e => {
+    falhas.push(`FALHOU em "${parteAtual.getStore().passo}": ${e.message}`);
+  }));
+  const partes = [
+    inicioEHistorico, palavrasEEscrita, atalhosESom, restoDosAjustes, recusado, semSobrescrever, escEmCampo,
+    confirmacoes, apagarRecusado, ordemEMiniatura, aparenciaLinux, celularCurto, botaoDesabilitado, saidaSumida, backendCaido,
+    cargaLenta, gravarEReler, fecharComPendencia, trocaRecusada, copiar, nomesAntigos, modoAntigo,
+  ];
+  // três de cada vez, cada uma no seu navegador; a cobertura vem depois porque soma os comandos de todas
+  await Promise.all([0, 1, 2].map(async () => { while (partes.length) await rodar(partes.shift()); }));
+  if (!falhas.length) await rodar(cobertura);
+  if (falhas.length) throw new Error(falhas.join('\n'));
   console.log('roteiro: tudo passou');
 };

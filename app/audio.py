@@ -81,10 +81,13 @@ def _amostras(pcm: bytes) -> np.ndarray:
     return np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
 
 
-def _nivelar(x: np.ndarray) -> np.ndarray:
-    """Cópia com o volume que o VAD espera: em microfone baixo ele não reconhece a voz que está lá. Só amplifica."""
-    x = x - x.mean()
-    pico = float(np.percentile(np.abs(x), 99.5))  # percentil: um estalo não decide o ganho
+def _nivelar(x: np.ndarray, referencia: np.ndarray | None = None) -> np.ndarray:
+    """Cópia com o volume que o VAD espera: em microfone baixo ele não reconhece a voz que está lá. Só amplifica.
+    `referencia` é o áudio que decide o ganho, quando `x` é só um pedaço curto dele."""
+    ref = x if referencia is None else referencia
+    media = ref.mean()
+    x, ref = x - media, ref - media
+    pico = float(np.percentile(np.abs(ref), 99.5))  # percentil: um estalo não decide o ganho
     return np.clip(x * min(GANHO_MAX, max(1.0, NIVEL_VAD / max(pico, 1e-6))), -1.0, 1.0)
 
 
@@ -97,22 +100,25 @@ def trechos_de_fala(pcm: bytes) -> list[tuple[int, int]] | None:
     return _vad(pcm, LIMIAR_DUVIDA) or trechos
 
 
+def _detector(limiar: float, segundos: float) -> tuple:
+    """(detector do Silero VAD, amostras por janela)."""
+    cfg = sherpa().VadModelConfig()
+    cfg.silero_vad.model = ARQ_VAD
+    cfg.silero_vad.threshold = limiar
+    cfg.silero_vad.min_silence_duration = 0.25
+    cfg.silero_vad.min_speech_duration = 0.15
+    cfg.silero_vad.max_speech_duration = 3600
+    cfg.sample_rate = TAXA
+    cfg.num_threads = 1
+    return sherpa().VoiceActivityDetector(cfg, buffer_size_in_seconds=segundos), cfg.silero_vad.window_size
+
+
 def _vad(pcm: bytes, limiar: float) -> list[tuple[int, int]] | None:
-    so = sherpa()
-    if so is None or not os.path.exists(ARQ_VAD) or not pcm:
+    if sherpa() is None or not os.path.exists(ARQ_VAD) or not pcm:
         return None
     try:
-        cfg = so.VadModelConfig()
-        cfg.silero_vad.model = ARQ_VAD
-        cfg.silero_vad.threshold = limiar
-        cfg.silero_vad.min_silence_duration = 0.25
-        cfg.silero_vad.min_speech_duration = 0.15
-        cfg.silero_vad.max_speech_duration = 3600
-        cfg.sample_rate = TAXA
-        cfg.num_threads = 1
         x = _nivelar(_amostras(pcm))
-        vad = so.VoiceActivityDetector(cfg, buffer_size_in_seconds=len(x) / TAXA + 5)
-        janela = cfg.silero_vad.window_size
+        vad, janela = _detector(limiar, len(x) / TAXA + 5)
         for i in range(0, len(x), janela):
             vad.accept_waveform(x[i:i + janela])
         vad.flush()
@@ -125,6 +131,42 @@ def _vad(pcm: bytes, limiar: float) -> list[tuple[int, int]] | None:
     except Exception as e:  # noqa: BLE001 - modelo corrompido ou API mudou: segue sem VAD
         log(f"VAD falhou ({e!r})")
         return None
+
+
+class Escuta:
+    """Procura fala enquanto grava, com o limiar menor do fim (na dúvida, não acusa silêncio). Ouve cada pedaço uma vez só:
+    `trechos_de_fala` a cada meio segundo ocuparia o processador a gravação inteira."""
+
+    def __init__(self) -> None:
+        self.vad, self.janela = None, 512
+        self.recente, self.sobra = np.empty(0, np.float32), np.empty(0, np.float32)
+        try:
+            if sherpa() is not None and os.path.exists(ARQ_VAD):
+                self.vad, self.janela = _detector(LIMIAR_DUVIDA, 30)
+        except Exception as e:  # noqa: BLE001 - sem detector: vale o volume
+            log(f"VAD falhou ({e!r})")
+
+    def ouvir(self, pcm: bytes) -> bool:
+        """`pcm` é só o áudio novo. True: há fala nele."""
+        if self.vad is not None and pcm:
+            try:
+                return self._procurar(pcm)
+            except Exception as e:  # noqa: BLE001 - a detecção quebrou no meio: daqui em diante vale o volume
+                log(f"VAD falhou ({e!r})")
+                self.vad = None
+        return tem_voz(pcm, None)
+
+    def _procurar(self, pcm: bytes) -> bool:
+        novo = _amostras(pcm)
+        self.recente = np.concatenate([self.recente, novo])[-3 * TAXA:]
+        x = np.concatenate([self.sobra, _nivelar(novo, self.recente)])
+        fim = len(x) // self.janela * self.janela
+        self.sobra = x[fim:]
+        for i in range(0, fim, self.janela):
+            self.vad.accept_waveform(x[i:i + self.janela])
+            if self.vad.is_speech_detected():
+                return True
+        return not self.vad.empty()
 
 
 def tem_voz(pcm: bytes, trechos: list[tuple[int, int]] | None) -> bool:

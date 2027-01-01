@@ -9,6 +9,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import sys
 import threading
@@ -385,6 +386,17 @@ def bipe(freq: int, ms: int) -> None:
 
 
 # ---------- microfone ----------
+def nome_curto(nome: str) -> str:
+    """ "Microfone (2- Realtek(R) Audio)" vira "Realtek"; o cabo virtual é o celular."""
+    if re.search(r"cable output|vb-audio", nome, re.I):
+        return "Celular"
+    dentro = re.search(r"\((.+?)\)?$", nome)
+    curto = dentro.group(1) if dentro else nome
+    curto = re.sub(r"\((R|TM|C)\)|[®™]", "", curto, flags=re.I)
+    curto = re.sub(r"^\d+\s*-\s*", "", " ".join(curto.split()))
+    return re.sub(r"(?<=\S) (High Definition )?Audio( Device)?$", "", curto) or "Microfone"
+
+
 def listar_entradas() -> list[dict]:
     """Dispositivos de entrada sem nome repetido; marca o padrão do sistema."""
     import sounddevice as sd

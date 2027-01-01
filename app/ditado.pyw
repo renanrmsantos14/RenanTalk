@@ -61,6 +61,8 @@ VEZ_S = LIMITE_TRAVADO_S + 180  # ditado anterior travado: o seguinte cola mesmo
 REPETIR_S = 1  # espera antes de tentar a Groq de novo
 PRESO_S = 1.5  # nenhum modificador apertado de verdade por esse tempo: o "atalho segurado" é um key-up perdido
 SEM_VOZ_S = 1.0  # sem voz em gravação mais curta que isso é toque acidental: não avisa
+OUVIR_S = 0.5  # de quanto em quanto tempo a barra procura fala no que está sendo gravado
+SO_RUIDO_S = 2.5  # gravando há mais que isso sem fala: a barra diz "Não ouço sua voz"
 AVISO_S = 300  # a mesma notificação de erro aparece no máximo uma vez nesse tempo
 
 bandeja = None
@@ -216,9 +218,11 @@ def iniciar_fluxo() -> None:
         fluxo.start()
 
 
-def falhar(mensagem: str) -> None:
+def falhar(mensagem: str, na_barra: str, estado: str = "erro", botao: bool = False) -> None:
+    """Falha no log, com bipe grave, e em poucas palavras na barra."""
     log(mensagem)  # nunca o conteúdo
-    LUZ.definir("erro")
+    if not gravando:  # já começou outro ditado: a barra é dele
+        LUZ.definir(estado, texto=na_barra, botao=botao)
     plat.bipe(300, 250)
 
 
@@ -236,10 +240,11 @@ def avisar(motivo: str, detalhe: str = "", sempre: bool = False, chave: str = ""
         log(f"notificação falhou ({type(e).__name__})")
 
 
-def luz_pronta() -> None:
-    """Terminou: apaga a luz, a não ser que outro ditado esteja gravando ou na fila (a luz já é dele)."""
+def luz_pronta(texto: str = "") -> None:
+    """Terminou: diz o que fez (`texto`) ou só some, a não ser que outro ditado esteja gravando ou na fila (a barra já é
+    dele)."""
     if not gravando and len(vezes) <= 1:
-        LUZ.definir("done")
+        LUZ.definir("colado" if texto else "done", texto=texto)
 
 
 def nome_do_microfone() -> str:
@@ -252,7 +257,8 @@ def nome_do_microfone() -> str:
 
 def nao_ouvi(duracao: float, reenvio: bool = False, audio: bytes = b"", motivo: str = "",
              tipo_atual: str = "iniciar") -> None:
-    """Gravou e não achou fala: luz vermelha, bipe grave e o microfone em uso, em vez de só apagar a luz.
+    """Gravou e não achou fala: a barra diz isso todas as vezes, com o botão Reanalisar; a notificação, que traz o
+    microfone em uso, sai só de vez em quando.
     No reenvio a pessoa pediu o texto: avisa sempre, e sem o microfone, que pode não ser mais o que gravou.
     Com `audio`, guarda a gravação e deixa pronta para `reanalisar` (menos a instrução do corrigir, que não é texto)."""
     global nao_ouvido
@@ -264,8 +270,9 @@ def nao_ouvi(duracao: float, reenvio: bool = False, audio: bytes = b"", motivo: 
         registro = nao_ouvidos.guardar(audio, microfone=nome, duracao_s=round(duracao, 1), motivo=motivo, tipo=tipo_atual)
         if tipo_atual != "corrigir":
             nao_ouvido = NaoOuvido(audio, duracao, tipo_atual == "traduzir", registro)
-    if not gravando and len(vezes) <= 1:  # senão a luz e o bipe são do outro ditado
-        falhar("sem voz: nada para colar")
+    if not gravando and len(vezes) <= 1:  # senão a barra e o bipe são do outro ditado
+        falhar("sem voz: nada para colar", "Não achei fala no áudio" if reenvio else "Não ouvi sua voz", "nada",
+               botao=bool(audio) and tipo_atual != "corrigir")
     if reenvio:
         avisar("Não ouvi sua voz", "O ditado guardado não tem fala: dite de novo.", sempre=True)
         return
@@ -276,7 +283,7 @@ def nao_ouvi(duracao: float, reenvio: bool = False, audio: bytes = b"", motivo: 
 
 
 def recusar(motivo: str) -> None:
-    falhar(f"corrigir: não trocou ({motivo})")
+    falhar(f"corrigir: não trocou ({motivo})", "Não corrigi o texto")
 
 
 def comecar(tipo_novo: str = "iniciar") -> None:
@@ -295,7 +302,7 @@ def comecar(tipo_novo: str = "iniciar") -> None:
         try:
             iniciar_fluxo()  # com microfone_pronto ligado já está ouvindo e volta na hora
         except Exception as e:  # noqa: BLE001 - sem microfone nenhum: avisa em vez de falhar calado
-            falhar(f"erro: nenhum microfone abriu ({e!r})")
+            falhar(f"erro: nenhum microfone abriu ({e!r})", "Nenhum microfone abriu")
             avisar("Nenhum microfone abriu", "Confira o microfone nas configurações.")
             return
         gravando = True
@@ -305,8 +312,27 @@ def comecar(tipo_novo: str = "iniciar") -> None:
         threading.Thread(target=vigiar, args=(inicio,), daemon=True).start()
         fila_volume.submit(abaixar_volume)  # dentro da trava: o parar() não enfileira a restauração antes
     plat.bipe(880, 60)  # só depois do microfone ouvindo: falar logo após o bipe não perde nada
-    LUZ.definir("rec", tipo_novo == "traduzir")  # inglês: bandeira dos EUA sobre a luz
+    LUZ.definir("rec", tipo_novo == "traduzir", microfone=nome_do_microfone())  # inglês: bandeira dos EUA na barra
+    if LUZ.avisa_silencio():  # o detector de voz só trabalha quando há barra para avisar
+        threading.Thread(target=escutar_voz, args=(inicio,), daemon=True).start()
     log(f"microfone pronto em {(time.time() - inicio) * 1000:.0f} ms")
+
+
+def escutar_voz(sessao: float) -> None:
+    """Enquanto grava, diz à barra se já há fala, pela mesma detecção que decide no fim. Achou: para de procurar (pausa
+    para pensar não vira aviso). Só ruído por SO_RUIDO_S: a barra avisa antes de a pessoa soltar o atalho."""
+    escuta, lidos = som.Escuta(), 0
+    while True:
+        time.sleep(OUVIR_S)
+        novos = quadros[lidos:]
+        if not (gravando and inicio == sessao):
+            return
+        lidos += len(novos)
+        if escuta.ouvir(b"".join(novos)):
+            LUZ.ouviu_voz(True)
+            return
+        if time.time() - sessao > SO_RUIDO_S:
+            LUZ.ouviu_voz(False)
 
 
 def vigiar(sessao: float) -> None:
@@ -442,10 +468,11 @@ def guardar_preso(gravado: bytes, tipo_atual: str, duracao: float, motivo: str) 
     """Gravação esquecida: não cola (o cursor já pode estar em outro lugar) e guarda para "Colar último ditado"."""
     if tipo_atual == "corrigir" or not som.tem_voz(gravado, som.trechos_de_fala(gravado)):
         log(f"{motivo}: encerrado, nada para guardar")
-        LUZ.definir("done")
+        if not gravando:  # já começou outro ditado: a barra é dele
+            LUZ.definir("done")
         return
     guardar(gravado, duracao, tipo_atual == "traduzir")
-    falhar(f"{motivo}: encerrado sem colar")
+    falhar(f"{motivo}: encerrado sem colar", "Encerrado sem colar")
     avisar(motivo, "O ditado foi encerrado sem colar: use “Colar último ditado” para transcrever.")
 
 
@@ -531,10 +558,12 @@ def encaminhar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float
     trechos = som.trechos_de_fala(resto)
     if not (f and f.pedacos) and not som.tem_voz(resto, trechos):
         log("ignorado: sem voz")  # o Whisper inventa texto quando recebe silêncio
+        if not gravando and len(vezes) > 1:  # este acabou aqui; a barra volta ao que ainda está na fila
+            LUZ.definir("proc")
         nao_ouvi(duracao, audio=gravado, motivo="a detecção não achou voz", tipo_atual=tipo_atual)
         return
     if not gravando:  # já começou outro ditado: a luz é dele
-        LUZ.definir("proc")
+        LUZ.definir("proc", tipo_atual == "traduzir")
     plat.bipe(660, 60)
     if tipo_atual == "corrigir":
         alvo, args = corrigir_falando, (som.aparar(gravado, trechos), comecou, vez)
@@ -629,12 +658,12 @@ def nao_transcrito(e: Exception, audio: bytes, duracao: float, em_ingles: bool, 
     if audio and reanalise:
         with trava:
             nao_ouvido = nao_ouvido or reanalise  # um "não ouvi" que veio depois é o mais recente
-        falhar(f"erro: {e!r}")
+        falhar(f"erro: {e!r}", rede.motivo(e))
         avisar(rede.motivo(e), "O áudio continua guardado: use “Reanalisar último áudio” para tentar de novo.", sempre=True)
         return
     if audio:
         guardar(audio, duracao, em_ingles, reenvio)
-    falhar(f"erro: {e!r}")
+    falhar(f"erro: {e!r}", rede.motivo(e))
     avisar(rede.motivo(e), "O último ditado ficou guardado: use “Colar último ditado” para reenviar." if audio else "",
            sempre=reenvio)
 
@@ -685,13 +714,13 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
             if modo != pedido and pedido in escrita.INSTRUCOES:  # a IA falhou: bipe grave
                 plat.bipe(300, 150)
         if colado and not colado.colou:
-            falhar("não colou: teclas do atalho apertadas ou área de transferência ocupada")
+            falhar("não colou: teclas do atalho apertadas ou área de transferência ocupada", "Não consegui colar")
             avisar("Não consegui colar o ditado", "Use “Colar último ditado” para colar de novo.")
         elif not texto:  # o Whisper não achou fala, ou só devolveu a frase que inventa no silêncio
             nao_ouvi(duracao, reenvio, b"" if reanalise else audio, "a transcrição veio vazia",
                      "traduzir" if em_ingles else "iniciar")
         else:
-            luz_pronta()  # antes de gravar: banco travado ou recálculo das sugestões não atrasam a luz
+            luz_pronta("Colado" if colado else "")  # antes de gravar: banco travado ou recálculo das sugestões não atrasam a luz
         if colado:
             colado.id = historico.gravar(final, app=app, modo=modo, idioma=a["idioma"], duracao_s=duracao,
                                          original=texto)  # nunca levanta
@@ -777,7 +806,7 @@ def corrigir_falando(audio: bytes, quando: float, vez: object | None = None) -> 
         recusar(motivo)
     else:
         log("corrigir: trocado")
-        luz_pronta()
+        luz_pronta("Corrigido")
 
 
 def reenviar() -> bool:
@@ -792,7 +821,8 @@ def reenviar() -> bool:
         reenviando = True
     try:
         log(f"reenviando o ditado que falhou ({p.duracao:.1f}s)")
-        LUZ.definir("proc")
+        if not gravando:  # já começou outro ditado: a barra é dele
+            LUZ.definir("proc", p.em_ingles)
         transcrever_e_colar(p.audio, p.duracao, p.em_ingles, trechos=som.trechos_de_fala(p.audio), reenvio=True)
     finally:
         reenviando = False
@@ -806,17 +836,22 @@ def reanalisar(atraso: float = 0.0) -> None:
         if atraso:
             time.sleep(atraso)
         with trava:
-            if gravando or reiniciando or reenviando:
-                return
-            n, nao_ouvido = nao_ouvido, None
-            reenviando = n is not None
+            ocupado = gravando or reiniciando or reenviando
+            if not ocupado:
+                n, nao_ouvido = nao_ouvido, None
+                reenviando = n is not None
+        if ocupado:  # o áudio continua guardado
+            log("reanalisar: ocupado com outro ditado")
+            avisar("Ainda não dá para reanalisar", "Espere o ditado em andamento terminar e use “Reanalisar último áudio”.",
+                   sempre=True)
+            return
         if n is None:
             avisar("Nada para reanalisar", "Nenhum ditado ficou sem voz desde que o RenanTalk abriu.", sempre=True)
             return
         try:
             log(f"reanalisando o áudio sem voz ({n.duracao:.1f}s)")
             if not gravando:  # já começou outro ditado: a luz é dele
-                LUZ.definir("proc")
+                LUZ.definir("proc", n.em_ingles)
             transcrever_e_colar(n.audio, n.duracao, n.em_ingles, reenvio=True, reanalise=n)
         finally:
             reenviando = False
@@ -848,8 +883,9 @@ def colar_ultimo(atraso: float = 0.0) -> None:
             trecho.id = itens[0].get("id")
             if trecho.colou:
                 log("colar último: colado")
+                luz_pronta("Colado")
             else:
-                falhar("colar último: não colou")
+                falhar("colar último: não colou", "Não consegui colar")
         except Exception as e:  # noqa: BLE001 - nunca derruba o app; o motivo vai ao log
             log(f"colar último: falhou ({type(e).__name__})")
             plat.bipe(300, 150)
@@ -945,6 +981,7 @@ if __name__ == "__main__":
     bandeja = plat.Bandeja(ao_sair=sair, ao_atualizar=atualizar, versao=versao,
                            ao_colar=lambda: colar_ultimo(0.35),
                            ao_reanalisar=lambda: reanalisar(0.35))  # pelo menu: espera o foco voltar
+    LUZ.ao_reanalisar = reanalisar  # o botão da barra não tira o foco do campo: não precisa esperar
     if not ler_chave():
         bandeja.abrir_configuracoes("key")
     elif "--janela" in sys.argv:  # reiniciado por uma atualização com a janela aberta: reabre em Sobre
