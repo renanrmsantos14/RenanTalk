@@ -1,5 +1,6 @@
 package com.renantalk
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -17,7 +18,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowValueAnimator
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -90,13 +90,18 @@ open class IlhaPrintTest {
 
     @Test fun ok() = print("ok", enviada(6000, 1300).apply { definir(IlhaView.Modo.OK); rodar(900) })
 
+    /** 0 = "Remover animações" ligado no celular. O método existe no Android, mas fora da API pública. */
+    private fun escalaDasAnimacoes(escala: Float) {
+        ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, escala)
+    }
+
     @Test fun semAnimacoes() {
-        ShadowValueAnimator.setDurationScale(0f)
+        escalaDasAnimacoes(0f)
         try {
             print("sem-animacoes-escrevendo", enviada(3000, 64))
             print("sem-animacoes-ok", enviada(3000, 64).apply { definir(IlhaView.Modo.OK); rodar(32) })
         } finally {
-            ShadowValueAnimator.setDurationScale(1f)
+            escalaDasAnimacoes(1f)
         }
     }
 
