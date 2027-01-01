@@ -221,7 +221,8 @@ def iniciar_fluxo() -> None:
 def falhar(mensagem: str, na_barra: str, estado: str = "erro", botao: bool = False) -> None:
     """Falha no log, com bipe grave, e em poucas palavras na barra."""
     log(mensagem)  # nunca o conteúdo
-    LUZ.definir(estado, texto=na_barra, botao=botao)
+    if not gravando:  # já começou outro ditado: a barra é dele
+        LUZ.definir(estado, texto=na_barra, botao=botao)
     plat.bipe(300, 250)
 
 
@@ -467,7 +468,8 @@ def guardar_preso(gravado: bytes, tipo_atual: str, duracao: float, motivo: str) 
     """Gravação esquecida: não cola (o cursor já pode estar em outro lugar) e guarda para "Colar último ditado"."""
     if tipo_atual == "corrigir" or not som.tem_voz(gravado, som.trechos_de_fala(gravado)):
         log(f"{motivo}: encerrado, nada para guardar")
-        LUZ.definir("done")
+        if not gravando:  # já começou outro ditado: a barra é dele
+            LUZ.definir("done")
         return
     guardar(gravado, duracao, tipo_atual == "traduzir")
     falhar(f"{motivo}: encerrado sem colar", "Encerrado sem colar")
@@ -556,6 +558,8 @@ def encaminhar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float
     trechos = som.trechos_de_fala(resto)
     if not (f and f.pedacos) and not som.tem_voz(resto, trechos):
         log("ignorado: sem voz")  # o Whisper inventa texto quando recebe silêncio
+        if not gravando and len(vezes) > 1:  # este acabou aqui; a barra volta ao que ainda está na fila
+            LUZ.definir("proc")
         nao_ouvi(duracao, audio=gravado, motivo="a detecção não achou voz", tipo_atual=tipo_atual)
         return
     if not gravando:  # já começou outro ditado: a luz é dele
@@ -817,7 +821,8 @@ def reenviar() -> bool:
         reenviando = True
     try:
         log(f"reenviando o ditado que falhou ({p.duracao:.1f}s)")
-        LUZ.definir("proc", p.em_ingles)
+        if not gravando:  # já começou outro ditado: a barra é dele
+            LUZ.definir("proc", p.em_ingles)
         transcrever_e_colar(p.audio, p.duracao, p.em_ingles, trechos=som.trechos_de_fala(p.audio), reenvio=True)
     finally:
         reenviando = False

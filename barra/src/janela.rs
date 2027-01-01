@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use crate::contas::{cores, curva, mola, tamanho, ALTURA};
+use crate::contas::{cores, curva, mola, tamanho};
 use crate::desenho::{Cena, Desenho, SOMBRA};
 use crate::gdip::Fontes;
 use crate::pedido::{ler, Aviso, Estado, Pedido};
@@ -62,6 +62,7 @@ struct Janela {
     y: i32,
     visivel: bool,
     t0: f64,
+    pausa: f64, // tempo com o ponteiro no botão: adia o prazo sem parar a animação
     nascida: f64,
     saindo: Option<f64>,
     anterior: f64,
@@ -96,6 +97,7 @@ pub fn rodar() {
         y: 0,
         visivel: false,
         t0: 0.0,
+        pausa: 0.0,
         nascida: 0.0,
         saindo: None,
         anterior: 0.0,
@@ -254,7 +256,7 @@ impl Janela {
         let botao = aviso.botao;
         self.cena.aviso = aviso;
         self.cena.apertado = false;
-        (self.t0, self.saindo) = (agora, None);
+        (self.t0, self.pausa, self.saindo) = (agora, 0.0, None);
         self.clicavel(botao);
     }
 
@@ -285,8 +287,8 @@ impl Janela {
         self.cena.apertado &= self.cena.sobre;
         NO_BOTAO.store(self.cena.sobre, Relaxed);
         if self.cena.sobre {
-            self.t0 += dt; // com o ponteiro no botão, espera o clique
-        } else if agora - self.t0 > prazo(&self.cena.aviso) {
+            self.pausa += dt; // com o ponteiro no botão, espera o clique
+        } else if agora - self.t0 - self.pausa > prazo(&self.cena.aviso) {
             self.saindo.get_or_insert(agora);
         }
         let calmo = self.cena.calmo;

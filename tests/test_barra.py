@@ -59,6 +59,15 @@ class EscutaTest(unittest.TestCase):
         self.assertFalse(escuta.ouvir(b""))
         self.assertFalse(escuta.ouvir(b"\0\0" * 100))
 
+    def test_detector_que_quebra_no_meio_passa_a_valer_o_volume(self):
+        escuta = audio.Escuta()
+        escuta.vad = mock.MagicMock(accept_waveform=mock.Mock(side_effect=RuntimeError("quebrou")))
+        alto = np.full(8000, 20000, np.int16).tobytes()
+        with mock.patch.object(audio, "log") as log:
+            self.assertTrue(escuta.ouvir(alto))
+        log.assert_called_once()
+        self.assertIsNone(escuta.vad)
+
 
 class Barra:
     """Faz o papel do processo da barra."""

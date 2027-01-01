@@ -178,7 +178,7 @@ impl Desenho {
             }
             Estado::NaoOuvi => self.nao_ouvi(cena, t),
             Estado::Erro => {
-                let texto = self.caber(&cena.aviso.texto, 14.0, cena.larga - 40.0);
+                let texto = self.caber(&cena.aviso.texto, 14.0, LARGURA_MAX - 40.0); // pela largura final
                 self.centrado(cena, &texto, t);
             }
             Estado::Parada => {}
@@ -251,7 +251,8 @@ impl Desenho {
 
     fn centrado(&mut self, cena: &Cena, texto: &str, t: f64) {
         let largo = self.medir(texto, Medio, 14.0);
-        self.subindo(cena, texto, (cena.larga - largo) / 2.0, 14.0, TEXTO, t);
+        let x = ((cena.larga - largo) / 2.0).max(20.0); // a barra ainda crescendo: o começo do texto não sai dela
+        self.subindo(cena, texto, x, 14.0, TEXTO, t);
     }
 
     fn barras(&mut self, cena: &Cena, barras: &[Traco], grossura: f64) {

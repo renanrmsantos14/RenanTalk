@@ -493,6 +493,28 @@ class Fluxo(unittest.TestCase):
             self.assertIs(d.nao_ouvido, guardado)
             enviar.assert_not_called()
 
+    def test_falha_do_ditado_anterior_nao_toma_a_barra_de_quem_grava(self):
+        d = self.d
+        for gravando in (True, False):
+            d.gravando = gravando
+            d.LUZ.definir.reset_mock()
+            d.falhar("erro: teste", "Sem internet")
+            d.pendente = mock.MagicMock(duracao=1.0, em_ingles=False, audio=b"")
+            with mock.patch.object(d, "transcrever_e_colar") as enviar, \
+                    mock.patch.object(d.som, "trechos_de_fala", return_value=None):
+                self.assertTrue(d.reenviar())
+            enviar.assert_called_once()
+            self.assertEqual([c.args[0] for c in d.LUZ.definir.call_args_list], [] if gravando else ["erro", "proc"])
+
+    def test_sem_voz_com_outro_na_fila_tira_a_barra_da_gravacao(self):
+        d = self.d
+        d.vezes.entrar()  # o ditado anterior ainda transcreve
+        vez = d.vezes.entrar()
+        d.LUZ.definir.reset_mock()
+        with mock.patch.object(d.som, "trechos_de_fala", return_value=[]), mock.patch.object(d, "nao_ouvi"):
+            d.encaminhar(b"\0\0", None, "iniciar", 0.0, 0.0, 2.0, vez, {})
+        d.LUZ.definir.assert_called_once_with("proc")
+
     def escutando(self, ouve):
         """Uma gravação com a detecção trocada; devolve (sessão, thread). Os prazos são curtos."""
         d = self.d

@@ -1,7 +1,7 @@
 //! O que o ditado (Python) manda pela entrada padrão, uma linha por pedido, campos separados por TAB:
 //!
 //! ```text
-//! estado <nome> <inglês 0/1> <botão 0/1> <cor> <tamanho> <topo|base> <microfone> <texto>
+//! estado <nome> <inglês 0/1> <botão 0/1> <cor> <tamanho> <topo|embaixo> <microfone> <texto>
 //! some
 //! volume <0 a 1>
 //! voz <0/1>

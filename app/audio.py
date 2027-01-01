@@ -148,8 +148,15 @@ class Escuta:
 
     def ouvir(self, pcm: bytes) -> bool:
         """`pcm` é só o áudio novo. True: há fala nele."""
-        if self.vad is None or not pcm:
-            return tem_voz(pcm, None)
+        if self.vad is not None and pcm:
+            try:
+                return self._procurar(pcm)
+            except Exception as e:  # noqa: BLE001 - a detecção quebrou no meio: daqui em diante vale o volume
+                log(f"VAD falhou ({e!r})")
+                self.vad = None
+        return tem_voz(pcm, None)
+
+    def _procurar(self, pcm: bytes) -> bool:
         novo = _amostras(pcm)
         self.recente = np.concatenate([self.recente, novo])[-3 * TAXA:]
         x = np.concatenate([self.sobra, _nivelar(novo, self.recente)])
