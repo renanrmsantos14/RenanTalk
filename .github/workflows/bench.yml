@@ -11,15 +11,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Testar
-        shell: bash
-        run: cargo test --release --manifest-path barra/Cargo.toml
       - name: Compilar
-        if: always()
         shell: bash
-        run: cargo build --release --manifest-path barra/Cargo.toml
+        run: cargo build --release --manifest-path bench/Cargo.toml
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: bench
-          path: barra/target/release/renantalk-barra.exe
+          path: bench/target/release/barra-dcomp.exe
+      - name: Fumaça
+        shell: bash
+        run: PYTHONIOENCODING=utf-8 python bench/fumaca.py bench/target/release/barra-dcomp.exe
