@@ -10,6 +10,7 @@ import android.view.View.MeasureSpec
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import java.io.File
 import java.time.Duration
 
 /** Tela de celular dos prints: 1080 px a 420 dpi, no tema escuro e no claro. */
@@ -19,9 +20,21 @@ const val LARGURA = 1080
 
 /** Grava `app/build/prints/<nome>.png`; no tema claro, `<nome>-claro.png`. */
 fun salvarPrint(nome: String, imagem: Bitmap) {
+    imagem.captureRoboImage("build/prints/$nome${sufixoDoTema()}.png")
+}
+
+private fun sufixoDoTema(): String {
     val uiMode = RuntimeEnvironment.getApplication().resources.configuration.uiMode
-    val claro = uiMode and Configuration.UI_MODE_NIGHT_MASK != Configuration.UI_MODE_NIGHT_YES
-    imagem.captureRoboImage("build/prints/$nome${if (claro) "-claro" else ""}.png")
+    return if (uiMode and Configuration.UI_MODE_NIGHT_MASK != Configuration.UI_MODE_NIGHT_YES) "-claro" else ""
+}
+
+/** Um quadro de vídeo: `build/prints/<pasta>/0001.png` (no tema claro, `<pasta>-claro/`), largura e altura pares. */
+fun salvarQuadro(pasta: String, numero: Int, view: View) {
+    val sufixo = sufixoDoTema()
+    val quadro = Bitmap.createBitmap((view.width + 1) / 2 * 2, (view.height + 1) / 2 * 2, Bitmap.Config.ARGB_8888)
+    Canvas(quadro).apply { drawColor(if (sufixo.isEmpty()) 0xFF26282C.toInt() else 0xFFE4E7EB.toInt()); view.draw(this) }
+    val arquivo = File("build/prints/$pasta$sufixo/%04d.png".format(numero)).apply { parentFile!!.mkdirs() }
+    arquivo.outputStream().use { quadro.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 
 /** Dá tamanho a uma View solta (sem janela). */

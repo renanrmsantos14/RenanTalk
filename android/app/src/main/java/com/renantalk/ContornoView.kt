@@ -101,7 +101,7 @@ class ContornoView(contexto: Context) : View(contexto) {
         comprimento = medida.length
         // o azul-luz do Console: cheio embaixo, puxando para o fundo nas pontas e na névoa; erro é chapado
         val luz = context.getColor(R.color.azul)
-        val funda = misturar(luz, context.getColor(R.color.fundo), 0.3f)
+        val funda = Barras.mistura(luz, context.getColor(R.color.fundo), 0.3f)
         val erro = context.getColor(R.color.erro)
         azul = arrayOf(gradiente(w, h, luz, funda), gradiente(w, h, luz, luz), gradiente(w, h, funda, funda))
         vermelho = gradiente(w, h, erro, erro).let { arrayOf(it, it, it) }
@@ -118,7 +118,7 @@ class ContornoView(contexto: Context) : View(contexto) {
             val graus = pos[i] * 360f
             val fx = minOf(abs(graus - 90f), 360f - abs(graus - 90f)) / 180f // 0 embaixo, 1 em cima
             val a = 0.3f + 0.7f * (1f - fx).pow(1.8f)
-            val c = misturar(ponta, centro, 1f - fx)
+            val c = Barras.mistura(ponta, centro, 1f - fx)
             Color.argb((a * 255).toInt(), Color.red(c), Color.green(c), Color.blue(c))
         }
         return SweepGradient(w / 2, h / 2, cores, pos)
@@ -186,10 +186,4 @@ class ContornoView(contexto: Context) : View(contexto) {
         tinta.maskFilter = null
         postInvalidateOnAnimation()
     }
-
-    private fun misturar(a: Int, b: Int, f: Float): Int = Color.rgb(
-        (Color.red(a) + (Color.red(b) - Color.red(a)) * f).toInt(),
-        (Color.green(a) + (Color.green(b) - Color.green(a)) * f).toInt(),
-        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f).toInt(),
-    )
 }

@@ -1,12 +1,16 @@
 package com.renantalk
 
+import android.animation.ValueAnimator
+import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.View
 import android.view.View.MeasureSpec
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -45,14 +49,86 @@ open class IlhaPrintTest {
     @Test fun ditar() = print("ditar", ilha(IlhaView.Modo.DITAR, aberta = false))
 
     @Test fun gravando() = print("gravando", ilha(IlhaView.Modo.GRAVANDO, aberta = true, ms = 2400) {
-        abs(sin(it * 0.17f)) * 0.8f + 0.1f
+        fala(it)
     })
+
+    /** Voz normal: sílabas em volta de 0,7, com uma pausa a cada segundo e pouco. */
+    private fun fala(quadro: Int) =
+        if (quadro % 80 > 66) 0.1f else abs(sin(quadro * 0.17f) * sin(quadro * 0.061f)) * 0.55f + 0.25f
 
     @Test fun gravandoSilencio() = print("gravando-silencio", ilha(IlhaView.Modo.GRAVANDO, aberta = true))
 
-    @Test fun escrevendo() = print("escrevendo", ilha(IlhaView.Modo.ESCREVENDO, aberta = true))
+    @Test fun gravandoSemVoz() = print("gravando-sem-voz", ilha(IlhaView.Modo.GRAVANDO, aberta = true).apply {
+        semVoz = true
+        rodar(32)
+    })
 
-    @Test fun ok() = print("ok", ilha(IlhaView.Modo.OK, aberta = true, ms = 400))
+    @Test fun gravandoDezMinutos() = print("gravando-10min", ilha(IlhaView.Modo.GRAVANDO, aberta = true).apply {
+        inicio = SystemClock.uptimeMillis() - 605_000
+        rodar(2400) { audio(fala(it)) }
+    })
+
+    /** Grava [ms] de fala, envia e para [depois] ms adiante. */
+    private fun enviada(ms: Int, depois: Int) = gravada(ms).apply {
+        definir(IlhaView.Modo.ESCREVENDO)
+        rodar(depois)
+    }
+
+    private fun gravada(ms: Int) = ilha(IlhaView.Modo.GRAVANDO, aberta = true, ms = 16).apply {
+        inicio = SystemClock.uptimeMillis()
+        rodar(ms) { audio(fala(it)) }
+    }
+
+    @Test fun escrevendo() = print("escrevendo", enviada(6000, 700))
+
+    @Test fun escrevendoGravacaoCurta() = print("escrevendo-curta", enviada(600, 700))
+
+    /** Áudio reenviado: não há barras na memória. */
+    @Test fun escrevendoReenvio() = print("escrevendo-reenvio", ilha(IlhaView.Modo.ESCREVENDO, aberta = true, ms = 700))
+
+    @Test fun virandoOk() = print("virando-ok", enviada(6000, 1300).apply { definir(IlhaView.Modo.OK); rodar(260) })
+
+    @Test fun ok() = print("ok", enviada(6000, 1300).apply { definir(IlhaView.Modo.OK); rodar(900) })
+
+    /** 0 = "Remover animações" ligado no celular. O método existe no Android, mas fora da API pública. */
+    private fun escalaDasAnimacoes(escala: Float) {
+        ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType).invoke(null, escala)
+    }
+
+    @Test fun semAnimacoes() {
+        escalaDasAnimacoes(0f)
+        try {
+            print("sem-animacoes-escrevendo", enviada(3000, 64))
+            print("sem-animacoes-ok", enviada(3000, 64).apply { definir(IlhaView.Modo.OK); rodar(32) })
+        } finally {
+            escalaDasAnimacoes(1f)
+        }
+    }
+
+    /** O ditado inteiro em quadros de 32 ms (`build/prints/movimento/`), para montar o vídeo com o ffmpeg. */
+    @Test fun movimento() {
+        val aba = ilha(IlhaView.Modo.DITAR, aberta = true, ms = 320)
+        aba.ancora = (aba.abertaL - aba.pilulaL) / 2f
+        aba.repousar()
+        // presa a uma janela: solta, a view guarda o postDelayed que fecha o ✓ e nunca o roda
+        Robolectric.buildActivity(Activity::class.java).setup().get()
+            .addContentView(aba, ViewGroup.LayoutParams(aba.width, aba.height))
+        var n = 0
+        fun filmar(ms: Int, antes: () -> Unit = {}) = repeat(ms / 32) {
+            aba.rodar(32) { antes() }
+            salvarQuadro("movimento", n++, aba)
+        }
+        filmar(400)
+        aba.inicio = SystemClock.uptimeMillis()
+        aba.definir(IlhaView.Modo.GRAVANDO)
+        var q = 0
+        filmar(4200) { aba.audio(fala(q++)) }
+        aba.definir(IlhaView.Modo.ESCREVENDO)
+        filmar(2700)
+        aba.definir(IlhaView.Modo.OK)
+        filmar(2200)
+        assertEquals("o ✓ volta sozinho para a pílula", IlhaView.Modo.DITAR, aba.modo)
+    }
 
     @Test fun aviso() = aviso("aviso", "Cancelado.", erro = false)
 

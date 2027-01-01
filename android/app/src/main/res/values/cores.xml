@@ -12,6 +12,7 @@
     <color name="azul">#1D64D8</color>
     <color name="sobre_azul">#FFFFFF</color>
     <color name="certo">#137A39</color>
+    <color name="por_vir">#C3C8D0</color>
     <color name="aviso">#8A5C00</color>
     <color name="erro">#B42318</color>
     <!-- Bola do interruptor ligado e sombra do que flutua sobre outros apps: fora da tabela, mudam com o tema. -->

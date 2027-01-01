@@ -36,7 +36,7 @@ import kotlin.math.abs
 /**
  * O RenanTalk flutua sobre o teclado que estiver aberto (o Gboard, por exemplo):
  * - parado: a bolha do microfone em cima do teclado (arrastável para os lados, a posição fica salva);
- * - gravando: a bolha vira a ilha (✕ · ondas · tempo · ↑) e uma luz contorna a tela, reagindo à voz;
+ * - gravando: a bolha vira a ilha (✕ · barras da voz · tempo · ↑) e uma luz contorna a tela, reagindo à voz;
  * - avisos: uma legenda acima da bolha; nos erros a luz da tela fica vermelha.
  * Segurar = fala e solta para enviar (arrastar para cima cancela); tocar = começa, tocar de novo = envia (✕ cancela).
  * Envio que falha duas vezes deixa o áudio em memória e a legenda vira "toque para reenviar".
@@ -98,7 +98,8 @@ class BolhaService : AccessibilityService() {
     private var gravouRealEm = 0L // elapsedRealtime do início da gravação (medição dos tempos)
     private var alvo: AccessibilityNodeInfo? = null
     private val gravador = Gravador(
-        aoNivel = { n -> contorno.audio(n); aba.audio(n) },
+        aoVolume = { rms -> contorno.audio(Regras.nivel(rms)); aba.audio(Barras.nivel(rms)) },
+        aoSemVoz = { aba.semVoz = it },
         aoFalhar = { e -> microfoneFalhou(e) },
         aoAbrir = { microfoneAbriu() },
         aoInterromper = { limite -> gravacaoInterrompida(limite) },
@@ -702,6 +703,7 @@ class BolhaService : AccessibilityService() {
         if (!abaVisivel) return
         alvo = foco
         esconderLegenda()
+        aba.esquecerGravacao() // as barras na memória podem ser de outro áudio
         abrirIlha()
         mostrarContorno()
         enviar(p.pcm, p.gravarMs, p.takeIf { it.reanalise })

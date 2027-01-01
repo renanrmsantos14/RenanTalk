@@ -52,7 +52,7 @@ Programa próprio (`barra/`); cores, medidas e prazos em `barra/src/contas.rs` e
 - Pílula de 46 px, por cima de qualquer app, sem tirar o foco. Tamanho 0,85 / 1 / 1,25. Segue o modo de aplicativo do Windows:
   `#0E1013` com fio `#2B2E35` no escuro, `#FFFFFF` com fio `#C9CDD4` no claro; texto, apagado, certo, aviso e erro são os da tabela.
 - Cor sempre chapada, nunca degradê.
-- Manrope 500 e 600, só nela: 13 px no microfone e no botão, 14 nas mensagens, 15 no tempo.
+- Manrope 500 e 600, só nela e na ilha do Android: 13 px no microfone e no botão, 14 nas mensagens, 15 no tempo.
 - Voz e botão Reanalisar numa cor só, escolhida nos ajustes (escuro / claro): azul `#5AA2FF` / `#1D64D8`, verde `#4ADE80` / `#137A39`,
   roxo `#A78BFA` / `#6D43D9`, âmbar `#F5B94A` / `#A86800`. Contorno colorido só no erro.
 - Faixa de áudio com poucas barras grossas: 5 px de largura, 8 px de passo, ponta redonda; no silêncio viram bolinhas. Anda uma barra por vez. Voz normal fica perto de 70% da altura: a folga acima é o que mostra as sílabas.
@@ -64,8 +64,10 @@ Programa próprio (`barra/`); cores, medidas e prazos em `barra/src/contas.rs` e
 - Tela do app: marca, `ESTADO` com a leitura ("Pronto." ou o que falta), três selos, os passos que faltam (só o
   primeiro em azul), o campo de teste com a pílula "Ditar" e seis linhas que abrem ali mesmo, uma por vez
   (Microfone do PC, Vocabulário, Chave Groq, Acessibilidade, Apps sem a aba, Atualização). O valor de cada ajuste fica na própria linha.
-- Ilha: parada é a pílula "Ditar" (microfone azul); gravando cresce com ✕, ondas azuis, relógio mono e ↑ azul, com
-  contorno e halo azuis; escrevendo e ✓ são círculos. Sempre escura e opaca.
+- Ilha: parada é a pílula "Ditar" (microfone azul); gravando cresce com ✕, as barras da voz, o tempo e ↑ azul, com
+  contorno e halo azuis. Opaca, no tema do celular.
+- Barras, acender no envio e ✓ de "Colado": os mesmos da barra do Windows, em azul (`Barras.kt` repete `barra/src/contas.rs`; mudou uma, muda a outra).
+  Cápsula de 268 dp gravando, 230 escrevendo e 136 no ✓. Manrope 500 e 600 no tempo (14), em "Colado" (14) e em "Não ouço sua voz" (13).
 - Aviso da ilha: pílula escura; só o erro ganha cor (vermelho, com o contorno da tela). Recado ("Cancelado.") é neutro.
 - Esconder num app: ao arrastar a pílula para o lado aparece, 40 dp acima dela, o alvo "Esconder aqui" (pílula de
   44 dp, `superficie` com contorno; entra em 180 ms). Com o dedo nele o alvo inverte (fundo `texto`, texto `fundo`, contorno mantido),

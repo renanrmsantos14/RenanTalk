@@ -14,13 +14,16 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Grava PCM 16 kHz mono 16 bits em memória (nada vai para o disco) e informa o nível da voz.
+ * Grava PCM 16 kHz mono 16 bits em memória (nada vai para o disco) e informa o volume da voz.
  * Abrir e liberar o microfone leva centenas de ms, então tudo isso roda na thread "gravador":
  * comecar() e parar() voltam na hora e a animação da bolha não trava. A fila de uma thread só
  * garante que a gravação nova só abre o microfone depois que a anterior o liberou.
  */
 class Gravador(
-    private val aoNivel: (Float) -> Unit,
+    /** RMS de cada 20 ms, na thread "gravador". */
+    private val aoVolume: (Float) -> Unit,
+    /** Thread principal: gravando há um tempo e só chega ruído (true), ou achou fala (false). */
+    private val aoSemVoz: (Boolean) -> Unit,
     /** Chamado na thread principal quando o microfone não abre, só se a gravação ainda é a atual. */
     private val aoFalhar: (Throwable) -> Unit,
     /** Thread principal: o microfone abriu e já está gravando. */
@@ -78,6 +81,7 @@ class Gravador(
         try {
             val amostras = ShortArray(Regras.TAXA / 50) // 20 ms
             val bytes = ByteArray(amostras.size * 2)
+            val escuta = Regras.Escuta()
             while (s.gravando) {
                 val n = rec.read(amostras, 0, amostras.size)
                 if (n < 0) break // microfone perdido no meio da gravação: para de ler em vez de girar em falso
@@ -87,7 +91,8 @@ class Gravador(
                     bytes[2 * i + 1] = (amostras[i].toInt() shr 8).toByte()
                 }
                 s.buffer.write(bytes, 0, n * 2)
-                aoNivel(Regras.nivel(amostras, n))
+                aoVolume(Regras.rms(amostras, n))
+                escuta.ouvir(amostras, n)?.let { semVoz -> principal.post { if (atual === s) aoSemVoz(semVoz) } }
                 if (s.buffer.size() >= Regras.LIMITE_BYTES) { limite = true; break }
             }
         } finally {
