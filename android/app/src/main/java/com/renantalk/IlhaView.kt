@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PathMeasure
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
@@ -19,9 +18,9 @@ import kotlin.math.sqrt
 
 /**
  * A bolha sobre o teclado, no estilo "ilha dinâmica", no visual Console: parada é uma pílula escura
- * com o microfone azul e "Ditar"; gravando, cresce com mola e vira cancelar ✕ + ondas da voz + tempo +
- * enviar ↑, com contorno e halo azuis; escrevendo, encolhe num círculo com um anel girando; no fim
- * mostra ✓ e volta a ser a pílula. As bordas da cápsula seguem uma mola (posição e velocidade), então
+ * com o microfone azul e "Ditar"; gravando, cresce com mola e vira cancelar ✕ + barras da voz + tempo +
+ * enviar ↑, com contorno e halo azuis; escrevendo, a gravação inteira se acende da esquerda para a direita;
+ * no fim as barras viram o ✓ e ela volta a ser a pílula. As contas das barras ficam em [Barras]. As bordas da cápsula seguem uma mola (posição e velocidade), então
  * trocar de estado no meio da animação continua suave: o halo acende e o conteúdo antigo some
  * enquanto o novo entra crescendo. Sombra e halo são assados uma vez em bitmap.
  */
@@ -30,8 +29,11 @@ class IlhaView(contexto: Context) : View(contexto) {
 
     /** Chamado quando a cápsula voltou ao tamanho da pílula (a janela pode encolher). */
     var aoRecolher: (() -> Unit)? = null
-    /** Quando a gravação começou (para o relógio). */
+    /** Quando a gravação começou (para o relógio). Mudar o início joga fora as barras da gravação anterior. */
     var inicio = 0L
+        set(valor) { field = valor; gravacao.limpar(); relogio.limpar() }
+    /** Gravando há um tempo e só chega ruído: mostra "Não ouço sua voz" no lugar das barras. */
+    var semVoz = false
     /** x da pílula dentro desta view, quando a janela está aberta e a pílula não está no canto. */
     var ancora = 0f
 
@@ -45,8 +47,9 @@ class IlhaView(contexto: Context) : View(contexto) {
     private var trocouEm = 0L
     @Volatile private var alvo = 0f
     private var nivel = 0f
-    private val historico = FloatArray(40)
-    private var amostrouEm = 0L
+    private val gravacao = Barras.Gravacao()
+    private val relogio = Barras.Relogio()
+    private val pincel = PincelDaTela()
     private var quadroEm = 0L
 
     // mola das bordas esquerda e direita da cápsula
@@ -62,12 +65,14 @@ class IlhaView(contexto: Context) : View(contexto) {
     private val corAzul = contexto.getColor(R.color.azul)
     private val corSobreAzul = contexto.getColor(R.color.sobre_azul)
     private val corCerto = contexto.getColor(R.color.certo)
+    private val corPorVir = contexto.getColor(R.color.por_vir)
 
+    private val escalaTexto = resources.displayMetrics.scaledDensity
     private val icone = contexto.getDrawable(R.drawable.ic_mic)!!.mutate()
     private val corpo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = contexto.getColor(R.color.superficie) }
     private val rotulo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = resources.getFont(R.font.geist_semibold); color = corTexto
-        textSize = 15 * resources.displayMetrics.scaledDensity
+        textSize = 15 * escalaTexto
     }
     /** Pílula parada: 15 + microfone 18 + 9 + "Ditar" + 20. */
     private val larguraDitar = 62 * dp + rotulo.measureText(ROTULO)
@@ -76,15 +81,22 @@ class IlhaView(contexto: Context) : View(contexto) {
     private val pintaSombra = Paint(Paint.FILTER_BITMAP_FLAG)
     private val corte = Rect()
     private val destino = RectF()
-    private val arco = RectF()
-    private var segundos = -1
-    private var tempo = ""
     private val borda = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val relogio = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = resources.getFont(R.font.geist_mono_medium); textSize = 13 * resources.displayMetrics.scaledDensity
-        color = corTexto; textAlign = Paint.Align.RIGHT
+    private val tinta = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = resources.getFont(R.font.manrope_semibold); textSize = 14 * escalaTexto
+        color = corTexto; textAlign = Paint.Align.CENTER; fontFeatureSettings = "tnum"
     }
-    private var larguraTempo = relogio.measureText("0:00")
+    private val umDigito = CharArray(1)
+    private val casaDigito = tinta.measureText("0")
+    private val casaPontos = tinta.measureText(":")
+    private val aviso = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = resources.getFont(R.font.manrope_medium)
+        color = contexto.getColor(R.color.aviso); textAlign = Paint.Align.CENTER
+    }
+    private val colado = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = resources.getFont(R.font.manrope_medium); textSize = 14 * escalaTexto; color = corTexto
+    }
+    private val larguraColado = colado.measureText(COLADO)
     private val traco = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
@@ -92,9 +104,6 @@ class IlhaView(contexto: Context) : View(contexto) {
     private val capsula = Path()
     private val rect = RectF()
     private val interno = RectF()
-    private val visto = Path()
-    private val vistoParcial = Path()
-    private val vistoMedida = PathMeasure()
 
     val margem = (14 * dp).toInt() // espaço da sombra e do halo em volta da cápsula
     val altura = (44 * dp).toInt()
@@ -120,7 +129,7 @@ class IlhaView(contexto: Context) : View(contexto) {
      */
     private fun assarSombra(raio: Float, dy: Float, recuo: Float, cor: Int): Bitmap {
         // nos lados sobra 2 margens: o desfoque passa da margem e não pode terminar num corte reto
-        // quando a cápsula está no meio da janela (escrevendo, ✓)
+        // quando a cápsula está no meio da janela (✓)
         val larg = altura + margem * 4; val alt = janelaA
         val b = Bitmap.createBitmap(larg, alt, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
@@ -152,7 +161,8 @@ class IlhaView(contexto: Context) : View(contexto) {
         c.drawBitmap(b, corte, destino, pintaSombra)
     }
 
-    fun audio(n: Float) { alvo = n }
+    /** Volume da voz agora, de [Barras.nivel]. Vem da thread do gravador. */
+    fun audio(n: Float) { alvo = n; gravacao.ouvir(n) }
 
     fun definir(novo: Modo) {
         if (novo == modo) return
@@ -163,7 +173,7 @@ class IlhaView(contexto: Context) : View(contexto) {
         anterior = modo
         modo = novo
         trocouEm = agora
-        if (novo == Modo.GRAVANDO) { nivel = 0f; historico.fill(0f) }
+        if (novo == Modo.GRAVANDO) { nivel = 0f; semVoz = false }
         repousou = false
         contentDescription = when (novo) {
             Modo.DITAR -> DESCRICAO_DITAR
@@ -171,7 +181,7 @@ class IlhaView(contexto: Context) : View(contexto) {
             Modo.ESCREVENDO -> "Escrevendo o texto"
             Modo.OK -> "Texto inserido"
         }
-        if (novo == Modo.OK) postDelayed({ if (modo == Modo.OK) definir(Modo.DITAR) }, 650)
+        if (novo == Modo.OK) postDelayed({ if (modo == Modo.OK) definir(Modo.DITAR) }, OK_MS)
         postInvalidateOnAnimation()
     }
 
@@ -191,7 +201,7 @@ class IlhaView(contexto: Context) : View(contexto) {
     /** Toque na área do ✕ (só existe com a ilha aberta). */
     fun tocouCancelar(x: Float) = modo == Modo.GRAVANDO && x < esq + 48.6f * dp
 
-    /** Toque em cima da cápsula (a janela aberta é bem mais larga que o círculo). */
+    /** Toque em cima da cápsula (a janela aberta é mais larga que ela). */
     fun tocouCapsula(x: Float) = x >= esq && x <= dir
 
     /**
@@ -210,8 +220,14 @@ class IlhaView(contexto: Context) : View(contexto) {
         when (modo) {
             Modo.DITAR -> { alvoEsq = ancora + margem; alvoDir = ancora + pilulaL - margem }
             Modo.GRAVANDO -> { alvoEsq = margem.toFloat(); alvoDir = (width - margem).toFloat() }
-            Modo.ESCREVENDO, Modo.OK -> { alvoEsq = width / 2f - altura / 2f; alvoDir = width / 2f + altura / 2f }
+            Modo.ESCREVENDO -> centrar(ESCREVENDO_L * dp)
+            Modo.OK -> centrar(maxOf(OK_L * dp, 24 * dp + larguraColado + 56 * dp))
         }
+    }
+
+    private fun centrar(largura: Float) {
+        val metade = minOf(largura, (width - 2 * margem).toFloat()) / 2
+        alvoEsq = width / 2f - metade; alvoDir = width / 2f + metade
     }
 
     private fun mola(dt: Float) {
@@ -245,18 +261,16 @@ class IlhaView(contexto: Context) : View(contexto) {
         mola(dt)
         // voz sobe rápido e desce devagar, igual em qualquer taxa de quadros
         nivel += (alvo - nivel) * (1 - exp(-(if (alvo > nivel) 40f else 8f) * dt))
-        if (modo == Modo.GRAVANDO && agora - amostrouEm >= AMOSTRA_MS) {
-            System.arraycopy(historico, 1, historico, 0, historico.size - 1)
-            historico[historico.size - 1] = nivel
-            amostrouEm = if (agora - amostrouEm > AMOSTRA_MS * 2) agora else amostrouEm + AMOSTRA_MS
-        }
+        if (modo == Modo.GRAVANDO) gravacao.avancar((agora - inicio) / 1000f)
         val alvoAceso = if (modo == Modo.GRAVANDO) 1f else 0f
         aceso += (alvoAceso - aceso) * (1 - exp(-18f * dt))
         if (abs(alvoAceso - aceso) < 0.01f || !ValueAnimator.areAnimatorsEnabled()) aceso = alvoAceso
         val t = (agora - trocouEm) / 1000f
         // o antigo some rápido; o novo entra logo depois da cápsula começar a mudar
         val sai = 1f - suave((t / 0.12f).coerceIn(0f, 1f))
-        val aparece = entrada(t)
+        // no ✓ são as mesmas barras do envio: elas saem de onde estão, sem troca cruzada
+        val mesmasBarras = anterior == Modo.ESCREVENDO && modo == Modo.OK
+        val aparece = if (mesmasBarras) 1f else entrada(t)
 
         val topo = margem.toFloat()
         val raio = altura / 2f
@@ -281,7 +295,7 @@ class IlhaView(contexto: Context) : View(contexto) {
 
         canvas.save()
         canvas.clipPath(capsula)
-        if (sai > 0f && anterior != modo) {
+        if (sai > 0f && anterior != modo && !mesmasBarras) {
             desenharConteudo(canvas, anterior, sai * visAnterior, 0.82f + 0.18f * visAnterior, tAnterior + t, agora)
         }
         desenharConteudo(canvas, modo, aparece, 0.82f + 0.18f * aparece, t, agora)
@@ -289,19 +303,21 @@ class IlhaView(contexto: Context) : View(contexto) {
         if (!repousou || modo != Modo.DITAR || aparece < 1f || aceso > 0f) postInvalidateOnAnimation()
     }
 
-    /** Desenha o conteúdo de um modo com opacidade [vis] e escala [escala] em volta do centro da cápsula. */
+    /** Desenha o conteúdo de um modo com opacidade [vis]; "Ditar" também cresce, na escala [escala]. */
     private fun desenharConteudo(c: Canvas, m: Modo, vis: Float, escala: Float, t: Float, agora: Long) {
         val alfa = (vis * 255).toInt()
         if (alfa <= 0) return
-        if (m == Modo.GRAVANDO) { desenharGravando(c, alfa, agora); return }
-        c.save()
-        c.scale(escala, escala, rect.centerX(), rect.centerY())
         when (m) {
-            Modo.DITAR -> desenharDitar(c, alfa)
-            Modo.ESCREVENDO -> desenharAnel(c, vis, t)
-            else -> desenharOk(c, alfa, t)
+            Modo.DITAR -> {
+                c.save()
+                c.scale(escala, escala, rect.centerX(), rect.centerY())
+                desenharDitar(c, alfa)
+                c.restore()
+            }
+            Modo.GRAVANDO -> desenharGravando(c, alfa, agora)
+            Modo.ESCREVENDO -> desenharEscrevendo(c, alfa, t)
+            Modo.OK -> desenharOk(c, alfa, t)
         }
-        c.restore()
     }
 
     private fun desenharDitar(c: Canvas, alfa: Int) {
@@ -333,56 +349,68 @@ class IlhaView(contexto: Context) : View(contexto) {
         c.drawLine(xe, cy + v4, xe, cy - v4, traco)
         c.drawLine(xe - v4, cy, xe, cy - v4, traco)
         c.drawLine(xe + v4, cy, xe, cy - v4, traco)
-        // tempo (o texto só é refeito quando o segundo muda)
-        val seg = ((agora - inicio) / 1000).toInt().coerceAtLeast(0)
-        if (seg != segundos) {
-            segundos = seg; tempo = "%d:%02d".format(seg / 60, seg % 60)
-            larguraTempo = relogio.measureText(tempo) // "10:00" é mais largo: as ondas recuam
+        // tempo: cada dígito na sua casa, o novo sobe para o lugar e o antigo sai por cima
+        relogio.acertar(((agora - inicio) / 1000).toInt().coerceAtLeast(0), agora)
+        val troca = if (ValueAnimator.areAnimatorsEnabled()) relogio.troca(agora) else 1f
+        var x = xe - r - 11 * dp
+        for (i in relogio.novo.indices.reversed()) {
+            val casa = if (relogio.novo[i] == ':') casaPontos else casaDigito
+            x -= casa
+            val sai = relogio.saindo(i)
+            val p = if (sai == null) 1f else troca
+            desenharDigito(c, relogio.novo[i], x + casa / 2, cy + (1 - p) * 13 * dp, alfa * p)
+            if (sai != null) desenharDigito(c, sai, x + casa / 2, cy - p * 13 * dp, alfa * (1 - p))
         }
-        val xt = xe - r - 11 * dp
-        relogio.alpha = alfa * 4 / 5
-        c.drawText(tempo, xt, cy - (relogio.ascent() + relogio.descent()) / 2, relogio)
-        // ondas da voz: as mais novas à direita, rolando sem saltos para a esquerda entre amostras
-        val ini = xc + r + 11 * dp
-        val fim = xt - larguraTempo - 11 * dp
-        val passo = 6 * dp
-        val n = ((fim - ini) / passo).toInt().coerceIn(0, historico.size)
-        val folga = (fim - ini - n * passo + 3 * dp) / 2 // a sobra da divisão fica igual dos dois lados
-        val frac = ((agora - amostrouEm).toFloat() / AMOSTRA_MS).coerceIn(0f, 1f)
-        cheio.color = corAzul
-        for (k in 0 until n) {
-            val v = historico[historico.size - n + k]
-            val h = maxOf(3 * dp, v * 20 * dp)
-            val x = ini + folga + (k - frac) * passo
-            // a mais velha some e a mais nova surge aos poucos, sem piscar
-            val entra = when (k) { 0 -> 1 - frac; n - 1 -> frac; else -> 1f }
-            cheio.alpha = (alfa * entra * (0.35f + 0.65f * k / maxOf(1, n - 1))).toInt()
-            c.drawRoundRect(x, cy - h / 2, x + 3 * dp, cy + h / 2, 1.5f * dp, 1.5f * dp, cheio)
+        // entre o ✕ e o tempo: as barras da voz, ou o aviso de que só chega ruído
+        val ini = xc + r + 11 * dp; val fim = x - 11 * dp
+        pincel.preparar(c, cy, alfa)
+        if (!semVoz) { gravacao.correndo(ini / dp, fim / dp, corAzul, pincel); return }
+        aviso.textSize = 13 * escalaTexto
+        aviso.textSize *= minOf(1f, (fim - ini) / aviso.measureText(SEM_VOZ)) // letra grande do sistema: cabe inteiro
+        aviso.alpha = alfa
+        c.drawText(SEM_VOZ, (ini + fim) / 2, cy - 4 * dp - (aviso.ascent() + aviso.descent()) / 2, aviso)
+        cheio.color = corPorVir; cheio.alpha = alfa
+        for (i in 0 until ((fim - ini) / (Barras.PASSO * dp)).toInt()) {
+            c.drawCircle(fim - (Barras.BARRA / 2 + i * Barras.PASSO) * dp, cy + 12 * dp, 1.25f * dp, cheio)
         }
     }
 
-    private fun desenharAnel(c: Canvas, vis: Float, t: Float) {
-        val alfa = (vis * 255).toInt()
-        val cx = rect.centerX(); val cy = rect.centerY(); val r = 9 * dp
-        traco.strokeWidth = 2.2f * dp
-        traco.color = corTexto; traco.alpha = alfa / 8
-        c.drawCircle(cx, cy, r, traco)
-        traco.color = corAzul; traco.alpha = alfa
-        arco.set(cx - r, cy - r, cx + r, cy + r)
-        // uma volta a cada 0,7 s; o arco nasce junto com a entrada
-        c.drawArc(arco, (t * 514f) % 360f, 100f * vis, false, traco)
+    private fun desenharDigito(c: Canvas, digito: Char, x: Float, cy: Float, alfa: Float) {
+        tinta.alpha = alfa.toInt()
+        umDigito[0] = digito
+        c.drawText(umDigito, 0, 1, x, cy - (tinta.ascent() + tinta.descent()) / 2, tinta)
     }
 
+    private fun desenharEscrevendo(c: Canvas, alfa: Int, t: Float) {
+        pincel.preparar(c, rect.centerY(), alfa)
+        gravacao.escrevendo(t, rect.centerX() / dp, corPorVir, corAzul, !ValueAnimator.areAnimatorsEnabled(), pincel)
+    }
+
+    /** As barras viram o ✓ e "Colado" sobe ao lado dele, os dois centrados na cápsula. */
     private fun desenharOk(c: Canvas, alfa: Int, t: Float) {
+        val parado = !ValueAnimator.areAnimatorsEnabled()
         val cx = rect.centerX(); val cy = rect.centerY()
-        visto.reset()
-        visto.moveTo(cx - 7 * dp, cy + 0.5f * dp); visto.lineTo(cx - 2 * dp, cy + 5.5f * dp)
-        visto.lineTo(cx + 7 * dp, cy - 4.5f * dp)
-        vistoMedida.setPath(visto, false)
-        vistoParcial.reset()
-        vistoMedida.getSegment(0f, vistoMedida.length * (t / 0.22f).coerceIn(0f, 1f), vistoParcial, true)
-        traco.color = corCerto; traco.alpha = alfa; traco.strokeWidth = 2.5f * dp
-        c.drawPath(vistoParcial, traco)
+        val x = cx - (24 * dp + larguraColado) / 2
+        pincel.preparar(c, cy, alfa)
+        gravacao.virandoCerto(t, cx / dp, x / dp + 7, corAzul, corCerto, parado, pincel)
+        val p = if (parado) 1f else Barras.curva((t - 0.22f) / 0.34f)
+        colado.alpha = (alfa * p).toInt()
+        c.drawText(COLADO, x + 24 * dp, cy + (1 - p) * 8 * dp - (colado.ascent() + colado.descent()) / 2, colado)
+    }
+
+    /** Desenha as contas de [Barras] (em dp) na tela. */
+    private inner class PincelDaTela : Barras.Pincel {
+        private lateinit var tela: Canvas
+        private var cy = 0f
+        private var alfa = 255
+
+        fun preparar(c: Canvas, meio: Float, opacidade: Int) { tela = c; cy = meio; alfa = opacidade }
+
+        override fun barra(x: Float, y: Float, largo: Float, altura: Float, cor: Int) {
+            cheio.color = cor; cheio.alpha = alfa
+            val l = largo / 2 * dp; val a = altura / 2 * dp
+            tela.drawRoundRect(x * dp - l, cy + y * dp - a, x * dp + l, cy + y * dp + a, l, l, cheio)
+        }
     }
 
     /** Desaceleração cúbica: começa rápido e pousa macio. */
@@ -392,7 +420,11 @@ class IlhaView(contexto: Context) : View(contexto) {
     private fun entrada(t: Float) = suave(((t - 0.06f) / 0.2f).coerceIn(0f, 1f))
 
     private companion object {
-        const val AMOSTRA_MS = 60L
+        const val OK_MS = 1300L // 0,5 s para as barras virarem o ✓ e o resto para ele ser visto
+        const val ESCREVENDO_L = 230 // dp
+        const val OK_L = 136 // dp
+        const val SEM_VOZ = "Não ouço sua voz"
+        const val COLADO = "Colado"
         const val ROTULO = "Ditar"
         const val DESCRICAO_DITAR = "Ditar com o RenanTalk: segure e fale, ou toque para começar"
     }

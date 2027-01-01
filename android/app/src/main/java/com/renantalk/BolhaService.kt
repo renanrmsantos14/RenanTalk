@@ -98,7 +98,8 @@ class BolhaService : AccessibilityService() {
     private var gravouRealEm = 0L // elapsedRealtime do início da gravação (medição dos tempos)
     private var alvo: AccessibilityNodeInfo? = null
     private val gravador = Gravador(
-        aoNivel = { n -> contorno.audio(n); aba.audio(n) },
+        aoVolume = { rms -> contorno.audio(Regras.nivel(rms)); aba.audio(Barras.nivel(rms)) },
+        aoOuvir = { ouviu -> aba.semVoz = !ouviu },
         aoFalhar = { e -> microfoneFalhou(e) },
         aoAbrir = { microfoneAbriu() },
         aoInterromper = { limite -> gravacaoInterrompida(limite) },
@@ -702,6 +703,7 @@ class BolhaService : AccessibilityService() {
         if (!abaVisivel) return
         alvo = foco
         esconderLegenda()
+        aba.inicio = SystemClock.uptimeMillis() // as barras na memória podem ser de outro áudio
         abrirIlha()
         mostrarContorno()
         enviar(p.pcm, p.gravarMs, p.takeIf { it.reanalise })

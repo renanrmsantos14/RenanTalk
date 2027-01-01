@@ -158,10 +158,28 @@ class RegrasTest {
     }
 
     @Test fun nivelDaLuz() {
-        assertEquals(0f, Regras.nivel(ShortArray(4), 4))
-        assertEquals(1f, Regras.nivel(ShortArray(4) { 5000 }, 4))
-        assertEquals(0f, Regras.nivel(ShortArray(4) { 30 }, 4)) // ruído de fundo não acende
-        assertEquals(0.65f, Regras.nivel(ShortArray(4) { 1000 }, 4), 0.03f) // voz normal já acende bem
+        assertEquals(1000f, Regras.rms(shortArrayOf(1000, -1000), 2))
+        assertEquals(0f, Regras.nivel(0f))
+        assertEquals(1f, Regras.nivel(5000f))
+        assertEquals(0f, Regras.nivel(30f)) // ruído de fundo não acende
+        assertEquals(0.65f, Regras.nivel(1000f), 0.03f) // voz normal já acende bem
+    }
+
+    /** Respostas da escuta para [ms] de janelas com o pico dado por [pico] (recebe o ms). */
+    private fun escutar(ms: Int, pico: (Int) -> Int): List<Boolean> {
+        val escuta = Regras.Escuta()
+        return (0 until ms step 20).mapNotNull { t -> escuta.ouvir(ShortArray(320) { pico(t).toShort() }, 320) }
+    }
+
+    @Test fun soRuidoAvisaDepoisDeDoisSegundosEMeio() {
+        assertEquals(emptyList<Boolean>(), escutar(2500) { 200 })
+        assertEquals(listOf(false), escutar(3000) { 200 })
+        assertEquals(listOf(false), escutar(3000) { if (it == 1000) 9000 else 200 }) // um estalo não é fala
+    }
+
+    @Test fun achouFalaNaoAvisaNaPausa() {
+        assertEquals(listOf(true), escutar(10_000) { if (it in 600..1400) 3000 else 40 })
+        assertEquals(listOf(false, true), escutar(6000) { if (it > 3000) 3000 else 40 }) // demorou a falar: o aviso sai
     }
 
     @Test fun dicaDoCampoNaoEntraNoTexto() {

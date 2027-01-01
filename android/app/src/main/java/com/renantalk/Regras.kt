@@ -70,11 +70,32 @@ object Regras {
      * gravação, medido nas janelas mais quietas: assim voz baixa em lugar quieto conta, e ruído constante não.
      */
     fun msComVoz(pcm: ByteArray): Int {
-        val picos = picos(pcm)
+        return msComVoz(picos(pcm))
+    }
+
+    private fun msComVoz(picos: List<Int>): Int {
         if (picos.isEmpty()) return 0
         val fundo = picos.sorted()[picos.size / 10]
         val limite = (fundo * ACIMA_DO_FUNDO).coerceIn(SILENCIO_MIN, SILENCIO)
         return picos.count { it >= limite } * 20
+    }
+
+    /** Procura fala enquanto grava, com a mesma conta do fim, para avisar antes de a pessoa soltar o botão. */
+    class Escuta {
+        private val picos = ArrayList<Int>()
+        private var achou = false
+
+        /**
+         * [amostras] = os próximos 20 ms. Devolve true uma vez, quando acha fala (daí em diante não procura mais: pausa
+         * não vira aviso); false a cada meio segundo enquanto só houver ruído há mais de 2,5 s; null no resto.
+         */
+        fun ouvir(amostras: ShortArray, n: Int): Boolean? {
+            if (achou) return null
+            picos.add((0 until n).maxOfOrNull { abs(amostras[it].toInt()) } ?: 0)
+            if (picos.size % 25 != 0) return null
+            achou = msComVoz(picos) >= FALA_MINIMA_MS
+            return if (achou) true else if (picos.size > 125) false else null
+        }
     }
 
     class Segmento(val texto: String, val semFala: Double, val confianca: Double)
@@ -95,12 +116,15 @@ object Regras {
         return frase.isEmpty() || (s.confianca < FRASE_DUVIDOSA && INVENTADAS.matches(frase))
     }
 
-    /** Brilho da luz (0..1) a partir do RMS das amostras. */
-    fun nivel(amostras: ShortArray, n: Int): Float {
+    fun rms(amostras: ShortArray, n: Int): Float {
         if (n <= 0) return 0f
         var soma = 0.0
         for (i in 0 until n) soma += amostras[i].toDouble() * amostras[i]
-        val rms = sqrt(soma / n)
+        return sqrt(soma / n).toFloat()
+    }
+
+    /** Brilho da luz (0..1) a partir do RMS das amostras. */
+    fun nivel(rms: Float): Float {
         if (rms < 1) return 0f
         // escala em dB, como o ouvido: ruído (~-55 dBFS) = 0, voz alta (~-17 dBFS) = 1
         val db = 20 * log10(rms / 32768)

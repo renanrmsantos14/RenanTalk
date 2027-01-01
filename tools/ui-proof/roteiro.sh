@@ -195,6 +195,21 @@ aviso_na_tela() {
   return 1
 }
 
+# toque no aviso "Não ouvi sua voz. Toque para reanalisar.": o mesmo áudio vai direto para a transcrição. A chave é
+# falsa, então a Groq recusa: o que se prova é o envio (o log "tempos:" só sai depois dele, com o tamanho do áudio).
+reanalisar() {
+  local x1 y1 x2 y2 i envio=""
+  # a legenda é a janela tocável de cima; a de baixo é a bolha
+  read -r x1 y1 x2 y2 _ < <(janelas | awk '$5 == "toca" && $4 - $2 < 600' | sort -n -k2 | head -n 1)
+  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
+  print "$1b-reanalisando" 0
+  for i in $(seq 1 30); do
+    envio=$(adb logcat -d -s RenanTalk | grep -o "tempos: .*") && break
+    sleep 0.5
+  done
+  if [ -n "$envio" ]; then nota "ok: Reanalisar mandou o áudio ($envio)"; else falha "tocar em Reanalisar não mandou o áudio"; fi
+}
+
 # toque na folga transparente em volta da pílula (a janela é maior que ela): não pode abrir a ilha
 folga() {
   local caixa x1 y1 x2 y2 larga
@@ -220,12 +235,13 @@ ilha() {
   print "${p:-15-}ilha-segurando" 0
   wait "$gesto"
   if aviso_na_tela; then nota "ok: aviso de reanalisar na tela ao soltar"; else falha "nenhum aviso de reanalisar na tela ao soltar"; fi
-  print "${p:-16-}aviso-ao-soltar" 1.3 # o aviso dura 2,5 s
+  print "${p:-16-}aviso-ao-soltar" 1.3 # o aviso fica 10 s
+  reanalisar "${p:-16-}"
   abriu=$(adb logcat -d -s RenanTalk | grep -o "microfone abriu em [0-9]* ms")
   if [ -n "$abriu" ]; then nota "ok: gravou ($abriu)"; else falha "o microfone não abriu ao segurar a bolha"; fi
   if [ "${larga:-0}" -gt $(((x2 - x1) * 2)) ]; then nota "ok: a ilha abriu (${larga} px; bolha $((x2 - x1)) px)"
   else falha "a ilha não abriu (${larga:-0} px; bolha $((x2 - x1)) px)"; fi
-  sleep 6
+  sleep 11 # a chave falsa é recusada e oferece reenviar por 10 s
   print "${p:-17-}bolha-depois-do-aviso"
 }
 

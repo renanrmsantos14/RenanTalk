@@ -5,7 +5,7 @@ description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, 
 # Verificar Android (bolha do ditado)
 
 ## Cobre
-- `android/app/src/main/java/com/renantalk/`: `BolhaService.kt`, `IlhaView.kt`, `ContornoView.kt`, `Gravador.kt`, `Regras.kt`.
+- `android/app/src/main/java/com/renantalk/`: `BolhaService.kt`, `IlhaView.kt`, `Barras.kt` (contas das barras, repetidas de `barra/src/contas.rs`), `ContornoView.kt`, `Gravador.kt`, `Regras.kt`.
 - Microfone do celular: `MicService.kt`, `MicProtocolo.kt`, `ConfigActivity.kt` (pareamento e interruptor), `AtalhoActivity.kt` (atalhos de segurar o ícone), `Cofre.kt`, `AndroidManifest.xml`.
 - Tela do app: `ConfigActivity.kt` e `Pecas.kt` (peças do visual Console), `res/values/cores.xml` e `tema.xml`, `res/font/`.
 - Prova sem aparelho: `android/app/src/testDebug/` (prints pela JVM), `tools/ui-proof/` e `.github/workflows/ui-proof.yml` (emulador).
@@ -18,13 +18,14 @@ description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, 
 ## Sem aparelho (desenho e tela do app)
 Prova o desenho e os textos; fluidez, som e ditado de verdade só no aparelho (roteiro abaixo).
 1. Prints pela JVM (Robolectric + Roborazzi, só no `testDebug`): `./gradlew testDebugUnitTest --tests '*PrintTest' --rerun` grava em `android/app/build/prints/` a ilha em cada estado (`ilha-*`), o contorno (`contorno-*`) e a tela do app (`tela-*`), sobre fundo escuro e claro. Olhe os PNG: o teste grava, não compara. `ConfigChaveTest` trava a máscara do campo da chave.
+   Movimento: `IlhaPrintTest.movimento` grava o ditado inteiro em quadros de 32 ms em `movimento/` e `movimento-claro/` (no CI, artefato `prints-android` do release.yml). Vídeo: `ffmpeg -framerate 31.25 -i movimento/%04d.png -pix_fmt yuv420p ilha.mp4`. Ordem certa: pílula → barras correndo → a gravação se acende → ✓ e "Colado" → pílula.
 2. Emulador no GitHub: todo push em branch `claude/**`, `feat/**` ou `fix/**` que mexe em `android/**` roda a "Prova de UI" no Android 14 e no 15 (`tools/ui-proof/roteiro.sh`): tela recém-instalada, "Colar a chave" abrindo o teclado, cada linha aberta, vocabulário digitado com o teclado na tela, pareamento, bolha em cima do teclado, ilha gravando e o aviso ao soltar. Os prints vão para o branch `ui-proof-prints` e para um comentário no PR. Mudou texto da tela: as tabelas ficam no topo do roteiro.
-3. Cuidados do roteiro: com a bolha na tela ele lê as janelas por `dumpsys window` (o `uiautomator dump` suspende o serviço de acessibilidade); a ilha aberta precisa ter mais que o dobro da largura da pílula; o "Não ouvi sua voz" é a segunda janela pequena que recebe toque (Reanalisar), além da bolha; o log `microfone abriu em N ms` prova a gravação.
+3. Cuidados do roteiro: com a bolha na tela ele lê as janelas por `dumpsys window` (o `uiautomator dump` suspende o serviço de acessibilidade); a ilha aberta precisa ter mais que o dobro da largura da pílula; o "Não ouvi sua voz" é a segunda janela pequena que recebe toque (Reanalisar), além da bolha; o roteiro toca nele e espera o log `tempos: … bytes=N`, que prova o envio (a chave é falsa, então vem `erro=Erro`); sem áudio no emulador, a ilha aberta mostra "Não ouço sua voz" a partir de 2,5 s; o log `microfone abriu em N ms` prova a gravação.
 
 ## Roteiro
 1. Ache a bolha: `adb exec-out screencap -p > s.png` (fica sobre a barra do teclado).
 2. Zere as métricas: `adb shell dumpsys gfxinfo com.renantalk reset`.
-3. Segure em silêncio: `adb shell input swipe X Y X Y 2500`. Esperado: pílula "Ditar" (microfone azul) → ilha (✕, ondas azuis, relógio contando, ↑, contorno e halo azuis) → ao soltar, contorno da tela vermelho + aviso vermelho "Não ouvi sua voz. Toque para reanalisar." → volta à pílula "Ditar". Tocar no aviso manda o mesmo áudio direto à transcrição; RenanTalk › Áudios não ouvidos passa a contar 1, com Compartilhar (zip) e Apagar todos.
+3. Segure em silêncio: `adb shell input swipe X Y X Y 2500`. Esperado: pílula "Ditar" (microfone azul) → ilha (✕, barras azuis, relógio contando, ↑, contorno e halo azuis; depois de 2,5 s sem fala, "Não ouço sua voz" no lugar das barras) → ao soltar, contorno da tela vermelho + aviso vermelho "Não ouvi sua voz. Toque para reanalisar." → volta à pílula "Ditar". Tocar no aviso manda o mesmo áudio direto à transcrição; RenanTalk › Áudios não ouvidos passa a contar 1, com Compartilhar (zip) e Apagar todos.
 4. Logo depois: `adb shell dumpsys gfxinfo com.renantalk framestats` (guarda só os últimos 120 quadros por janela). Por janela, o intervalo entre `IntendedVsync` seguidos deve ficar em ~8,3 ms (120 Hz); travada = intervalo > 50 ms no abrir ou no soltar.
 5. `adb logcat -d -s RenanTalk` mostra `microfone abriu em N ms`.
 6. Vídeo, se precisar ver o movimento: `adb shell screenrecord --size 720x1600 --time-limit 10 /sdcard/b.mp4` (sem `--bit-rate`: o encoder do POCO falha com err=-38).
@@ -32,7 +33,8 @@ Prova o desenho e os textos; fluidez, som e ditado de verdade só no aparelho (r
 ## Esperado (v0.0.39+)
 - Nenhuma travada > 50 ms ao abrir ou soltar (antes: ~400 ms e ~140 ms, microfone abrindo/liberando na thread principal).
 - Visual Console (`DESIGN.md`): cápsula opaca, parada sem azul no contorno; escura ou clara conforme o tema do celular (troca sozinha, com a bolha na tela, quando o celular troca; no meio de um ditado, só depois dele). Avisos em legenda em pílula: texto na cor do texto (recado, como "Cancelado.") ou vermelho (erro), nunca azul.
-- Escrevendo e ✓ exigem fala real: peça ao Renan um ditado de verdade.
+- Voz normal deixa as barras perto de 70% da altura, sem bater no teto; pausa depois de já ter falado não mostra "Não ouço sua voz".
+- Escrevendo (a gravação se acende) e ✓ "Colado" exigem fala real: peça ao Renan um ditado de verdade.
 - Toque na folga transparente em volta da pílula (a janela dela tem 14 dp a mais de cada lado, para a sombra) não grava nem arrasta: só o toque na pílula conta (`IlhaToqueTest`; no emulador, passo `folga` do roteiro).
 - Tema: prints pela JVM saem nos dois temas (`<nome>.png` escuro, `<nome>-claro.png` claro); no emulador o roteiro roda no escuro e, no fim, troca para o claro com `adb shell cmd uimode night no` (prints `18-claro-…` em diante).
 
