@@ -5,7 +5,7 @@
 - Fora do escopo: barra nova no Linux (a luz atual continua; a detecção nova vale lá também); trocar o serviço de transcrição.
 - Nível: 2 (PC e Android, vários fluxos)
 - Etapa: 5 de 7 Construir
-- Próximo passo: provar o desenho novo da barra com o executável do CI e pedir o ok do merge; depois Android (4, já no desenho novo) e Ajustes › Som (5). C2, C4 e C6 ainda sem prova em celular real
+- Próximo passo: ok do merge do #64 (CI) e do #63 (barra nova); depois Android (4, já no desenho novo) e Ajustes › Som (5). C2, C4 e C6 ainda sem prova em celular real
 - Branch e PR: feat/barra-cheia (tarefa 3b). Mergeados: [#60](https://github.com/renanrmsantos14/RenanTalk/pull/60) (tarefas 1 e 2, v0.0.58), [#61](https://github.com/renanrmsantos14/RenanTalk/pull/61) (v0.0.59) e [#62](https://github.com/renanrmsantos14/RenanTalk/pull/62) (tarefa 3, v0.0.60)
 - Protótipo: `prototipo-faixas.html`, O. Cheia, com o bloco no tema do Windows (substitui a A. Barras de `prototipo.html`); fonte Manrope
 - Conceito: retorno do sistema · a faixa de áudio anda com a voz e, ao enviar, a gravação inteira fica na barra e se acende da esquerda para a direita, até virar o ✓
@@ -48,7 +48,7 @@ CPU, GPU, memória e abertura: PC livre. Quadros e intervalos são contados por 
 | 1 | Detecção, áudios guardados e reanálise no PC (`app/audio.py`, `app/ditado.pyw`) | — | C1, C3, C5 | sessão principal | 31/12/2026 |
 | 2 | Detecção, áudios guardados e reanálise no Android (`Regras.kt`, `BolhaService.kt`, `ConfigActivity.kt`) | — | C2, C4, C6 | sessão principal | código 31/12/2026; falta celular real |
 | 3 | Barra no PC (`barra/`, `app/luz.py`) (tela: design-ui) | 1 | C3, C7, C9, C10 | sessão principal | 01/01/2027, provada no PC, v0.0.60 |
-| 3b | Desenho novo da barra no PC (tela: design-ui) | 3 | C7, C9, C10 | sessão principal | 01/01/2027: 1ª prova nos dois temas achou a voz normal no teto da barra; corrigido, falta repetir |
+| 3b | Desenho novo da barra no PC (tela: design-ui) | 3 | C7, C9, C10 | sessão principal | 01/01/2027: 1ª prova nos dois temas achou a voz normal no teto da barra; corrigido e provado de novo, 17 de 17 em cada tema |
 | 4 | Barra no Android (`IlhaView.kt`) (tela: design-ui) | 2 | C4, C8, C9 | sessão principal | |
 | 5 | Seletor de microfone com nível e nome do celular (`app/ui/index.html`) (tela: design-ui) | — | C11 | sessão principal | |
 
