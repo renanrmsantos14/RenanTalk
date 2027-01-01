@@ -172,14 +172,14 @@ class RegrasTest {
     }
 
     @Test fun soRuidoAvisaDepoisDeDoisSegundosEMeio() {
-        assertEquals(emptyList<Boolean>(), escutar(2500) { 200 })
-        assertEquals(listOf(false), escutar(3000) { 200 })
-        assertEquals(listOf(false), escutar(3000) { if (it == 1000) 9000 else 200 }) // um estalo não é fala
+        assertEquals(emptyList<Boolean>(), escutar(2480) { 200 })
+        assertEquals(listOf(true), escutar(2500) { 200 })
+        assertEquals(listOf(true), escutar(2500) { if (it == 1000) 9000 else 200 }) // um estalo não é fala
     }
 
     @Test fun achouFalaNaoAvisaNaPausa() {
-        assertEquals(listOf(true), escutar(10_000) { if (it in 600..1400) 3000 else 40 })
-        assertEquals(listOf(false, true), escutar(6000) { if (it > 3000) 3000 else 40 }) // demorou a falar: o aviso sai
+        assertEquals(listOf(false), escutar(10_000) { if (it in 600..1400) 3000 else 40 })
+        assertEquals(listOf(true, true, false), escutar(6000) { if (it > 3000) 3000 else 40 }) // demorou a falar: o aviso sai
     }
 
     @Test fun dicaDoCampoNaoEntraNoTexto() {

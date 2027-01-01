@@ -30,10 +30,10 @@ private fun sufixoDoTema(): String {
 
 /** Um quadro de vídeo: `build/prints/<pasta>/0001.png` (no tema claro, `<pasta>-claro/`), largura e altura pares. */
 fun salvarQuadro(pasta: String, numero: Int, view: View) {
-    val claro = sufixoDoTema()
+    val sufixo = sufixoDoTema()
     val quadro = Bitmap.createBitmap((view.width + 1) / 2 * 2, (view.height + 1) / 2 * 2, Bitmap.Config.ARGB_8888)
-    Canvas(quadro).apply { drawColor(if (claro.isEmpty()) 0xFF26282C.toInt() else 0xFFE4E7EB.toInt()); view.draw(this) }
-    val arquivo = File("build/prints/$pasta$claro/%04d.png".format(numero)).apply { parentFile!!.mkdirs() }
+    Canvas(quadro).apply { drawColor(if (sufixo.isEmpty()) 0xFF26282C.toInt() else 0xFFE4E7EB.toInt()); view.draw(this) }
+    val arquivo = File("build/prints/$pasta$sufixo/%04d.png".format(numero)).apply { parentFile!!.mkdirs() }
     arquivo.outputStream().use { quadro.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 

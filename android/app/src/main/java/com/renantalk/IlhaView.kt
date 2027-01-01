@@ -20,9 +20,9 @@ import kotlin.math.sqrt
  * A bolha sobre o teclado, no estilo "ilha dinâmica", no visual Console: parada é uma pílula escura
  * com o microfone azul e "Ditar"; gravando, cresce com mola e vira cancelar ✕ + barras da voz + tempo +
  * enviar ↑, com contorno e halo azuis; escrevendo, a gravação inteira se acende da esquerda para a direita;
- * no fim as barras viram o ✓ e ela volta a ser a pílula. As contas das barras ficam em [Barras]. As bordas da cápsula seguem uma mola (posição e velocidade), então
- * trocar de estado no meio da animação continua suave: o halo acende e o conteúdo antigo some
- * enquanto o novo entra crescendo. Sombra e halo são assados uma vez em bitmap.
+ * no fim as barras viram o ✓ e ela volta a ser a pílula. As contas das barras ficam em [Barras].
+ * As bordas da cápsula seguem uma mola (posição e velocidade), então trocar de estado no meio da animação
+ * continua suave: o halo acende e o conteúdo antigo some enquanto o novo entra. Sombra e halo são assados uma vez em bitmap.
  */
 class IlhaView(contexto: Context) : View(contexto) {
     enum class Modo { DITAR, GRAVANDO, ESCREVENDO, OK }
@@ -31,7 +31,7 @@ class IlhaView(contexto: Context) : View(contexto) {
     var aoRecolher: (() -> Unit)? = null
     /** Quando a gravação começou (para o relógio). Mudar o início joga fora as barras da gravação anterior. */
     var inicio = 0L
-        set(valor) { field = valor; gravacao.limpar(); relogio.limpar() }
+        set(valor) { field = valor; esquecerGravacao() }
     /** Gravando há um tempo e só chega ruído: mostra "Não ouço sua voz" no lugar das barras. */
     var semVoz = false
     /** x da pílula dentro desta view, quando a janela está aberta e a pílula não está no canto. */
@@ -45,6 +45,7 @@ class IlhaView(contexto: Context) : View(contexto) {
     private var visAnterior = 1f
     private var tAnterior = 0f
     private var trocouEm = 0L
+    private val fecharOk = Runnable { if (modo == Modo.OK) definir(Modo.DITAR) }
     @Volatile private var alvo = 0f
     private var nivel = 0f
     private val gravacao = Barras.Gravacao()
@@ -164,6 +165,9 @@ class IlhaView(contexto: Context) : View(contexto) {
     /** Volume da voz agora, de [Barras.nivel]. Vem da thread do gravador. */
     fun audio(n: Float) { alvo = n; gravacao.ouvir(n) }
 
+    /** Joga fora as barras e o tempo da gravação que está na memória. */
+    fun esquecerGravacao() { gravacao.limpar(); relogio.limpar() }
+
     fun definir(novo: Modo) {
         if (novo == modo) return
         val agora = SystemClock.uptimeMillis()
@@ -181,7 +185,8 @@ class IlhaView(contexto: Context) : View(contexto) {
             Modo.ESCREVENDO -> "Escrevendo o texto"
             Modo.OK -> "Texto inserido"
         }
-        if (novo == Modo.OK) postDelayed({ if (modo == Modo.OK) definir(Modo.DITAR) }, OK_MS)
+        removeCallbacks(fecharOk) // o ✓ do ditado anterior não fecha este antes da hora
+        if (novo == Modo.OK) postDelayed(fecharOk, OK_MS)
         postInvalidateOnAnimation()
     }
 
@@ -221,7 +226,7 @@ class IlhaView(contexto: Context) : View(contexto) {
             Modo.DITAR -> { alvoEsq = ancora + margem; alvoDir = ancora + pilulaL - margem }
             Modo.GRAVANDO -> { alvoEsq = margem.toFloat(); alvoDir = (width - margem).toFloat() }
             Modo.ESCREVENDO -> centrar(ESCREVENDO_L * dp)
-            Modo.OK -> centrar(maxOf(OK_L * dp, 24 * dp + larguraColado + 56 * dp))
+            Modo.OK -> centrar(maxOf(OK_L * dp, CERTO_L * dp + larguraColado + 56 * dp))
         }
     }
 
@@ -390,12 +395,12 @@ class IlhaView(contexto: Context) : View(contexto) {
     private fun desenharOk(c: Canvas, alfa: Int, t: Float) {
         val parado = !ValueAnimator.areAnimatorsEnabled()
         val cx = rect.centerX(); val cy = rect.centerY()
-        val x = cx - (24 * dp + larguraColado) / 2
+        val x = cx - (CERTO_L * dp + larguraColado) / 2
         pincel.preparar(c, cy, alfa)
         gravacao.virandoCerto(t, cx / dp, x / dp + 7, corAzul, corCerto, parado, pincel)
         val p = if (parado) 1f else Barras.curva((t - 0.22f) / 0.34f)
         colado.alpha = (alfa * p).toInt()
-        c.drawText(COLADO, x + 24 * dp, cy + (1 - p) * 8 * dp - (colado.ascent() + colado.descent()) / 2, colado)
+        c.drawText(COLADO, x + CERTO_L * dp, cy + (1 - p) * 8 * dp - (colado.ascent() + colado.descent()) / 2, colado)
     }
 
     /** Desenha as contas de [Barras] (em dp) na tela. */
@@ -423,6 +428,7 @@ class IlhaView(contexto: Context) : View(contexto) {
         const val OK_MS = 1300L // 0,5 s para as barras virarem o ✓ e o resto para ele ser visto
         const val ESCREVENDO_L = 230 // dp
         const val OK_L = 136 // dp
+        const val CERTO_L = 24 // dp: o ✓ (14) e a folga até "Colado"
         const val SEM_VOZ = "Não ouço sua voz"
         const val COLADO = "Colado"
         const val ROTULO = "Ditar"

@@ -185,11 +185,14 @@ diagnostico() {
   adb logcat -d -s RenanTalk:V AndroidRuntime:E | tail -n 30
 }
 
-# o "Não ouvi sua voz" recebe toque (Reanalisar): além da bolha, outra janela pequena que toca; espera até ~5 s por ela
+# janelas tocáveis pequenas: a bolha e, com aviso na tela, a legenda
+pequenas() { janelas | awk '$5 == "toca" && $4 - $2 < 600'; }
+
+# o "Não ouvi sua voz" recebe toque (Reanalisar): é a segunda janela pequena; espera até ~5 s por ela
 aviso_na_tela() {
   local i
   for i in $(seq 1 10); do
-    if janelas | awk '$5 == "toca" && $4 - $2 < 600 { a++ } END { exit a < 2 }'; then return 0; fi
+    if [ "$(pequenas | wc -l)" -ge 2 ]; then return 0; fi
     sleep 0.3
   done
   return 1
@@ -200,7 +203,7 @@ aviso_na_tela() {
 reanalisar() {
   local x1 y1 x2 y2 i envio=""
   # a legenda é a janela tocável de cima; a de baixo é a bolha
-  read -r x1 y1 x2 y2 _ < <(janelas | awk '$5 == "toca" && $4 - $2 < 600' | sort -n -k2 | head -n 1)
+  read -r x1 y1 x2 y2 _ < <(pequenas | sort -n -k2 | head -n 1)
   adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
   print "$1b-reanalisando" 0
   for i in $(seq 1 30); do

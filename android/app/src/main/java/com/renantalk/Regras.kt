@@ -69,9 +69,7 @@ object Regras {
      * Soma das janelas com voz (não precisam ser seguidas: fala tem pausas). O limite acompanha o ruído de fundo da
      * gravação, medido nas janelas mais quietas: assim voz baixa em lugar quieto conta, e ruído constante não.
      */
-    fun msComVoz(pcm: ByteArray): Int {
-        return msComVoz(picos(pcm))
-    }
+    fun msComVoz(pcm: ByteArray): Int = msComVoz(picos(pcm))
 
     private fun msComVoz(picos: List<Int>): Int {
         if (picos.isEmpty()) return 0
@@ -86,15 +84,16 @@ object Regras {
         private var achou = false
 
         /**
-         * [amostras] = os próximos 20 ms. Devolve true uma vez, quando acha fala (daí em diante não procura mais: pausa
-         * não vira aviso); false a cada meio segundo enquanto só houver ruído há mais de 2,5 s; null no resto.
+         * [amostras] = os próximos 20 ms. Devolve se a gravação está sem voz: true a cada meio segundo enquanto só houver
+         * ruído há 2,5 s ou mais; false uma vez, quando acha fala (daí em diante não procura mais: pausa não vira
+         * aviso); null quando não há nada a dizer.
          */
         fun ouvir(amostras: ShortArray, n: Int): Boolean? {
             if (achou) return null
             picos.add((0 until n).maxOfOrNull { abs(amostras[it].toInt()) } ?: 0)
             if (picos.size % 25 != 0) return null
             achou = msComVoz(picos) >= FALA_MINIMA_MS
-            return if (achou) true else if (picos.size > 125) false else null
+            return if (achou) false else if (picos.size >= 125) true else null
         }
     }
 
@@ -128,7 +127,7 @@ object Regras {
         if (rms < 1) return 0f
         // escala em dB, como o ouvido: ruído (~-55 dBFS) = 0, voz alta (~-17 dBFS) = 1
         val db = 20 * log10(rms / 32768)
-        return ((db + 55) / 38).coerceIn(0.0, 1.0).toFloat()
+        return ((db + 55) / 38).coerceIn(0f, 1f)
     }
 
     /** Termos separados por vírgula, cortando no limite sem quebrar um termo ao meio. */

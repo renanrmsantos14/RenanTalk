@@ -22,8 +22,8 @@ import java.util.concurrent.TimeUnit
 class Gravador(
     /** RMS de cada 20 ms, na thread "gravador". */
     private val aoVolume: (Float) -> Unit,
-    /** Thread principal: achou fala (true) ou, gravando há um tempo, só chega ruído (false). */
-    private val aoOuvir: (Boolean) -> Unit,
+    /** Thread principal: gravando há um tempo e só chega ruído (true), ou achou fala (false). */
+    private val aoSemVoz: (Boolean) -> Unit,
     /** Chamado na thread principal quando o microfone não abre, só se a gravação ainda é a atual. */
     private val aoFalhar: (Throwable) -> Unit,
     /** Thread principal: o microfone abriu e já está gravando. */
@@ -92,7 +92,7 @@ class Gravador(
                 }
                 s.buffer.write(bytes, 0, n * 2)
                 aoVolume(Regras.rms(amostras, n))
-                escuta.ouvir(amostras, n)?.let { ouviu -> principal.post { if (atual === s) aoOuvir(ouviu) } }
+                escuta.ouvir(amostras, n)?.let { semVoz -> principal.post { if (atual === s) aoSemVoz(semVoz) } }
                 if (s.buffer.size() >= Regras.LIMITE_BYTES) { limite = true; break }
             }
         } finally {

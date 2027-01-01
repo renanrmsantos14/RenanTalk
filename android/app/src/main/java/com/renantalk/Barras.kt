@@ -10,10 +10,10 @@ object Barras {
     const val PASSO = 8f // de uma barra à outra
     const val BARRA = 5f // largura; no silêncio a barra é uma bolinha desse tamanho
     const val ALTA = 30f // barra com o volume no máximo (32 numa barra de 46 no PC; aqui a cápsula tem 44)
-    const val CERTO_TRACO = 2.6f // grossura do ✓
+    private const val CERTO_TRACO = 2.6f // grossura do ✓
     const val QUANTAS = 24 // barras que mostram a gravação no envio e que formam o ✓
     const val ACENDE_S = 1.25f // a luz percorre a gravação nesse tempo
-    const val VOLTA_S = 1.5f // e recomeça depois de uma pausa
+    private const val VOLTA_S = 1.5f // e recomeça depois de uma pausa
     private const val POR_SEGUNDO = 10 // barras novas por segundo
     private const val VOZ_NORMAL = 2500f // RMS
     private const val SEM_GRAVACAO = 0.3f
@@ -34,7 +34,7 @@ object Barras {
     private fun entre(a: Float, b: Float, p: Float) = a + (b - a) * p
 
     /** Cor opaca entre [a] (p = 0) e [b] (p = 1). */
-    private fun mistura(a: Int, b: Int, p: Float): Int {
+    fun mistura(a: Int, b: Int, p: Float): Int {
         fun canal(d: Int) = entre((a shr d and 255).toFloat(), (b shr d and 255).toFloat(), p).toInt() shl d
         return 0xFF000000.toInt() or canal(16) or canal(8) or canal(0)
     }
@@ -111,18 +111,20 @@ object Barras {
             private set
         private var antes = ""
         private var mudouEm = 0L
+        private var segundo = -1
 
         /** [agora] em ms. Mudou a quantidade de dígitos (9:59 → 10:00), troca sem animar. */
         fun acertar(segundos: Int, agora: Long) {
+            if (segundos == segundo) return // chamado a cada quadro
+            segundo = segundos
             val texto = "${segundos / 60}:${(segundos % 60).toString().padStart(2, '0')}"
-            if (texto == novo) return
             antes = if (texto.length == novo.length) novo else texto
             novo = texto
             mudouEm = agora
         }
 
         /** Começa outra gravação: o primeiro tempo entra sem animar. */
-        fun limpar() { novo = "" }
+        fun limpar() { novo = ""; segundo = -1 }
 
         /** O dígito que está saindo da casa [i], ou null se ela não mudou. */
         fun saindo(i: Int): Char? = antes[i].takeIf { it != novo[i] }
