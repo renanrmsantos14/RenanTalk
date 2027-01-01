@@ -11,15 +11,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Testar
-        shell: bash
-        run: cargo test --release --manifest-path barra/Cargo.toml
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bench
+          cache-on-failure: true
       - name: Compilar
-        if: always()
         shell: bash
-        run: cargo build --release --manifest-path barra/Cargo.toml
+        run: cargo build --release --locked --manifest-path bench/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench
+          path: bench/target/release/barra-gpui.exe
+      - name: Fumaça (pedidos por stdin, janela e imagem da tela)
+        shell: pwsh
+        run: ./bench/fumaca.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bench
-          path: barra/target/release/renantalk-barra.exe
+          name: fumaca
+          path: bench/tela*.png
+          if-no-files-found: ignore
