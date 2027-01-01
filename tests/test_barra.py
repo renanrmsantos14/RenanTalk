@@ -42,6 +42,19 @@ class Previa(unittest.TestCase):
         self.assertEqual({n: float(v) for n, v in re.findall(r"(\w+): ([\d.]+)", trecho)}, tamanhos)
         self.assertEqual(set(tamanhos), set(ajustes.ESPESSURAS))
 
+    def test_bloco_da_barra_tem_as_cores_da_janela_e_da_previa(self):
+        contas, tela = ler("barra", "src", "contas.rs"), ler("app", "ui", "index.html")
+        campos = {"texto": "texto", "apagado": "apagado", "certo": "certo", "aviso": "aviso", "erro": "erro", "sobre": "sobre-azul"}
+        claro, escuro = [dict(re.findall(r"(\w+): 0x(\w{6})", t)) for t in re.findall(r"Tema \{\n(.*?)\}", contas, re.S)[1:]]
+        previa = re.search(r"\.aju-tela i\{.*?\}", tela, re.S)[0]
+        pares = [[c * 2 if len(c) == 3 else c for c in par] for par in re.findall(r"light-dark\(#(\w+),#(\w+)\)", previa)]
+        self.assertEqual(pares, [[t[c].lower() for t in (claro, escuro)] for c in ("fundo", "fio")])
+        # as amostras de cor também seguem o Windows, não o tema escolhido para a janela
+        self.assertIn("color-scheme:light dark", re.search(r"\.aju-amostra\{.*?\}", tela)[0])
+        for tema, seletor in ((escuro, ":root{"), (claro, ":root[data-theme=claro]{")):
+            janela = dict(re.findall(r"--([\w-]+):#(\w{6})", tela.split(seletor, 1)[1].split("}")[0]))
+            self.assertEqual({c: tema[c] for c in campos}, {c: janela[v] for c, v in campos.items()})
+
 
 class EscutaTest(unittest.TestCase):
     def test_ruido_e_silencio_nao_sao_fala(self):

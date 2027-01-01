@@ -9,7 +9,7 @@ A transcrição usa o **Whisper large-v3 na Groq**, com ótima precisão em port
 | Momento | O que você vê |
 |---|---|
 | Segurou Ctrl + Win | Bipe agudo e a barra do ditado aparece embaixo na tela ativa, com o microfone em uso, o tempo e barras que acompanham a sua voz. Se só chega ruído, ela diz "Não ouço sua voz". |
-| Soltou | Bipe e um brilho percorre a gravação enquanto transcreve. |
+| Soltou | Bipe e a gravação se acende da esquerda para a direita enquanto transcreve. |
 | Pronto | As barras viram um ✓ ("Colado"), o texto é colado com Ctrl + V e a área de transferência volta ao que era antes. |
 | Erro | Bipe grave e o motivo na barra, em vermelho (e no log). |
 | Não ouviu sua voz | Bipe grave e "Não ouvi sua voz" na barra, com o botão **Reanalisar**, que manda o mesmo áudio direto para a transcrição. Uma notificação diz o microfone em uso; troque em **Ajustes › Som › Microfone**. |

@@ -31,6 +31,7 @@ description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, 
 ## Barra do Windows
 - Compila e testa no CI (`release.yml`, job Windows; artefato `janela-windows`). Nunca `workflow_dispatch` na branch: publica release.
 - Rodar: `renantalk-barra.exe` lê uma linha por pedido no stdin, campos separados por TAB (formato em `barra/src/pedido.rs`), e devolve `reanalisar` no stdout; fechar o stdin encerra. Os estados: `rec`, `proc`, `colado`, `nada`, `erro`.
+- Tema: o bloco segue o modo de aplicativo do Windows (`AppsUseLightTheme`), lido a cada aviso novo; provar nos dois e devolver o valor original do registro. As cores do bloco, da janela e da prévia em Ajustes têm de ser as mesmas (`tests/test_barra.py` trava).
 - Sem o programa o ditado segue, só sem barra, e o log diz "barra: não abriu".
 - Conversa do Python com ela: `tests/test_barra.py`. Aviso de só ruído: `tests/test_nao_perder.py`.
 

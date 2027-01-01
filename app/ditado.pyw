@@ -142,7 +142,7 @@ def ao_audio(dados, _frames, _tempo, _status) -> None:
     if gravando:
         quadros.append(bytes(dados))
         a = np.frombuffer(dados, np.int16).astype(np.float32)
-        LUZ.audio(min(1.0, float(np.sqrt(np.mean(a * a))) / 2500))
+        LUZ.audio(float(np.sqrt(np.mean(a * a))) / 2500)  # 1 é voz normal; voz alta passa disso
 
 
 fluxo = None

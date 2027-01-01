@@ -428,7 +428,7 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 .aju-barra i{
   display:block;height:100%;background:var(--azul);transform-origin:left;transition:transform 200ms var(--curva);
 }
-.aju-amostra{display:inline-block;width:9px;height:9px;margin-right:7px;border-radius:50%}
+.aju-amostra{color-scheme:light dark;display:inline-block;width:9px;height:9px;margin-right:7px;border-radius:50%}
 .opcoes button[aria-pressed=true] .aju-amostra{box-shadow:0 0 0 1.5px var(--sobre-azul)}
 .aju-tela{
   position:relative;flex:none;width:88px;height:50px;overflow:hidden;border-radius:7px;
@@ -436,11 +436,12 @@ textarea.campo{min-height:96px;resize:none;line-height:1.5}
 }
 .aju-tela i{
   position:absolute;left:50%;display:flex;align-items:center;justify-content:center;gap:1.5px;border-radius:99px;
-  background:linear-gradient(#25272d,#141519);box-shadow:inset 0 0 0 .5px #ffffff38;transform:translateX(-50%);
+  color-scheme:light dark;background:light-dark(#fff,#0e1013);box-shadow:inset 0 0 0 .5px light-dark(#c9cdd4,#2b2e35);
+  transform:translateX(-50%); /* light-dark: a barra segue o Windows, não o tema escolhido para esta janela */
 }
 .aju-tela i[hidden]{display:none}
 .aju-tela i.fio{left:0;right:0;transform:none;border-radius:0}
-.aju-tela i b{width:1.5px;border-radius:1px}
+.aju-tela i b{width:2px;border-radius:1px}
 .aju-mono{font:500 13px var(--mono);overflow-wrap:anywhere}
 .aju-estado.ok{color:var(--certo)}
 .aju-estado.aviso{color:var(--aviso)}
@@ -1993,9 +1994,10 @@ SECOES.pal = {
 
   // ----- aparência -----
   // cores e tamanhos reais da barra (os mesmos de barra/src/contas.rs), de propósito fora da paleta da janela
-  const CORES = {
-    azul: ['#a37aff', '#66bfff'], verde: ['#2bc4d9', '#5be79a'], roxo: ['#ff7ac6', '#a78bfa'], ambar: ['#ff7a6b', '#f5b94a'],
+  const CORES = {  // no Windows escuro e no claro
+    azul: ['#5aa2ff', '#1d64d8'], verde: ['#4ade80', '#137a39'], roxo: ['#a78bfa', '#6d43d9'], ambar: ['#f5b94a', '#a86800'],
   };
+  const corDaBarra = cor => `light-dark(${CORES[cor][1]},${CORES[cor][0]})`;
   const TAMANHOS = {fina: 0.85, media: 1, grossa: 1.25};
   // o Linux mantém a linha de luz: textos, cores e prévia são os dela (app/plataforma_linux.py)
   const BARRA = navigator.userAgent.includes('Windows');
@@ -2012,9 +2014,9 @@ SECOES.pal = {
   $('aju-cor').querySelectorAll('button').forEach(b => {
     const cor = b.dataset.v;
     b.querySelector('.aju-amostra').style.background =
-      BARRA ? `linear-gradient(90deg,${CORES[cor]})` : `rgb(${CORES_LUZ[cor][1]})`;
+      BARRA ? corDaBarra(cor) : `rgb(${CORES_LUZ[cor][1]})`;
   });
-  const VOZ = [3, 5, 4, 7, 9, 6, 8, 5, 7, 4, 6, 3];  // alturas da prévia
+  const VOZ = [2, 4, 7, 5, 9, 6, 8, 4, 6, 2];  // alturas da prévia
   const luz = () => ({ligada: true, cor: 'azul', espessura: 'media', posicao: 'embaixo', ...aj.luz});
   const GRUPOS_LUZ = [['aju-cor', 'cor'], ['aju-esp', 'espessura'], ['aju-pos', 'posicao']];
   const marcar = (grupo, valor) => $(grupo).querySelectorAll('button')
@@ -2039,14 +2041,14 @@ SECOES.pal = {
     });
   }
   function previaBarra(l, topo) {
-    const [de, ate] = CORES[l.cor], k = TAMANHOS[l.espessura];
+    const k = TAMANHOS[l.espessura];
     Object.assign($('aju-previa').style, {
       width: 58 * k + 'px', height: 14 * k + 'px', top: topo ? '5px' : 'auto', bottom: topo ? 'auto' : '5px',
     });
-    $('aju-previa').replaceChildren(...VOZ.map((altura, i) => {
+    $('aju-previa').replaceChildren(...VOZ.map(altura => {
       const barra = document.createElement('b');
       barra.style.height = altura * k + 'px';
-      barra.style.background = `color-mix(in srgb, ${ate} ${i / (VOZ.length - 1) * 100}%, ${de})`;
+      barra.style.background = corDaBarra(l.cor);
       return barra;
     }));
   }

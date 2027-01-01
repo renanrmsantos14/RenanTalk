@@ -5,13 +5,13 @@
 - Fora do escopo: barra nova no Linux (a luz atual continua; a detecção nova vale lá também); trocar o serviço de transcrição.
 - Nível: 2 (PC e Android, vários fluxos)
 - Etapa: 5 de 7 Construir
-- Próximo passo: ok do Renan para o merge do #62 (publica a versão); depois Android (4) e Ajustes › Som (5). C2, C4 e C6 ainda sem prova em celular real
-- Branch e PR: feat/barra-fita, [#62](https://github.com/renanrmsantos14/RenanTalk/pull/62) (tarefa 3). Mergeados: [#60](https://github.com/renanrmsantos14/RenanTalk/pull/60) (tarefas 1 e 2, v0.0.58) e [#61](https://github.com/renanrmsantos14/RenanTalk/pull/61) (v0.0.59)
-- Protótipo: `prototipo.html`, A. Barras, com fonte Manrope (substitui a Fita)
-- Conceito: retorno do sistema · as barras correm com a voz e, ao enviar, a própria gravação fica na barra enquanto um brilho a percorre, até as barras virarem o ✓
-- Direção: âncora na ilha atual do Android; cena: por cima de qualquer app, claro ou escuro; barra sempre escura com um azul de ação; assinatura: as barras da gravação que viram o ✓. Inventário que continua: cor, posição, liga/desliga, bandeira do inglês, mãos livres
+- Próximo passo: ok do merge do #64 (CI) e do #63 (barra nova); depois Android (4, já no desenho novo) e Ajustes › Som (5). C2, C4 e C6 ainda sem prova em celular real
+- Branch e PR: feat/barra-cheia (tarefa 3b). Mergeados: [#60](https://github.com/renanrmsantos14/RenanTalk/pull/60) (tarefas 1 e 2, v0.0.58), [#61](https://github.com/renanrmsantos14/RenanTalk/pull/61) (v0.0.59) e [#62](https://github.com/renanrmsantos14/RenanTalk/pull/62) (tarefa 3, v0.0.60)
+- Protótipo: `prototipo-faixas.html`, O. Cheia, com o bloco no tema do Windows (substitui a A. Barras de `prototipo.html`); fonte Manrope
+- Conceito: retorno do sistema · a faixa de áudio anda com a voz e, ao enviar, a gravação inteira fica na barra e se acende da esquerda para a direita, até virar o ✓
+- Direção: faixa de áudio comum, moderna e simples; cena: por cima de qualquer app, no tema do Windows; cor chapada, nunca degradê; assinatura: poucas barras grossas e redondas que viram o ✓. Inventário que continua: cor, posição, liga/desliga, bandeira do inglês, mãos livres
 - Go: 31/12/2026 23:25 por Renan (card)
-- PROD: ainda não (o merge na main publica a versão)
+- PROD: v0.0.60 publicada em 01/01/2027, ainda com o desenho anterior
 - Atualizado: 01/01/2027
 
 ## Decisões
@@ -23,6 +23,9 @@
 | 31/12/2026 | Guardar os últimos 50 áudios, por até 30 dias, só no aparelho, com botão de apagar | limite de espaço e privacidade | assumido |
 | 01/01/2027 | Desenho A (Barras que viram o ✓) e fonte Manrope no lugar da Fita | fonte melhor, visual mais moderno e animação mais legal | Renan (card) |
 | 01/01/2027 | Barra em Rust com GDI+, em processo próprio (`barra/`) | comparada com 6 alternativas neste PC, abaixo | assumido, pelos números |
+| 01/01/2027 | Poucas barras grossas, cor chapada (protótipo O) no lugar das barras em degradê | o degradê azul-roxo parecia genérico; quer moderno e simples | Renan (card) |
+| 01/01/2027 | Bloco segue o tema do Windows (modo de aplicativo) | escolha no card | Renan (card) |
+| 01/01/2027 | Sem agulha no envio; contorno vermelho só no erro; botão na cor escolhida para a voz | mais simples | assumido |
 
 ### Comparação de tecnologias (01/01/2027)
 Mesma barra gravando; i5-1334U, Iris Xe, tela de 120 Hz; mediana de 3 rodadas por condição. "Ocupado" = 8 processos em laço. Código nos ramos `bench/*`.
@@ -44,7 +47,8 @@ CPU, GPU, memória e abertura: PC livre. Quadros e intervalos são contados por 
 |---|---|---|---|---|---|
 | 1 | Detecção, áudios guardados e reanálise no PC (`app/audio.py`, `app/ditado.pyw`) | — | C1, C3, C5 | sessão principal | 31/12/2026 |
 | 2 | Detecção, áudios guardados e reanálise no Android (`Regras.kt`, `BolhaService.kt`, `ConfigActivity.kt`) | — | C2, C4, C6 | sessão principal | código 31/12/2026; falta celular real |
-| 3 | Barra no PC (`barra/`, `app/luz.py`) (tela: design-ui) | 1 | C3, C7, C9, C10 | sessão principal | 01/01/2027, provada no PC; falta o merge |
+| 3 | Barra no PC (`barra/`, `app/luz.py`) (tela: design-ui) | 1 | C3, C7, C9, C10 | sessão principal | 01/01/2027, provada no PC, v0.0.60 |
+| 3b | Desenho novo da barra no PC (tela: design-ui) | 3 | C7, C9, C10 | sessão principal | 01/01/2027: 1ª prova nos dois temas achou a voz normal no teto da barra; corrigido e provado de novo, 17 de 17 em cada tema |
 | 4 | Barra no Android (`IlhaView.kt`) (tela: design-ui) | 2 | C4, C8, C9 | sessão principal | |
 | 5 | Seletor de microfone com nível e nome do celular (`app/ui/index.html`) (tela: design-ui) | — | C11 | sessão principal | |
 

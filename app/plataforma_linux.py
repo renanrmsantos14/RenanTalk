@@ -376,7 +376,7 @@ class Luz:
         return False
 
     def audio(self, v: float) -> None:
-        self.alvo = v
+        self.alvo = min(1.0, v)
 
     def _configurar(self) -> None:
         """Lê os ajustes da luz; vale a partir deste ditado."""
