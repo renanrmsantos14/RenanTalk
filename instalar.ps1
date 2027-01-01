@@ -15,11 +15,11 @@ $dados = Join-Path $env:APPDATA 'RenanTalk'
 $sinal = Join-Path $dados 'atualizado.sinal'
 $programas = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
 $registro = Join-Path $raiz 'instalar.log'
-$tmp = Join-Path $env:TEMP "RenanTalk-instalar-$PID"
+$tmp = Join-Path $raiz "instalar-$PID"  # no mesmo disco do app: a troca só renomeia arquivos
 $script:janela = $null
 
 function Write-Registro([string]$texto) {
-    Add-Content $registro ((Get-Date -Format 'dd/MM/yyyy HH:mm:ss ') + $texto) -Encoding UTF8
+    try { Add-Content $registro ((Get-Date -Format 'dd/MM/yyyy HH:mm:ss ') + $texto) -Encoding UTF8 } catch { }
 }
 
 # Roda uma cópia ".old": o .exe do app fica livre para ser trocado, e o app apaga os .old ao iniciar
@@ -30,6 +30,7 @@ function Open-Popup([string]$exe, [string]$versao) {
         Copy-Item $exe $copia -Force
         $info = New-Object System.Diagnostics.ProcessStartInfo $copia
         $info.Arguments = "--atualizando `"$versao`" `"$sinal`" --instalar"
+        $info.WorkingDirectory = $app  # na pasta temporária do .exe, o popup impediria que ela fosse apagada
         $info.UseShellExecute = $false
         $info.RedirectStandardInput = $true
         $script:janela = [System.Diagnostics.Process]::Start($info)
@@ -72,17 +73,19 @@ function Invoke-Programa([string]$exe, [string[]]$argumentos) {
     & $exe @argumentos 2>&1 | ForEach-Object { Write-Registro "  $_" }
 }
 
-# Python 3.10+ com pythonw (roda sem janela); '' se não houver
+# Python 3.10+ de 64 bits com pythonw (roda sem janela); '' se não houver
 function Find-Python {
     $ErrorActionPreference = 'Continue'
     $candidatos = @()
     if (Get-Command py -ErrorAction SilentlyContinue) {
-        $candidatos += & py -3 -c 'import sys; print(sys.executable)' 2>$null
+        # em base64 porque o acento da pasta do usuário se perde entre o Python e o PowerShell
+        $base64 = & py -3 -c 'import sys, base64; print(base64.b64encode(sys.executable.encode()).decode())' 2>$null
+        if ($base64) { $candidatos += [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($base64)) }
     }
     $candidatos += Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'
     foreach ($p in $candidatos) {
         if (-not $p -or -not (Test-Path $p) -or -not (Test-Path (Join-Path (Split-Path $p) 'pythonw.exe'))) { continue }
-        & $p -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>$null
+        & $p -c 'import sys; sys.exit(sys.version_info < (3, 10) or sys.maxsize < 2**32)' 2>$null
         if ($LASTEXITCODE -eq 0) { return $p }
     }
     return ''
@@ -138,19 +141,30 @@ function Close-Ditado($ditado) {
             [void]$ditado.WaitForExit(5000)
         }
     }
+    # versão sem o arquivo de PID (até a 0.0.32): a trava dela impediria a nova de abrir
+    $trava = $null
+    if ([Threading.Mutex]::TryOpenExisting('RenanTalk', [ref]$trava)) {
+        $trava.Dispose()
+        throw 'Há um RenanTalk antigo aberto. Clique em Sair no ícone perto do relógio e abra o instalador de novo.'
+    }
     # janela de configurações da versão antiga: só pede para fechar; com algo por salvar, ela fica
     Get-Process renantalk-config -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq (Join-Path $app 'renantalk-config.exe') } | ForEach-Object { [void]$_.CloseMainWindow() }
 }
 
-# VERSION por último: parou no meio, a próxima checagem do app refaz
-function Copy-App([string]$novos) {
+# Tudo menos o VERSION, que entra por último: parou no meio, a próxima checagem do app refaz
+function Move-App([string]$novos) {
     foreach ($exe in Get-ChildItem $novos -Filter *.exe) {
         $atual = Join-Path $app $exe.Name
         if (Test-Path $atual) { Move-Item $atual "$atual.$PID.old" -Force }
     }
-    Get-ChildItem $novos | Where-Object Name -ne 'VERSION' | Copy-Item -Destination $app -Recurse -Force
-    Copy-Item (Join-Path $novos 'VERSION') $app -Force
+    foreach ($arquivo in Get-ChildItem $novos -Recurse -File) {
+        $relativo = $arquivo.FullName.Substring($novos.Length + 1)
+        if ($relativo -eq 'VERSION') { continue }
+        $destino = Join-Path $app $relativo
+        New-Item -ItemType Directory -Force (Split-Path $destino) | Out-Null
+        Move-Item $arquivo.FullName $destino -Force
+    }
 }
 
 function New-Atalho([string]$caminho, [string]$pythonw) {
@@ -169,7 +183,7 @@ function Start-Ditado([string]$pythonw) {
 }
 
 New-Item -ItemType Directory -Force $app, $dados, $tmp | Out-Null
-$primeira = -not (Test-Path (Join-Path $app 'ditado.pyw'))
+$primeira = -not (Test-Path (Join-Path $app 'VERSION'))
 $aberto = $null
 try {
     Write-Registro 'instalação iniciada'
@@ -201,13 +215,15 @@ try {
     Set-Fase 'instalando'
     $aberto = Get-Ditado
     Close-Ditado $aberto
-    Copy-App $novos
+    Move-App $novos
 
     # Inicia com o Windows. Ao atualizar, quem desligou essa opção continua com ela desligada
     $inicio = Join-Path $programas 'Startup\RenanTalk.lnk'
     if ($primeira -or (Test-Path $inicio)) { New-Atalho $inicio $pythonw }
     New-Atalho (Join-Path $programas 'RenanTalk.lnk') $pythonw  # a busca do Iniciar não indexa a pasta Startup
     Remove-Item (Join-Path $programas 'Startup\Ditado Groq.lnk') -ErrorAction SilentlyContinue  # nome antigo do app
+
+    Move-Item (Join-Path $novos 'VERSION') (Join-Path $app 'VERSION') -Force
 
     Set-Fase 'reiniciando'
     Start-Ditado $pythonw

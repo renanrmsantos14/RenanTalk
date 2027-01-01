@@ -92,7 +92,7 @@ pid = pid or pid_do_ditado()
 situacao, detalhe = atualizador.verificar_e_aplicar(popup=True)
 with open(ARQ_LOG, "a", encoding="utf-8") as f:
     f.write(time.strftime("%d/%m/%Y %H:%M:%S ") + f"atualização: {situacao} {detalhe} (manual)\n")
-print(json.dumps({"situacao": situacao, "detalhe": detalhe}, ensure_ascii=False), flush=True)
+print(json.dumps({"situacao": situacao, "detalhe": detalhe}), flush=True)  # só ASCII: o pipe do Windows não é UTF-8
 
 if situacao == "atualizado":
     if pid:

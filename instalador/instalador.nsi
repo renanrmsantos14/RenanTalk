@@ -60,7 +60,7 @@ Section
   SetOutPath $TEMP  ; solta a pasta temporária, que o NSIS apaga ao sair
   ${If} $0 != 0
     ${If} $Quieto = 0
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Não foi possível instalar o RenanTalk agora.$\r$\n$\r$\nConfira a internet e abra o instalador de novo. O motivo está em:$\r$\n$LOCALAPPDATA\RenanTalk\instalar.log"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Não foi possível instalar o RenanTalk agora.$\r$\n$\r$\nConfira a internet, saia do RenanTalk se ele estiver aberto e abra o instalador de novo. O motivo está em:$\r$\n$LOCALAPPDATA\RenanTalk\instalar.log"
     ${EndIf}
     SetErrorLevel 1
   ${EndIf}

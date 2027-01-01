@@ -19,11 +19,14 @@ function Install-Agora {
     if (-not $p.WaitForExit(420000)) { throw 'FALHOU: o instalador passou de 7 min' }
     Confirm-Que ($p.ExitCode -eq 0) "instalador terminou com $($p.ExitCode)"
 }
-function Get-Aberto {
+# O RenanTalk que gravou o PID e continua vivo 5 s depois; não olha o sinal, que o popup apaga ao ver
+function Get-Aberto([int]$antes = 0) {
     for ($i = 0; $i -lt 60; $i++) {
-        $arquivo = Join-Path $dados 'ditado.pid'
-        if ((Test-Path $arquivo) -and (Test-Path (Join-Path $dados 'atualizado.sinal'))) {
-            return Get-Process -Id ([int](Get-Content $arquivo)) -ErrorAction SilentlyContinue
+        $numero = [int](Get-Content (Join-Path $dados 'ditado.pid') -ErrorAction SilentlyContinue)
+        $p = if ($numero -and $numero -ne $antes) { Get-Process -Id $numero -ErrorAction SilentlyContinue }
+        if ($p) {
+            Start-Sleep 5
+            if (-not $p.HasExited) { return $p }
         }
         Start-Sleep 1
     }
@@ -55,8 +58,8 @@ try {
     Confirm-Que (-not (Test-Path (Join-Path $programas 'Startup\RenanTalk.lnk'))) 'início com o Windows continua desligado'
     Confirm-Que $primeiro.HasExited 'RenanTalk antigo fechado'
     Confirm-Que (Select-String -Path $registro -Pattern 'fechou a pedido' -Quiet) 'fechou a pedido, sem ser encerrado'
-    $segundo = Get-Aberto
-    Confirm-Que ($segundo -and $segundo.Id -ne $primeiro.Id) 'RenanTalk novo aberto'
+    $segundo = Get-Aberto $primeiro.Id
+    Confirm-Que $segundo 'RenanTalk novo aberto'
 
     Write-Host '== pacote quebrado não derruba o que está instalado'
     Set-Content "$env:TEMP\quebrado.zip" 'x'
