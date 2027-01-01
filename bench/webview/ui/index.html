@@ -32,7 +32,7 @@ let visivel = false, calmo = false, quadroPedido = 0;
 let prontoEm = 0; // 1: falta desenhar o primeiro quadro do estado; 2: desenhado, avisa no próximo
 let t0 = 0, nascida = 0, anterior = 0, veloc = 0, larga = 0, saindo = null, topoEm = 0;
 let tamanho = 1, cores = [], nome = "", microfone = "", volume = 0, barras = [], pico = 0, relogio = [], segundo = -1;
-let sombra, degrade, luz, tintas = [], passoDigito = 0, doisPontos = 0;
+let sombraK = 0, sombra, degrade, luz, tintas = [], passoDigito = 0, doisPontos = 0;
 const custos = [], intervalos = [];
 let quadroAnterior = 0;
 
@@ -64,7 +64,7 @@ function preparar() {
   const k = devicePixelRatio; // a janela já vem multiplicada pelo tamanho
   tela.width = Math.round(JANELA * k * tamanho);
   tela.height = Math.round(ALTO * k * tamanho);
-  sombra = fazerSombra(k * tamanho);
+  if (sombraK !== k * tamanho) sombra = fazerSombra((sombraK = k * tamanho)); // só quando a escala muda
   const gradiente = (de, ate) => {
     const g = ctx.createLinearGradient(0, SOMBRA, 0, SOMBRA + ALTURA);
     g.addColorStop(0, de);
