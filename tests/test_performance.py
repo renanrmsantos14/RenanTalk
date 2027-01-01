@@ -246,6 +246,27 @@ class AudioComVad(unittest.TestCase):
     def test_silencio_nao_tem_fala(self):
         self.assertEqual(audio.trechos_de_fala(pcm(mudo(3))), [])
 
+    def test_so_ruido_continua_sem_fala_depois_de_amplificado(self):
+        for volume in (5, 30, 300):
+            ruido = np.random.default_rng(1).normal(0, volume, 5 * audio.TAXA).astype(np.int16)
+            self.assertEqual(audio.trechos_de_fala(ruido.tobytes()), [], volume)
+
+
+class Nivelar(unittest.TestCase):
+    def test_voz_baixa_chega_ao_vad_no_volume_normal(self):
+        x = np.sin(np.arange(audio.TAXA) / 10) * 0.003
+        self.assertAlmostEqual(float(np.abs(audio._nivelar(x)).max()), audio.NIVEL_VAD, delta=0.02)
+
+    def test_voz_normal_nao_e_abaixada(self):
+        x = np.sin(np.arange(audio.TAXA) / 10) * 0.8
+        self.assertAlmostEqual(float(np.abs(audio._nivelar(x)).max()), 0.8, delta=0.02)
+
+    def test_achou_pouco_ouve_de_novo_com_o_limiar_menor(self):
+        for primeira, segunda, esperado in (([(0, 100)], [(0, 9000)], [(0, 9000)]), ([], [], []),
+                                            ([(0, 100)], [], [(0, 100)]), ([(0, 9000)], None, [(0, 9000)])):
+            with mock.patch.object(audio, "_vad", side_effect=[primeira, segunda]):
+                self.assertEqual(audio.trechos_de_fala(b"\0" * 20000), esperado)
+
 
 class Reaquecer(unittest.TestCase):
     def setUp(self):

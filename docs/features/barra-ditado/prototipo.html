@@ -1,0 +1,62 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@500&display=swap"><style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 Geist,"Segoe UI",sans-serif;color:var(--foreground)}
+button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.mom{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:20px}.mom button{background:none;border:1px solid var(--border);border-radius:10px;min-height:44px;padding:0 12px}
+.mom button[aria-pressed=true]{background:var(--foreground);color:var(--background)}
+section{margin-bottom:24px}h2{font-size:15px;font-weight:600;margin:0}p{margin:2px 0 10px;color:var(--muted-foreground);max-width:68ch}
+.cena{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:8px}
+.lado{background:var(--secondary);border-radius:var(--radius);padding:10px 8px 18px;min-width:0}.lado small{display:block;font-size:12px;color:var(--muted-foreground);margin:0 4px 12px}
+@media(max-width:560px){.cena{grid-template-columns:minmax(0,1fr)}}
+.b{position:relative;height:46px;margin:auto;max-width:100%;border-radius:23px;overflow:hidden;background:#15161A;color:#F2F3F5;border:1px solid #30333A;transition:width .38s cubic-bezier(.23,1,.32,1),border-color .2s;box-shadow:0 4px 14px #0005}
+.b[data-e=voz]{border-color:#5AA2FFb0}.b[data-e=ruido]{border-color:#F5B94A90}.b[data-e=nada]{border-color:#FF5A6690}
+.b canvas{position:absolute;top:0;left:50%;transform:translateX(-50%);height:44px}
+.b>*{transition:opacity .16s}.x,.up{position:absolute;top:5px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center}.x{left:5px;background:#1F2126}.up{right:5px;background:#5AA2FF;color:#05101F}
+.x svg,.up svg{width:15px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.mic{position:absolute;left:18px;top:11px;font-size:13px;line-height:22px;color:#8D929B}
+.tm{position:absolute;top:0;height:44px;display:flex;align-items:center;font-variant-numeric:tabular-nums}
+.A .tm{font-weight:600;font-size:15px}.B .tm{font-weight:500;font-size:19px;letter-spacing:-.03em}.C .tm{font:500 14px "Geist Mono",monospace}.C .tm i:first-child,.C .tm i:nth-child(2){color:#8D929B}
+.tm i{font-style:normal;display:inline-block}.tm i.g{animation:g .24s cubic-bezier(.23,1,.32,1)}@keyframes g{from{transform:translateY(55%);opacity:0}}
+.B .tm i.g{animation-name:h}@keyframes h{from{opacity:.25}}.C .tm i.g{animation:none}
+.msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;white-space:nowrap;font-weight:500;font-size:14px}
+.msg u{text-decoration:none;background:#5AA2FF;color:#05101F;border-radius:17px;padding:6px 13px;font-size:13px}.off{opacity:0;pointer-events:none}
+.lin{display:grid;grid-template-columns:18px minmax(0,1fr) 90px;gap:12px;align-items:center;width:100%;min-height:60px;background:none;border:0;border-top:1px solid var(--border);text-align:left;padding:8px 0}
+.lin small{display:block;color:var(--muted-foreground);font-size:12.5px}.r{width:18px;height:18px;border-radius:50%;border:2px solid var(--muted-foreground)}[aria-checked=true] .r{border:5px solid var(--info)}
+.nv{height:6px;border-radius:3px;background:var(--secondary);overflow:hidden}.nv i{display:block;height:100%;transform-origin:left}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body><div class="mom" role="group" aria-label="Momento do ditado"></div><div id="ops"></div>
+<section><h2>Escolha do microfone, igual nas três</h2><p>O celular aparece pelo nome, e cada microfone mostra se está ouvindo voz. Níveis ilustrativos.</p><div role="radiogroup" aria-label="Microfone" id="mics"></div></section>
+<script>
+const AZ='#5AA2FF',calmo=matchMedia('(prefers-reduced-motion:reduce)').matches,$$=s=>document.querySelectorAll(s);
+const O={A:['A. Fita','O áudio corre como uma fita. Ao enviar, a própria gravação fica na barra e uma luz a percorre enquanto vira texto.'],B:['B. Fio','Uma linha contínua ondula com a voz e fica reta no silêncio. Ao enviar, ela se fecha num anel e termina no ✓.'],C:['C. Pulso','As ondas abrem do centro para os lados. Ao enviar, a barra encolhe e três barras seguem pulsando ao lado de “Escrevendo”.']};
+const N={tudo:'Tocar tudo',voz:'Ouvindo voz',ruido:'Só ruído',escr:'Escrevendo',ok:'Colado',nada:'Não ouvi'};
+let e='voz',auto=true,t0=0,ini=performance.now(),mic=0,congela=5;const bars=[];
+document.getElementById('ops').innerHTML=Object.entries(O).map(([k,v])=>`<section><h2>${v[0]}</h2><p>${v[1]}</p><div class="cena">${[['Computador','pc'],['Celular','cel']].map(d=>`<div class="lado"><small>${d[0]}</small><div class="b ${k}" data-k="${k}" data-d="${d[1]}"></div></div>`).join('')}</div></section>`).join('');
+$$('.b').forEach(el=>{const k=el.dataset.k,pc=el.dataset.d=='pc',W=pc?326:268;
+ el.innerHTML=`<canvas></canvas>${pc?'<span class="mic">Notebook</span>':'<span class="x"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></span><span class="up"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></span>'}<span class="tm" style="right:${pc?18:50}px"></span><span class="msg off"></span>`;
+ const c=el.querySelector('canvas'),r=Math.max(2,devicePixelRatio||1);c.width=W*r;c.height=44*r;c.style.width=W+'px';const x=c.getContext('2d');x.scale(r,r);bars.push({el,k,pc,W,x,tm:el.querySelector('.tm'),msg:el.querySelector('.msg'),s:''})});
+function estado(n){e=n;t0=performance.now();if(n=='voz'||n=='ruido')ini=t0;const rec=n=='voz'||n=='ruido';
+ bars.forEach(b=>{b.el.dataset.e=n;b.el.style.width=({escr:{A:b.W-60,B:46,C:158}[b.k],ok:{A:136,B:46,C:136}[b.k]}[n]||b.W)+'px';
+ b.el.querySelectorAll('.x,.up,.mic,.tm').forEach(q=>q.classList.toggle('off',!rec));
+ const m={escr:b.k=='C'?'<span style="margin-left:34px">Escrevendo</span>':'',ok:b.k=='B'?'':'<span style="margin-left:24px">Colado</span>',nada:'Não ouvi sua voz <u>Reanalisar</u>'}[n];if(m)b.msg.innerHTML=m;b.msg.classList.toggle('off',!m)});
+ $$('.mom button').forEach(q=>q.setAttribute('aria-pressed',auto?q.dataset.e=='tudo':q.dataset.e==n))}
+const voz=s=>Math.max(0,Math.min(1,(.5+.5*Math.sin(s*2.1))*(.35+.65*Math.abs(Math.sin(s*7.3+Math.sin(s*3.1)*2)))+.08));
+const rr=(x,a,b,w,h)=>{x.beginPath();x.roundRect(a,b,w,h,w/2);x.fill()};
+function des(b,s,t){const{x,k,W,pc}=b;x.globalAlpha=1;x.clearRect(0,0,W,44);const rec=e=='voz'||e=='ruido',L=pc?88:50,R=W-(pc?66:98),cy=22;x.lineCap='round';
+ if(e=='ruido'){x.fillStyle='#F5B94A';x.font='500 13px Geist,"Segoe UI",sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(pc?'Não ouço sua voz':'Não ouço você',(L+R)/2,cy+.5);return}
+ if(e=='nada')return;
+ if(e=='ok'){const p=Math.min(1,t/.24),cx=k=='B'?W/2:W/2-38;x.strokeStyle='#4ADE80';x.lineWidth=2.4;x.lineJoin='round';x.setLineDash([22*p,99]);x.beginPath();x.moveTo(cx-7,cy+.5);x.lineTo(cx-2,cy+5.5);x.lineTo(cx+7,cy-4.5);x.stroke();x.setLineDash([]);return}
+ if(k=='A'){const a=rec?L:W/2-(W-104)/2,z=rec?R:W/2+(W-104)/2,P=5,pos=(rec?s:congela)*16,f=rec?pos%1:0,i0=Math.floor(pos),n=Math.floor((z-a)/P),luz=(t/1.1%1)*1.4-.2;
+  for(let i=0;i<=n;i++){const h=3+voz((i0+i-n)/16)*22,u=i/n,al=rec?Math.min(1,u*5,(1-u)*8+.2):.25+.75*Math.exp(-Math.pow((u-luz)/.13,2));x.globalAlpha=Math.max(0,al);x.fillStyle=AZ;rr(x,a+(i-f)*P,cy-h/2,2.5,h)}}
+ if(k=='B'){x.strokeStyle=AZ;if(rec){for(const[g,al,w]of[[1,1,2],[-.6,.35,1.5]]){x.globalAlpha=al;x.lineWidth=w;x.beginPath();for(let X=L;X<=R;X+=2){const u=(X-L)/(R-L),y=cy+Math.pow(Math.sin(u*Math.PI),1.5)*voz(s)*13*g*Math.sin(u*15-s*9);X==L?x.moveTo(X,y):x.lineTo(X,y)}x.stroke()}}
+  else{const p=Math.min(1,t/.35),g=t*5;x.lineWidth=2.4;x.beginPath();x.arc(W/2,cy,9,g,g+(1-p)*6.28+p*(2.6+1.7*Math.sin(t*4)));x.stroke();x.globalAlpha=.15;x.beginPath();x.arc(W/2,cy,9,0,7);x.stroke()}}
+ if(k=='C'){x.fillStyle=AZ;if(rec){const m=(L+R)/2,n=Math.floor((R-L)/2/6);for(let i=-n;i<=n;i++){const d=Math.abs(i),q=1-d/(n+1)*.7,h=4+voz(s-d*.055)*24*q;x.globalAlpha=q;rr(x,m+i*6-1.5,cy-h/2,3,h)}}
+  else for(let i=0;i<3;i++){const h=6+10*Math.pow(Math.max(0,Math.sin(t*5.5-i*.75)),2);rr(x,W/2-56+i*6,cy-h/2,3,h)}}}
+function relogio(b,s){const q=Math.floor(s),z=Math.floor(q/60)+':'+String(q%60).padStart(2,'0'),o=b.s;if(z==o)return;b.s=z;b.tm.innerHTML=[...z].map((c,i)=>`<i class="${o&&o[i]!=c?'g':''}">${c}</i>`).join('')}
+function q(a){let t=Math.max(0,a-t0)/1000,s=Math.max(0,a-ini)/1000;if(auto){const p={voz:[6,'escr'],escr:[2.6,'ok'],ok:[1.5,'voz']}[e];if(p&&t>p[0]){if(e=='voz')congela=s+3;estado(p[1]);t=0;s=e=='voz'?0:s}}
+ bars.forEach(b=>{des(b,s+3,t);if(e=='voz'||e=='ruido')relogio(b,s)});
+ $$('.nv i').forEach((o,i)=>o.style.transform=`scaleX(${i?.15+.75*voz(a/1000):.22})`);if(!calmo)requestAnimationFrame(q)}
+function pm(){document.getElementById('mics').innerHTML=[['Notebook','Tem som, mas nenhuma voz','var(--warning)'],['Celular','Ouvindo sua voz','var(--success)']].map((m,i)=>`<button class="lin" role="radio" aria-checked="${i==mic}"><span class="r"></span><span>${m[0]}<small>${m[1]}</small></span><span class="nv"><i style="background:${m[2]}"></i></span></button>`).join('');$$('.lin').forEach((l,i)=>l.onclick=()=>{mic=i;pm();$$('.lin')[i].focus();$$('.mic').forEach(z=>z.textContent=i?'Celular':'Notebook')})}
+document.querySelector('.mom').innerHTML=Object.entries(N).map(([k,v])=>`<button data-e="${k}">${v}</button>`).join('');
+$$('.mom button').forEach(b=>b.onclick=()=>{auto=b.dataset.e=='tudo';estado(auto?'voz':b.dataset.e);if(calmo)q(performance.now()+900)});
+pm();const h='@@';if(N[h]){auto=false;estado(h)}else{auto=!calmo;estado('voz')}calmo?q(performance.now()+900):requestAnimationFrame(q);
+</script></body></html>

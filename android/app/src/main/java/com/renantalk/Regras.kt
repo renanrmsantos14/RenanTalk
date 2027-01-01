@@ -13,8 +13,12 @@ import kotlin.math.sqrt
 object Regras {
     const val TAXA = 16000
     const val MINIMO_S = 0.4 // gravações mais curtas são ignoradas (toque acidental)
-    const val SILENCIO = 800 // pico abaixo disso (de 32767) é tratado como silêncio
-    const val FALA_MINIMA_MS = 200 // um estalo passa de SILENCIO, mas não dura isso
+    const val SILENCIO = 800 // pico (de 32767) que conta como voz em qualquer ambiente
+    const val SILENCIO_MIN = 60 // abaixo disso é o ruído do próprio microfone, mesmo em lugar quieto
+    const val ACIMA_DO_FUNDO = 3 // voz baixa: tantas vezes o ruído de fundo da própria gravação
+    const val FALA_MINIMA_MS = 200 // um estalo passa do limite, mas não dura isso
+    private const val SEM_FALA = 0.8 // no_speech_prob acima disso: o segmento não entra
+    private const val TEXTO_DUVIDOSO = -1.0 // avg_logprob abaixo disso: o Whisper não confia no próprio texto
     private const val JANELA = TAXA / 50 // 20 ms em amostras
     const val LIMITE_BYTES = TAXA * 2 * 300 // 5 min de PCM; chegou aqui, envia sozinho
     const val LIMITE_VOCAB = 600 // caracteres; o Whisper só aproveita ~224 tokens de contexto
@@ -35,16 +39,41 @@ object Regras {
         return if (msComVoz(pcm) < FALA_MINIMA_MS) Decisao.SILENCIO else Decisao.ENVIAR // o Whisper inventa texto no silêncio
     }
 
-    /** Soma das janelas de 20 ms cujo pico chega a SILENCIO (não precisam ser seguidas: fala tem pausas). */
-    fun msComVoz(pcm: ByteArray): Int {
+    /** Pico de cada janela de 20 ms. */
+    private fun picos(pcm: ByteArray): List<Int> {
         val b = ByteBuffer.wrap(pcm, 0, pcm.size - pcm.size % 2).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        var janelas = 0
-        while (b.hasRemaining()) {
-            var pico = 0
-            repeat(minOf(JANELA, b.remaining())) { pico = maxOf(pico, abs(b.get().toInt())) }
-            if (pico >= SILENCIO) janelas++
+        return buildList {
+            while (b.hasRemaining()) {
+                var pico = 0
+                repeat(minOf(JANELA, b.remaining())) { pico = maxOf(pico, abs(b.get().toInt())) }
+                add(pico)
+            }
         }
-        return janelas * 20
+    }
+
+    fun pico(pcm: ByteArray) = picos(pcm).maxOrNull() ?: 0
+
+    /**
+     * Soma das janelas com voz (não precisam ser seguidas: fala tem pausas). O limite acompanha o ruído de fundo da
+     * gravação, medido nas janelas mais quietas: assim voz baixa em lugar quieto conta, e ruído constante não.
+     */
+    fun msComVoz(pcm: ByteArray): Int {
+        val picos = picos(pcm)
+        if (picos.isEmpty()) return 0
+        val fundo = picos.sorted()[picos.size / 10]
+        val limite = (fundo * ACIMA_DO_FUNDO).coerceIn(SILENCIO_MIN, SILENCIO)
+        return picos.count { it >= limite } * 20
+    }
+
+    class Segmento(val texto: String, val semFala: Double, val confianca: Double)
+
+    /**
+     * O texto sem os segmentos que o Whisper marca como provável silêncio (é onde ele inventa frases). Na reanálise a
+     * pessoa garante que falou: só sai o segmento em que ele também não confia no texto.
+     */
+    fun textoOuvido(texto: String, segmentos: List<Segmento>, reanalise: Boolean): String {
+        val ficam = segmentos.filter { it.semFala <= SEM_FALA || (reanalise && it.confianca > TEXTO_DUVIDOSO) }
+        return (if (ficam.size == segmentos.size) texto else ficam.joinToString("") { it.texto }).trim()
     }
 
     /** Brilho da luz (0..1) a partir do RMS das amostras. */

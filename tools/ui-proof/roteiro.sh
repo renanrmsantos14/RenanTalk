@@ -185,11 +185,11 @@ diagnostico() {
   adb logcat -d -s RenanTalk:V AndroidRuntime:E | tail -n 30
 }
 
-# o aviso é uma janela pequena que não recebe toque (o contorno ocupa a tela toda); espera até ~5 s por ela
+# o "Não ouvi sua voz" recebe toque (Reanalisar): além da bolha, outra janela pequena que toca; espera até ~5 s por ela
 aviso_na_tela() {
   local i
   for i in $(seq 1 10); do
-    if janelas | awk '$5 == "passa" && $4 - $2 < 600 { a = 1 } END { exit !a }'; then return 0; fi
+    if janelas | awk '$5 == "toca" && $4 - $2 < 600 { a++ } END { exit a < 2 }'; then return 0; fi
     sleep 0.3
   done
   return 1
@@ -219,7 +219,7 @@ ilha() {
   larga=$(janelas | awk '$5 == "toca" { print $3 - $1; exit }')
   print "${p:-15-}ilha-segurando" 0
   wait "$gesto"
-  if aviso_na_tela; then nota "ok: aviso na tela ao soltar"; else falha "nenhum aviso na tela ao soltar"; fi
+  if aviso_na_tela; then nota "ok: aviso de reanalisar na tela ao soltar"; else falha "nenhum aviso de reanalisar na tela ao soltar"; fi
   print "${p:-16-}aviso-ao-soltar" 1.3 # o aviso dura 2,5 s
   abriu=$(adb logcat -d -s RenanTalk | grep -o "microfone abriu em [0-9]* ms")
   if [ -n "$abriu" ]; then nota "ok: gravou ($abriu)"; else falha "o microfone não abriu ao segurar a bolha"; fi

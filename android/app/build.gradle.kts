@@ -68,6 +68,7 @@ android {
 
 dependencies {
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("androidx.core:core:1.13.1") // FileProvider, para compartilhar os áudios não ouvidos
     testImplementation("junit:junit:4.13.2")
     // só no teste debug: o release (testReleaseUnitTest assembleRelease) não depende deles
     testDebugImplementation("org.robolectric:robolectric:4.14.1")
