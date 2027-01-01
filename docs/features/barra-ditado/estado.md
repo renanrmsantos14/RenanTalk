@@ -48,7 +48,7 @@ CPU, GPU, memória e abertura: PC livre. Quadros e intervalos são contados por 
 | 1 | Detecção, áudios guardados e reanálise no PC (`app/audio.py`, `app/ditado.pyw`) | — | C1, C3, C5 | sessão principal | 31/12/2026 |
 | 2 | Detecção, áudios guardados e reanálise no Android (`Regras.kt`, `BolhaService.kt`, `ConfigActivity.kt`) | — | C2, C4, C6 | sessão principal | código 31/12/2026; falta celular real |
 | 3 | Barra no PC (`barra/`, `app/luz.py`) (tela: design-ui) | 1 | C3, C7, C9, C10 | sessão principal | 01/01/2027, provada no PC, v0.0.60 |
-| 3b | Desenho novo da barra no PC (tela: design-ui) | 3 | C7, C9, C10 | sessão principal | |
+| 3b | Desenho novo da barra no PC (tela: design-ui) | 3 | C7, C9, C10 | sessão principal | 01/01/2027: 1ª prova nos dois temas achou a voz normal no teto da barra; corrigido, falta repetir |
 | 4 | Barra no Android (`IlhaView.kt`) (tela: design-ui) | 2 | C4, C8, C9 | sessão principal | |
 | 5 | Seletor de microfone com nível e nome do celular (`app/ui/index.html`) (tela: design-ui) | — | C11 | sessão principal | |
 

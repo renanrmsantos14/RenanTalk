@@ -55,7 +55,7 @@ Programa próprio (`barra/`); cores, medidas e prazos em `barra/src/contas.rs` e
 - Manrope 500 e 600, só nela: 13 px no microfone e no botão, 14 nas mensagens, 15 no tempo.
 - Voz e botão Reanalisar numa cor só, escolhida nos ajustes (escuro / claro): azul `#5AA2FF` / `#1D64D8`, verde `#4ADE80` / `#137A39`,
   roxo `#A78BFA` / `#6D43D9`, âmbar `#F5B94A` / `#A86800`. Contorno colorido só no erro.
-- Faixa de áudio com poucas barras grossas: 5 px de largura, 8 px de passo, ponta redonda; no silêncio viram bolinhas. Anda uma barra por vez.
+- Faixa de áudio com poucas barras grossas: 5 px de largura, 8 px de passo, ponta redonda; no silêncio viram bolinhas. Anda uma barra por vez. Voz normal fica perto de 70% da altura: a folga acima é o que mostra as sílabas.
 - Assinatura: no envio a gravação inteira fica na barra e se acende da esquerda para a direita; as mesmas barras se juntam no ✓ de "Colado".
 - Aviso sempre em texto ("Não ouço sua voz", "Não ouvi sua voz"), com "Reanalisar" quando há áudio guardado. Nunca só a cor.
 - Animações desligadas no Windows: os estados trocam sem movimento.
