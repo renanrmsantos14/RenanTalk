@@ -5,14 +5,14 @@
 - Fora do escopo: barra nova no Linux (a luz atual continua; a detecção nova vale lá também); trocar o serviço de transcrição.
 - Nível: 2 (PC e Android, vários fluxos)
 - Etapa: 5 de 7 Construir
-- Próximo passo: merge do PR 60 (ok do Renan), provar C2, C4 e C6 no celular dele e abrir a tarefa 3, barra no PC (`app/luz.py`), em sessão nova
-- Branch e PR: feat/barra-ditado · https://github.com/renanrmsantos14/RenanTalk/pull/60 (tarefas 1 e 2)
-- Protótipo: A. Fita, com o número da A (`prototipo.html`; B e C recusadas)
+- Próximo passo: corrigir os achados da 1ª revisão, passar a qualidade e abrir o PR da barra no PC (tarefa 3); depois Android (4) e Ajustes › Som (5). C2, C4 e C6 ainda sem prova em celular real
+- Branch e PR: feat/barra-fita (tarefa 3, sem PR ainda). Mergeados: [#60](https://github.com/renanrmsantos14/RenanTalk/pull/60) (tarefas 1 e 2, v0.0.58) e [#61](https://github.com/renanrmsantos14/RenanTalk/pull/61) (v0.0.59)
+- Protótipo: A. Barras, com fonte Manrope (substitui a Fita)
 - Conceito: retorno do sistema · o áudio corre como uma fita e, ao enviar, a própria gravação fica na barra enquanto uma luz a percorre até virar texto
 - Direção: âncora na ilha atual do Android; cena: por cima de qualquer app, claro ou escuro; barra sempre escura com um azul de ação; assinatura: a gravação que vira carregamento. Inventário que continua: cor, posição, liga/desliga, bandeira do inglês, mãos livres
 - Go: 31/12/2026 23:25 por Renan (card)
 - PROD: ainda não (o merge na main publica a versão)
-- Atualizado: 31/12/2026 23:30
+- Atualizado: 01/01/2027
 
 ## Decisões
 | Data | Decisão | Por quê | Quem decidiu |
@@ -21,6 +21,23 @@
 | 31/12/2026 | Desenho A (Fita) e número da A | escolha no card | Renan |
 | 31/12/2026 | Reanalisar no "não ouvi" e gravar esses áudios como log | voz real recusada no PC e no celular | Renan |
 | 31/12/2026 | Guardar os últimos 50 áudios, por até 30 dias, só no aparelho, com botão de apagar | limite de espaço e privacidade | assumido |
+| 01/01/2027 | Desenho A (Barras que viram o ✓) e fonte Manrope no lugar da Fita | fonte melhor, visual mais moderno e animação mais legal | Renan (card) |
+| 01/01/2027 | Barra em Rust com GDI+, em processo próprio (`barra/`) | comparada com 6 alternativas neste PC, abaixo | assumido, pelos números |
+
+### Comparação de tecnologias (01/01/2027)
+Mesma barra gravando; i5-1334U, Iris Xe, tela de 120 Hz; mediana de 3 rodadas por condição. "Ocupado" = 8 processos em laço. Código nos ramos `bench/*`.
+
+| Tecnologia | Quadros/s, ocupado | Intervalo p99, ocupado | CPU (1 núcleo) | GPU 3D | Memória | Abrir |
+|---|---|---|---|---|---|---|
+| Rust + GDI+ | 120 | 9,8 ms | 8,7% | 0% | 1,9 MB | 29 ms |
+| Blood 0.0.30 | 120 | 9,6 ms | 4,6% | 7,8% | 38,7 MB | 113 ms |
+| Rust + GPUI 0.3.0 | 120 | 9,6 ms | 8,7% | 6,5% | 38,7 MB | 97 ms |
+| Rust + Direct2D | 119 | 9,4 ms | 14,2% | 6,3% | 34,2 MB | 68 ms |
+| Python (anterior) | 51 | 24,3 ms | 7,3% | 0% | 23,3 MB | 200 ms |
+| C# WPF | 115 | 16,7 ms | 63,2% | 8,9% | 84,7 MB | 468 ms |
+| WebView2 (Tauri) | 99 | 10,6 ms | 47,2% | 6,1% | 98,7 MB | 380 ms |
+
+CPU, GPU, memória e abertura: PC livre. Quadros e intervalos são contados por cada programa, não por captura da tela. Memória não inclui a da placa de vídeo.
 
 ## Tarefas e provas
 | # | Tarefa | Depende de | Cenários (IDs da spec) | Modelo | Feita |
