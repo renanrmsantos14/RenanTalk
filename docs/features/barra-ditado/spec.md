@@ -16,7 +16,7 @@
 | C6 | "Não ouvi" no celular → o mesmo, com botão para compartilhar e para apagar | em andamento | guardar, limites e apagar com teste no CI; falta compartilhar num celular real |
 | C7 | Gravar no PC → as barras correm com a voz, com microfone em uso e tempo; só ruído mostra "Não ouço sua voz" | passou | app real com voz sintética, transcrição simulada e o executável do CI, no Windows 11: barras, microfone e tempo; silêncio e ruído mostram "Não ouço sua voz" (`prints/barra-pc.png`) |
 | C8 | Gravar no celular → as barras correm com a voz e o tempo usa o número novo; só ruído avisa | pendente | — |
-| C9 | Enviar → a gravação fica na barra, um brilho a percorre e as próprias barras viram o ✓ de "Colado" | em andamento | no PC passou: app real com voz sintética, transcrição simulada e o executável do CI, no Windows 11: o brilho percorre a gravação e as barras viram o ✓ (`prints/barra-pc.gif`); falta o celular |
+| C9 | Enviar → a gravação fica na barra, se acende da esquerda para a direita e as próprias barras viram o ✓ de "Colado" | em andamento | no PC passou: app real com voz sintética, transcrição simulada e o executável do CI, no Windows 11: o brilho percorre a gravação e as barras viram o ✓ (`prints/barra-pc.gif`); falta o celular |
 | C10 | Cor, posição, liga/desliga e bandeira do inglês continuam valendo no PC | passou | app real com voz sintética, transcrição simulada e o executável do CI, no Windows 11: cor, posição, espessura, desligada, bandeira e mãos livres (`prints/barra-pc.png`) |
 | C11 | Ajustes › Som → cada microfone tem nível ao vivo e o CABLE Output aparece como celular | pendente | — |
 

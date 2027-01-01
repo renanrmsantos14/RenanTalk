@@ -194,7 +194,6 @@ impl Desenho {
             let r = ALTURA as f32 * k / 2.0;
             let meia = larga as f32 * k / 2.0 - r;
             let canal = |cor: u32, d: u32| (cor >> d & 255) as f32;
-            let entre = |a: f32, b: f32, p: f32| a + (b - a) * p;
             for y in 0..h {
                 let dy = y as f32 + 0.5 - h as f32 / 2.0;
                 let linha = &mut self.corpo[y * w..(y + 1) * w];
@@ -207,7 +206,8 @@ impl Desenho {
                     let escuro = 0.38 * (0.5 - sombra / (14.0 * k)).clamp(0.0, 1.0).powi(2) * (1.0 - dentro);
                     let mut pixel = (((dentro + escuro) * 255.0) as u32) << 24;
                     for d in [0u32, 8, 16] {
-                        pixel |= ((entre(canal(fundo, d), canal(fio, d), no_fio) * dentro) as u32) << d;
+                        let chapado = canal(fundo, d);
+                        pixel |= (((chapado + (canal(fio, d) - chapado) * no_fio) * dentro) as u32) << d;
                     }
                     linha[x] = pixel; // a cápsula é simétrica
                     linha[w - 1 - x] = pixel;
@@ -294,7 +294,9 @@ impl Desenho {
             let desde = *cena.calada.get_or_insert(agora);
             let largo = self.medir(SEM_VOZ, Medio, 13.0);
             self.subindo(cena, SEM_VOZ, ((esq + dir - largo) / 2.0, -4.0), 13.0, cena.tema.aviso, agora - desde);
-            self.barras(cena, &pontinhos(esq, dir, cena.tema.aviso));
+            // embaixo do aviso, a mesma faixa vazia, em pontinhos
+            let vazia = Gravacao::default().correndo(esq, dir, cena.tema.aviso).into_iter();
+            self.barras(cena, &vazia.map(|b| Traco { y: 12.0, largo: 2.5, altura: 2.5, ..b }).collect::<Vec<_>>());
         } else {
             cena.calada = None;
             self.barras(cena, &cena.gravacao.correndo(esq, dir, cena.tema.voz));
@@ -344,12 +346,6 @@ impl Desenho {
         let meia = 16.0 * self.k;
         self.area_botao = [de - meia, meio - meia, ate + meia, meio + meia];
     }
-}
-
-/// A linha da faixa quando não há voz, embaixo do aviso.
-fn pontinhos(esq: f64, dir: f64, cor: u32) -> Vec<Traco> {
-    let quantos = ((dir - esq) / PASSO).max(0.0) as usize;
-    (0..quantos).map(|i| Traco { x: dir - 2.5 - i as f64 * PASSO, y: 12.0, largo: 2.5, altura: 2.5, cor }).collect()
 }
 
 /// Bandeira dos EUA de 23 x 12 px (RGBA de 0 a 1, cor pré-multiplicada), desenhada 4x maior e reduzida.
