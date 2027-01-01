@@ -335,9 +335,13 @@ impl Janela {
                 ULW_ALPHA,
             );
             // a barra de tarefas também é "sempre no topo": reafirma; aparece só depois do primeiro quadro pronto
+            let primeiro = !self.visivel;
             if !self.visivel || agora - self.topo_em > 0.25 {
                 (self.visivel, self.topo_em) = (true, agora);
                 SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            }
+            if primeiro && self.quadros.is_some() {
+                println!("pronto"); // só na comparação de tecnologias
             }
         }
     }
