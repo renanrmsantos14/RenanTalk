@@ -7,16 +7,18 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+use windows_sys::w;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::DwmFlush;
 use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, BLENDFUNCTION, MONITORINFO};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows_sys::Win32::UI::HiDpi::{
     GetDpiForMonitor, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use crate::contas::{cores, curva, mola, tamanho};
+use crate::contas::{curva, mola, tamanho, tema};
 use crate::desenho::{Cena, Desenho, SOMBRA};
 use crate::gdip::Fontes;
 use crate::pedido::{ler, Aviso, Estado, Pedido};
@@ -242,7 +244,7 @@ impl Janela {
         let gravando = aviso.estado == Estado::Gravando;
         if gravando || aparecendo {
             self.cena.calmo = sem_animacao();
-            self.cena.recomecar(cores(&aviso.cor)); // reanálise: não há gravação nova para mostrar
+            self.cena.recomecar(tema(&aviso.cor, tema_claro())); // reanálise: não há gravação nova para mostrar
             self.posicionar(&aviso);
         } else {
             aviso.topo = self.cena.aviso.topo;
@@ -331,6 +333,24 @@ impl Janela {
             }
         }
     }
+}
+
+/// Aplicativos no modo claro, em Personalização › Cores. Sem o valor, escuro.
+fn tema_claro() -> bool {
+    let (mut claro, mut tamanho) = (0u32, 4u32);
+    // SAFETY: o Windows escreve no máximo um DWORD no ponteiro local; os textos são constantes terminadas em zero.
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            null_mut(),
+            (&mut claro as *mut u32).cast(),
+            &mut tamanho,
+        )
+    };
+    claro == 1
 }
 
 /// "Efeitos de animação" desligado no Windows.

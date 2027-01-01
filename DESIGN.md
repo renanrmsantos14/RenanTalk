@@ -49,11 +49,14 @@ não foi tocado).
 
 ## Barra do ditado (Windows)
 Programa próprio (`barra/`); cores, medidas e prazos em `barra/src/contas.rs` e `janela.rs`. No Linux continua a linha de luz.
-- Pílula de 46 px, sempre escura (`#25272D` a `#141519`), por cima de qualquer app, sem tirar o foco. Tamanho 0,85 / 1 / 1,25.
+- Pílula de 46 px, por cima de qualquer app, sem tirar o foco. Tamanho 0,85 / 1 / 1,25. Segue o modo de aplicativo do Windows:
+  `#0E1013` com fio `#2B2E35` no escuro, `#FFFFFF` com fio `#C9CDD4` no claro; texto, apagado, certo, aviso e erro são os da tabela.
+- Cor sempre chapada, nunca degradê.
 - Manrope 500 e 600, só nela: 13 px no microfone e no botão, 14 nas mensagens, 15 no tempo.
-- As barras da voz vão de uma cor a outra: azul `#A37AFF`→`#66BFFF`, verde `#2BC4D9`→`#5BE79A`, roxo `#FF7AC6`→`#A78BFA`,
-  âmbar `#FF7A6B`→`#F5B94A`. Certo `#5BE79A`, aviso `#F5B94A`, erro `#FF6B76`, estes dois também no contorno.
-- Assinatura: a gravação congela, um brilho a percorre no envio e as mesmas barras se juntam no ✓ de "Colado".
+- Voz e botão Reanalisar numa cor só, escolhida nos ajustes (escuro / claro): azul `#5AA2FF` / `#1D64D8`, verde `#4ADE80` / `#137A39`,
+  roxo `#A78BFA` / `#6D43D9`, âmbar `#F5B94A` / `#A86800`. Contorno colorido só no erro.
+- Faixa de áudio com poucas barras grossas: 5 px de largura, 8 px de passo, ponta redonda; no silêncio viram bolinhas. Anda uma barra por vez.
+- Assinatura: no envio a gravação inteira fica na barra e se acende da esquerda para a direita; as mesmas barras se juntam no ✓ de "Colado".
 - Aviso sempre em texto ("Não ouço sua voz", "Não ouvi sua voz"), com "Reanalisar" quando há áudio guardado. Nunca só a cor.
 - Animações desligadas no Windows: os estados trocam sem movimento.
 

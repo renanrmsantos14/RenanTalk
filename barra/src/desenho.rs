@@ -23,6 +23,7 @@ pub struct Cena {
     pub volume: f64,
     pub sobre: bool,
     pub apertado: bool,
+    tema: Tema,
     gravacao: Gravacao,
     relogio: Relogio,
     calada: Option<f64>, // desde quando mostra "Não ouço sua voz"
@@ -38,14 +39,16 @@ impl Cena {
             volume: 0.0,
             sobre: false,
             apertado: false,
-            gravacao: Gravacao::nova(cores("")),
+            tema: tema("", false),
+            gravacao: Gravacao::default(),
             relogio: Relogio::default(),
             calada: None,
         }
     }
 
-    pub fn recomecar(&mut self, cores: Cores) {
-        self.gravacao = Gravacao::nova(cores);
+    pub fn recomecar(&mut self, tema: Tema) {
+        self.tema = tema;
+        self.gravacao = Gravacao::default();
         self.relogio = Relogio::default();
         self.voz = None;
         self.volume = 0.0;
@@ -77,7 +80,7 @@ pub struct Desenho {
     pub h: i32,
     pub k: f64,
     corpo: Vec<u32>,
-    corpo_de: Option<(i64, u32)>,
+    corpo_de: Option<(i64, u32, u32)>,
     bandeira: (usize, usize, Vec<[f32; 4]>),
     casas: (f64, f64), // largura de um dígito do tempo (igual para todos: não treme) e dos dois-pontos
     pub area_botao: [f64; 4], // em px da janela
@@ -159,22 +162,18 @@ impl Desenho {
 
     /// Um quadro: `t` conta do começo do estado, `agora` é o relógio do programa.
     pub fn quadro(&mut self, cena: &mut Cena, t: f64, agora: f64) {
-        let fio = match cena.aviso.estado {
-            Estado::Gravando if cena.voz == Some(false) => AVISO,
-            Estado::NaoOuvi | Estado::Erro => ERRO,
-            _ => FIO,
-        };
-        self.corpo(cena.larga, fio);
+        let tema = cena.tema;
+        self.corpo(cena.larga, tema.fundo, if cena.aviso.estado == Estado::Erro { tema.erro } else { tema.fio });
         match cena.aviso.estado {
             Estado::Gravando => self.gravando(cena, t, agora),
             Estado::Escrevendo => {
                 let centro = (self.inicio(cena, t) + cena.larga) / 2.0;
-                self.barras(cena, &cena.gravacao.escrevendo(t, centro, cena.calmo), BARRA);
+                self.barras(cena, &cena.gravacao.escrevendo(t, centro, &tema, cena.calmo));
             }
             Estado::Colado => {
                 let x = (cena.larga - 24.0 - self.medir(&cena.aviso.texto, Medio, 14.0)) / 2.0; // ✓ e texto, juntos no meio
-                self.barras(cena, &cena.gravacao.virando_certo(t, cena.larga / 2.0, x + 7.0, cena.calmo), 2.6);
-                self.subindo(cena, &cena.aviso.texto, x + 24.0, 14.0, TEXTO, t - 0.22);
+                self.barras(cena, &cena.gravacao.virando_certo(t, cena.larga / 2.0, x + 7.0, &tema, cena.calmo));
+                self.subindo(cena, &cena.aviso.texto, (x + 24.0, 0.0), 14.0, tema.texto, t - 0.22);
             }
             Estado::NaoOuvi => self.nao_ouvi(cena, t),
             Estado::Erro => {
@@ -186,32 +185,29 @@ impl Desenho {
         self.tela.terminar();
     }
 
-    /// Cápsula escura em degradê, com fio de 1 px (mais forte no alto, como luz vinda de cima) e sombra.
-    fn corpo(&mut self, larga: f64, fio: u32) {
-        let chave = ((larga * 4.0).round() as i64, fio);
+    /// Cápsula de cor chapada, com fio de 1 px e sombra.
+    fn corpo(&mut self, larga: f64, fundo: u32, fio: u32) {
+        let chave = ((larga * 4.0).round() as i64, fundo, fio);
         if self.corpo_de != Some(chave) {
             self.corpo_de = Some(chave);
             let (w, h, k) = (self.w as usize, self.h as usize, self.k as f32);
             let r = ALTURA as f32 * k / 2.0;
             let meia = larga as f32 * k / 2.0 - r;
-            let (forca, some) = if fio == FIO { (0.22, 0.73) } else { (1.0, 0.6) };
             let canal = |cor: u32, d: u32| (cor >> d & 255) as f32;
+            let entre = |a: f32, b: f32, p: f32| a + (b - a) * p;
             for y in 0..h {
                 let dy = y as f32 + 0.5 - h as f32 / 2.0;
-                let desce = (dy / (ALTURA as f32 * k) + 0.5).clamp(0.0, 1.0);
-                let luz = forca * (1.0 - some * desce);
-                let fundo = [0, 8, 16].map(|d| canal(FUNDO_ALTO, d) + (canal(FUNDO_BAIXO, d) - canal(FUNDO_ALTO, d)) * desce);
                 let linha = &mut self.corpo[y * w..(y + 1) * w];
                 for x in 0..w.div_ceil(2) {
                     let qx = (w as f32 / 2.0 - x as f32 - 0.5 - meia).max(0.0);
                     let d = (qx * qx + dy * dy).sqrt() - r;
                     let sombra = (qx * qx + (dy - 4.0 * k).powi(2)).sqrt() - r;
                     let dentro = (0.5 - d).clamp(0.0, 1.0);
-                    let no_fio = (d + k.max(1.0) + 0.5).clamp(0.0, 1.0) * luz;
+                    let no_fio = (d + k.max(1.0) + 0.5).clamp(0.0, 1.0);
                     let escuro = 0.38 * (0.5 - sombra / (14.0 * k)).clamp(0.0, 1.0).powi(2) * (1.0 - dentro);
                     let mut pixel = (((dentro + escuro) * 255.0) as u32) << 24;
-                    for (i, d) in [0u32, 8, 16].into_iter().enumerate() {
-                        pixel |= (((fundo[i] + (canal(fio, d) - fundo[i]) * no_fio) * dentro) as u32) << d;
+                    for d in [0u32, 8, 16] {
+                        pixel |= ((entre(canal(fundo, d), canal(fio, d), no_fio) * dentro) as u32) << d;
                     }
                     linha[x] = pixel; // a cápsula é simétrica
                     linha[w - 1 - x] = pixel;
@@ -235,16 +231,16 @@ impl Desenho {
     }
 
     /// O texto entra letra por letra, de baixo para cima; depois é desenhado inteiro.
-    fn subindo(&mut self, cena: &Cena, texto: &str, x: f64, px: f64, rgb: u32, t: f64) {
+    fn subindo(&mut self, cena: &Cena, texto: &str, (x, y): (f64, f64), px: f64, rgb: u32, t: f64) {
         if cena.calmo || t > LETRA_S + texto.chars().count() as f64 * ENTRE_LETRAS_S {
-            return self.escrever(cena.larga, texto, x, Medio, px, rgb, 1.0, 0.0);
+            return self.escrever(cena.larga, texto, x, Medio, px, rgb, 1.0, y);
         }
         for (i, (byte, letra)) in texto.char_indices().enumerate() {
             let p = curva((t - i as f64 * ENTRE_LETRAS_S) / LETRA_S);
             if p > 0.0 {
                 let antes = if i > 0 { self.medir(&texto[..byte], Medio, px) } else { 0.0 };
                 let fim = byte + letra.len_utf8();
-                self.escrever(cena.larga, &texto[byte..fim], x + antes, Medio, px, rgb, p, (1.0 - p) * 9.0);
+                self.escrever(cena.larga, &texto[byte..fim], x + antes, Medio, px, rgb, p, y + (1.0 - p) * 9.0);
             }
         }
     }
@@ -252,18 +248,18 @@ impl Desenho {
     fn centrado(&mut self, cena: &Cena, texto: &str, t: f64) {
         let largo = self.medir(texto, Medio, 14.0);
         let x = ((cena.larga - largo) / 2.0).max(20.0); // a barra ainda crescendo: o começo do texto não sai dela
-        self.subindo(cena, texto, x, 14.0, TEXTO, t);
+        self.subindo(cena, texto, (x, 0.0), 14.0, cena.tema.texto, t);
     }
 
-    fn barras(&mut self, cena: &Cena, barras: &[Traco], grossura: f64) {
+    fn barras(&mut self, cena: &Cena, barras: &[Traco]) {
         let (k, meio) = (self.k, self.h as f64 / 2.0);
         for b in barras {
             if b.x <= 8.0 || b.x >= cena.larga - 8.0 {
                 continue; // a barra encolhe mais rápido do que elas se juntam
             }
-            let meia = (b.altura - grossura).max(0.0) / 2.0 * k;
+            let meia = (b.altura - b.largo).max(0.0) / 2.0 * k;
             let (x, y) = (self.x(cena.larga, b.x), meio + b.y * k);
-            self.tela.linha((x, y - meia), (x, y + meia + 0.01), grossura * k, b.cor, b.alfa);
+            self.tela.linha((x, y - meia), (x, y + meia + 0.01), b.largo * k, b.cor, 1.0);
         }
     }
 
@@ -291,16 +287,17 @@ impl Desenho {
         let extra = self.inicio(cena, t);
         let (esq, dir) = (FITA_ESQ + extra, cena.larga - self.tempo(cena, t, agora) - 12.0);
         let nome = self.caber(&cena.aviso.microfone, 13.0, FITA_ESQ - MARGEM - 4.0);
-        self.subindo(cena, &nome, MARGEM + extra, 13.0, APAGADO, t);
+        self.subindo(cena, &nome, (MARGEM + extra, 0.0), 13.0, cena.tema.apagado, t);
         cena.gravacao.ouvir(nivel(std::mem::take(&mut cena.volume)));
         cena.gravacao.avancar(t);
         if cena.voz == Some(false) {
             let desde = *cena.calada.get_or_insert(agora);
             let largo = self.medir(SEM_VOZ, Medio, 13.0);
-            self.subindo(cena, SEM_VOZ, (esq + dir - largo) / 2.0, 13.0, AVISO, agora - desde);
+            self.subindo(cena, SEM_VOZ, ((esq + dir - largo) / 2.0, -4.0), 13.0, cena.tema.aviso, agora - desde);
+            self.barras(cena, &pontinhos(esq, dir, cena.tema.aviso));
         } else {
             cena.calada = None;
-            self.barras(cena, &cena.gravacao.correndo(t, esq, dir, cena.calmo), BARRA);
+            self.barras(cena, &cena.gravacao.correndo(esq, dir, cena.tema.voz));
         }
     }
 
@@ -317,23 +314,23 @@ impl Desenho {
             for (letra, alfa, desce) in trocas.into_iter().filter(|t| t.1 > 0.0) {
                 let letra = letra.to_string();
                 let largo = self.medir(&letra, Forte, 15.0);
-                self.escrever(cena.larga, &letra, x + (casa - largo) / 2.0, Forte, 15.0, TEXTO, alfa, desce);
+                self.escrever(cena.larga, &letra, x + (casa - largo) / 2.0, Forte, 15.0, cena.tema.texto, alfa, desce);
             }
         }
         cena.larga - x
     }
 
     fn nao_ouvi(&mut self, cena: &Cena, t: f64) {
-        let texto = &cena.aviso.texto;
+        let (texto, tema) = (&cena.aviso.texto, cena.tema);
         if !cena.aviso.botao {
             return self.centrado(cena, texto, t);
         }
-        self.subindo(cena, texto, 20.0, 14.0, TEXTO, t);
+        self.subindo(cena, texto, (20.0, 0.0), 14.0, tema.texto, t);
         let largo = self.largura_botao();
         let (x, meio) = (cena.larga - 7.0 - largo, self.h as f64 / 2.0);
         let p = if cena.calmo { 1.0 } else { curva((t - 0.16) / 0.4) };
         let alto = 32.0 * (0.85 + 0.15 * p) * if cena.apertado { 0.96 } else { 1.0 };
-        let escurece = if cena.apertado {
+        let realce = if cena.apertado {
             0.3
         } else if cena.sobre {
             0.14
@@ -342,11 +339,17 @@ impl Desenho {
         };
         let (de, ate) = (self.x(cena.larga, x + 16.0), self.x(cena.larga, x + largo - 16.0));
         let grossura = alto * self.k;
-        self.tela.linha((de, meio), (ate, meio), grossura, mistura(0xFFFFFF, FUNDO_BAIXO, escurece), p);
-        self.escrever(cena.larga, BOTAO, x + 13.0, Forte, 13.0, SOBRE, p, 0.0);
+        self.tela.linha((de, meio), (ate, meio), grossura, mistura(tema.voz, tema.texto, realce), p);
+        self.escrever(cena.larga, BOTAO, x + 13.0, Forte, 13.0, tema.sobre, p, 0.0);
         let meia = 16.0 * self.k;
         self.area_botao = [de - meia, meio - meia, ate + meia, meio + meia];
     }
+}
+
+/// A linha da faixa quando não há voz, embaixo do aviso.
+fn pontinhos(esq: f64, dir: f64, cor: u32) -> Vec<Traco> {
+    let quantos = ((dir - esq) / PASSO).max(0.0) as usize;
+    (0..quantos).map(|i| Traco { x: dir - 2.5 - i as f64 * PASSO, y: 12.0, largo: 2.5, altura: 2.5, cor }).collect()
 }
 
 /// Bandeira dos EUA de 23 x 12 px (RGBA de 0 a 1, cor pré-multiplicada), desenhada 4x maior e reduzida.
@@ -434,13 +437,15 @@ mod testes {
     }
 
     #[test]
-    fn nao_ouvi_tem_botao_branco_so_quando_pedido() {
+    fn nao_ouvi_tem_botao_so_quando_pedido() {
         let mut d = Desenho::novo(1.0, Fontes::carregar());
-        for botao in [true, false] {
+        for (botao, claro) in [(true, false), (false, false), (false, true), (true, true)] {
             let mut c = cena(Estado::NaoOuvi, "Não ouvi sua voz", botao, false);
+            c.recomecar(tema("verde", claro));
             c.larga = d.largura(&c.aviso);
             d.quadro(&mut c, 2.0, 2.0);
-            assert_eq!(da_cor(&mut d, 0xFFFFFF) > 800, botao);
+            assert_eq!(da_cor(&mut d, c.tema.voz) > 800, botao);
+            assert!(da_cor(&mut d, c.tema.fundo) > 3000, "bloco no tema do Windows, claro: {claro}");
         }
         let [x0, y0, x1, y1] = d.area_botao;
         assert!(x1 - x0 > 60.0 && y1 - y0 == 32.0);
@@ -455,6 +460,6 @@ mod testes {
         for q in 0..120 {
             d.quadro(&mut c, q as f64 / 60.0, q as f64 / 60.0);
         }
-        assert!(da_cor(&mut d, AVISO) > 20);
+        assert!(da_cor(&mut d, c.tema.aviso) > 20 && da_cor(&mut d, c.tema.voz) == 0);
     }
 }

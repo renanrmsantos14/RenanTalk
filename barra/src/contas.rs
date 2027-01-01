@@ -1,42 +1,78 @@
 //! Medidas e contas da barra, sem nada de tela. Desenho aprovado em docs/features/barra-ditado/prototipo.html:
-//! barras da voz que viram o carregamento e depois o ✓, fonte Manrope. Medidas em px a 96 dpi.
+//! faixa de áudio de poucas barras grossas, que se acende no envio e vira o ✓, fonte Manrope. Medidas em px a 96 dpi.
 
 pub const ALTURA: f64 = 46.0;
 pub const LARGURA: f64 = 320.0;
 pub const LARGURA_MAX: f64 = 470.0; // mensagem de erro comprida; acima disso o texto ganha reticências
-pub const LARGURA_PROC: f64 = 250.0;
+pub const LARGURA_PROC: f64 = 230.0;
 pub const LARGURA_COLADO: f64 = 136.0;
 pub const MARGEM: f64 = 19.0; // do nome do microfone e do tempo até a ponta da barra
 pub const FITA_ESQ: f64 = 84.0; // da borda esquerda até as barras da voz
 pub const COM_BANDEIRA: f64 = 31.0; // a bandeira do inglês e o respiro dela empurram o resto
-pub const BARRA: f64 = 3.0;
-const PASSO: f64 = 5.5;
-const POR_SEGUNDO: f64 = 15.0; // barras novas por segundo
-const QUANTAS: usize = 34; // barras que ficam enquanto escreve e que formam o ✓
-const VOLTA_S: f64 = 1.35 / 0.95; // a luz percorre a gravação nesse tempo
+pub const PASSO: f64 = 8.0; // de uma barra à outra
+const BARRA: f64 = 5.0; // largura; no silêncio a barra é uma bolinha desse tamanho
+const ALTA: f64 = 32.0; // barra com o volume no máximo
+const CERTO_TRACO: f64 = 2.6; // grossura do ✓
+const POR_SEGUNDO: f64 = 10.0; // barras novas por segundo
+const QUANTAS: usize = 24; // barras que mostram a gravação no envio e que formam o ✓
+const ACENDE_S: f64 = 1.25; // a luz percorre a gravação nesse tempo
+const VOLTA_S: f64 = 1.5; // e recomeça depois de uma pausa
 pub const LETRA_S: f64 = 0.34;
 pub const ENTRE_LETRAS_S: f64 = 0.016;
 const DIGITO_S: f64 = 0.42;
 
-pub const FUNDO_ALTO: u32 = 0x25272D;
-pub const FUNDO_BAIXO: u32 = 0x141519;
-pub const FIO: u32 = 0xFFFFFF;
-pub const TEXTO: u32 = 0xF5F6F8;
-pub const APAGADO: u32 = 0x9EA3AD;
-pub const SOBRE: u32 = 0x0B0D12;
-pub const CERTO: u32 = 0x5BE79A;
-pub const AVISO: u32 = 0xF5B94A;
-pub const ERRO: u32 = 0xFF6B76;
+/// As cores da barra, chapadas. O bloco acompanha o tema do Windows.
+#[derive(Clone, Copy)]
+pub struct Tema {
+    pub fundo: u32,
+    pub fio: u32,
+    pub texto: u32,
+    pub apagado: u32,
+    pub por_vir: u32, // barras que a luz do envio ainda não alcançou
+    pub certo: u32,
+    pub aviso: u32,
+    pub erro: u32,
+    pub sobre: u32, // texto em cima da cor da voz
+    pub voz: u32,   // as barras e o botão, na cor escolhida nos ajustes
+}
 
-/// As barras vão da primeira cor (voz mais antiga) à segunda (agora).
-pub type Cores = (u32, u32);
+pub fn tema(cor: &str, claro: bool) -> Tema {
+    let (no_escuro, no_claro) = cores(cor);
+    if claro {
+        return Tema {
+            fundo: 0xFFFFFF,
+            fio: 0xC9CDD4,
+            texto: 0x111317,
+            apagado: 0x5C626C,
+            por_vir: 0xC3C8D0,
+            certo: 0x137A39,
+            aviso: 0x8A5C00,
+            erro: 0xB42318,
+            sobre: 0xFFFFFF,
+            voz: no_claro,
+        };
+    }
+    Tema {
+        fundo: 0x0E1013,
+        fio: 0x2B2E35,
+        texto: 0xF2F3F5,
+        apagado: 0x8D929B,
+        por_vir: 0x3A404B,
+        certo: 0x4ADE80,
+        aviso: 0xF5B94A,
+        erro: 0xFF5A66,
+        sobre: 0x05101F,
+        voz: no_escuro,
+    }
+}
 
-pub fn cores(nome: &str) -> Cores {
+/// A cor da voz no tema escuro e no claro.
+fn cores(nome: &str) -> (u32, u32) {
     match nome {
-        "verde" => (0x2BC4D9, 0x5BE79A),
-        "roxo" => (0xFF7AC6, 0xA78BFA),
-        "ambar" => (0xFF7A6B, 0xF5B94A),
-        _ => (0xA37AFF, 0x66BFFF),
+        "verde" => (0x4ADE80, 0x137A39),
+        "roxo" => (0xA78BFA, 0x6D43D9),
+        "ambar" => (0xF5B94A, 0xA86800),
+        _ => (0x5AA2FF, 0x1D64D8),
     }
 }
 
@@ -100,23 +136,24 @@ fn tempo(segundos: f64) -> String {
 pub struct Traco {
     pub x: f64,
     pub y: f64, // do centro da barra
+    pub largo: f64,
     pub altura: f64,
     pub cor: u32,
-    pub alfa: f64,
 }
 
-/// As barras da voz: uma a cada 1/15 s, com o maior volume desse pedaço.
+/// Altura da barra para um volume de 0 a 1.
+fn altura(v: f64) -> f64 {
+    (ALTA * v).max(BARRA)
+}
+
+/// As barras da voz: uma a cada 1/10 s, com o maior volume desse pedaço.
+#[derive(Default)]
 pub struct Gravacao {
-    cores: Cores,
     barras: Vec<f64>,
     pico: f64,
 }
 
 impl Gravacao {
-    pub fn nova(cores: Cores) -> Self {
-        Gravacao { cores, barras: Vec::new(), pico: 0.0 }
-    }
-
     pub fn ouvir(&mut self, v: f64) {
         self.pico = self.pico.max(v);
     }
@@ -129,81 +166,64 @@ impl Gravacao {
         }
     }
 
-    /// Sempre QUANTAS; sem gravação (reanálise de um áudio guardado), barras iguais.
-    fn ultimas(&self) -> impl Iterator<Item = (usize, f64, f64)> + '_ {
-        let n = self.barras.len();
-        let vazia = if n == 0 { 0.3 } else { 0.0 };
-        (0..QUANTAS).map(move |i| {
-            let v = if i + n < QUANTAS { vazia } else { self.barras[i + n - QUANTAS] };
-            (i, i as f64 / (QUANTAS - 1) as f64, v)
+    /// A gravação inteira em QUANTAS barras: (índice, posição de 0 a 1, volume).
+    /// Sem gravação (reanálise de um áudio guardado), barras iguais.
+    fn inteira(&self) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
+        (0..QUANTAS).map(|i| {
+            let v = self.barras.get(i * self.barras.len() / QUANTAS).copied().unwrap_or(0.3);
+            (i as f64, i as f64 / (QUANTAS - 1) as f64, v)
         })
     }
 
-    fn cor(&self, u: f64) -> u32 {
-        mistura(self.cores.0, self.cores.1, u)
+    /// Gravando: a faixa anda da direita para a esquerda, uma barra inteira por vez (não treme).
+    pub fn correndo(&self, esq: f64, dir: f64, cor: u32) -> Vec<Traco> {
+        let cabem = ((dir - esq) / PASSO).max(0.0) as usize;
+        let volumes = self.barras.iter().rev().copied().chain(std::iter::repeat(0.0));
+        volumes
+            .take(cabem)
+            .enumerate()
+            .map(|(i, v)| Traco { x: dir - BARRA / 2.0 - i as f64 * PASSO, y: 0.0, largo: BARRA, altura: altura(v), cor })
+            .collect()
     }
 
-    /// Gravando: a barra cresce na direita e some na esquerda.
-    pub fn correndo(&self, t: f64, esq: f64, dir: f64, parado: bool) -> Vec<Traco> {
-        let mut saida = Vec::new();
-        for i in (0..self.barras.len()).rev() {
-            let idade = t * POR_SEGUNDO - i as f64 - 1.0;
-            let x = dir - idade * PASSO;
-            if x < esq {
-                break;
-            }
-            let u = ((x - esq) / (dir - esq)).min(1.0);
-            let nasce = if parado { 1.0 } else { (idade / 3.2).clamp(0.0, 1.0) };
-            let pulo = (1.0 - (1.0 - nasce).powi(3)) * (1.0 + 0.25 * (nasce * std::f64::consts::PI).sin());
-            saida.push(Traco {
-                x,
-                y: 0.0,
-                altura: 4.0 + self.barras[i] * 24.0 * pulo,
-                cor: self.cor(u),
-                alfa: (u * 4.0).min(1.0) * (nasce * 2.0).min(1.0),
-            });
-        }
-        saida
-    }
-
-    /// A gravação se junta no meio e a luz passa por ela.
-    pub fn escrevendo(&self, t: f64, centro: f64, parado: bool) -> Vec<Traco> {
-        let luz = (t / VOLTA_S).fract() * 1.35 - 0.18;
-        let meio = (QUANTAS - 1) as f64 / 2.0;
-        self.ultimas()
+    /// A gravação inteira fica parada e se acende da esquerda para a direita.
+    pub fn escrevendo(&self, t: f64, centro: f64, tema: &Tema, parado: bool) -> Vec<Traco> {
+        let luz = if parado { 0.5 } else { suave(t % VOLTA_S / ACENDE_S) } * QUANTAS as f64;
+        self.inteira()
             .map(|(i, u, v)| {
-                let p = if parado { 1.0 } else { curva((t - u * 0.12) / 0.5) };
-                let brilho = if parado { 0.6 } else { (-((u - luz) / 0.11).powi(2)).exp() };
-                let i = i as f64;
+                let cresce = if parado { 1.0 } else { curva((t - u * 0.12) / 0.3) };
                 Traco {
-                    x: centro + entre((i - QUANTAS as f64 / 2.0) * PASSO + 10.0, (i - meio) * PASSO, p),
+                    x: no_meio(i, centro),
                     y: 0.0,
-                    altura: (4.0 + v * entre(24.0, 13.0, p)) * (1.0 + 0.75 * brilho),
-                    cor: mistura(self.cor(u), 0xFFFFFF, 0.35 * brilho),
-                    alfa: 0.55 + 0.45 * brilho,
+                    largo: BARRA,
+                    altura: entre(BARRA, altura(v), cresce),
+                    cor: mistura(tema.por_vir, tema.voz, (luz - i).clamp(0.0, 1.0)),
                 }
             })
             .collect()
     }
 
-    /// As barras voam do meio da barra para o lugar delas no ✓.
-    pub fn virando_certo(&self, t: f64, centro: f64, do_certo: f64, parado: bool) -> Vec<Traco> {
-        let meio = (QUANTAS - 1) as f64 / 2.0;
-        self.ultimas()
+    /// As barras saem do lugar e se juntam no ✓.
+    pub fn virando_certo(&self, t: f64, centro: f64, do_certo: f64, tema: &Tema, parado: bool) -> Vec<Traco> {
+        self.inteira()
             .map(|(i, u, v)| {
                 let p = if parado { 1.0 } else { suave((t - u * 0.12) / 0.38) };
                 let (dx, dy) = no_certo(u);
-                let lado = if i % 2 == 1 { 1.0 } else { -1.0 };
                 Traco {
-                    x: entre(centro + (i as f64 - meio) * PASSO, do_certo + dx, p),
-                    y: dy * p - (p * std::f64::consts::PI).sin() * 6.0 * lado,
-                    altura: entre(4.0 + v * 13.0, 2.6, p),
-                    cor: mistura(self.cor(u), CERTO, p),
-                    alfa: entre(0.55, 1.0, p),
+                    x: entre(no_meio(i, centro), do_certo + dx, p),
+                    y: dy * p,
+                    largo: entre(BARRA, CERTO_TRACO, p),
+                    altura: entre(altura(v), CERTO_TRACO, p),
+                    cor: mistura(tema.voz, tema.certo, p),
                 }
             })
             .collect()
     }
+}
+
+/// Onde fica a barra `i` da gravação inteira, em volta do centro.
+fn no_meio(i: f64, centro: f64) -> f64 {
+    centro + (i - (QUANTAS - 1) as f64 / 2.0) * PASSO
 }
 
 pub struct Digito {
@@ -267,29 +287,61 @@ mod testes {
     }
 
     #[test]
-    fn barras_entram_pela_direita_e_ficam_na_area() {
-        let mut g = Gravacao::nova(cores("azul"));
+    fn faixa_cabe_na_area_e_a_voz_entra_pela_direita() {
+        let mut g = Gravacao::default();
+        assert!(g.correndo(84.0, 260.0, 1).iter().all(|b| b.altura == BARRA), "silêncio é uma linha de bolinhas");
         for q in 0..600 {
-            let t = q as f64 / 60.0;
             g.ouvir(0.5);
-            g.avancar(t);
-            for b in g.correndo(t, 84.0, 260.0, false) {
-                assert!((84.0..=260.0 + PASSO).contains(&b.x) && (0.0..=1.0).contains(&b.alfa));
-            }
+            g.avancar(q as f64 / 60.0);
+            let faixa = g.correndo(84.0, 260.0, 1);
+            assert_eq!(faixa.len(), 22);
+            assert!(faixa.iter().all(|b| b.x - BARRA / 2.0 >= 84.0 && b.x + BARRA / 2.0 <= 260.0));
         }
-        assert_eq!(g.barras.len(), 149);
+        assert_eq!(g.barras.len(), 99);
+        g.ouvir(1.0);
+        g.avancar(10.0);
+        let faixa = g.correndo(84.0, 260.0, 1);
+        assert_eq!((faixa[0].altura, faixa[1].altura), (ALTA, ALTA / 2.0));
+        assert!(g.correndo(84.0, 60.0, 1).is_empty(), "barra ainda estreita");
     }
 
     #[test]
-    fn as_mesmas_barras_escrevem_e_viram_o_certo() {
+    fn a_gravacao_se_acende_e_vira_o_certo() {
+        let tema = tema("roxo", false);
         for gravou in [0.0, 1.0, 20.0] {
-            let mut g = Gravacao::nova(cores("verde"));
+            let mut g = Gravacao::default();
             g.ouvir(0.8);
             g.avancar(gravou);
-            assert_eq!(g.escrevendo(0.3, 125.0, false).len(), QUANTAS);
-            let fim = g.virando_certo(2.0, 68.0, 40.0, false);
+            let acesas = |t| g.escrevendo(t, 115.0, &tema, false).iter().filter(|b| b.cor == tema.voz).count();
+            assert_eq!((acesas(0.0), acesas(ACENDE_S)), (0, QUANTAS));
+            assert!((1..QUANTAS).contains(&acesas(ACENDE_S / 2.0)));
+            let fim = g.virando_certo(2.0, 68.0, 40.0, &tema, false);
             assert_eq!(fim.len(), QUANTAS);
-            assert!(fim.iter().all(|b| b.cor == CERTO && (b.x - 40.0).abs() <= 7.01 && b.y.abs() <= 5.51));
+            assert!(fim.iter().all(|b| b.cor == tema.certo && (b.x - 40.0).abs() <= 7.01 && b.y.abs() <= 5.51));
+        }
+    }
+
+    /// Contraste WCAG entre duas cores.
+    fn contraste(a: u32, b: u32) -> f64 {
+        let luz = |cor: u32| {
+            let canal = |d: u32| {
+                let c = (cor >> d & 255) as f64 / 255.0;
+                if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * canal(16) + 0.7152 * canal(8) + 0.0722 * canal(0) + 0.05
+        };
+        (luz(a) / luz(b)).max(luz(b) / luz(a))
+    }
+
+    #[test]
+    fn textos_legiveis_nos_dois_temas() {
+        for claro in [false, true] {
+            for cor in ["azul", "verde", "roxo", "ambar"] {
+                let t = tema(cor, claro);
+                for (a, b) in [(t.texto, t.fundo), (t.apagado, t.fundo), (t.aviso, t.fundo), (t.sobre, t.voz)] {
+                    assert!(contraste(a, b) >= 4.5, "{cor}, claro {claro}: {a:06X} sobre {b:06X}");
+                }
+            }
         }
     }
 
