@@ -1,0 +1,25 @@
+name: Bench da barra
+# Só nos ramos bench/**: compila o protótipo para comparar tecnologias. Não publica nada.
+on:
+  push:
+    branches: ["bench/**"]
+permissions:
+  contents: read
+jobs:
+  compilar:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Testar
+        shell: bash
+        run: cargo test --release --manifest-path barra/Cargo.toml
+      - name: Compilar
+        if: always()
+        shell: bash
+        run: cargo build --release --manifest-path barra/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench
+          path: barra/target/release/renantalk-barra.exe
