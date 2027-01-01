@@ -14,15 +14,24 @@ jobs:
       - name: Instalar a Blood
         shell: pwsh
         run: ./bench/instalar-blood.ps1
-      - name: Olá
+      - name: Compilar a barra
         shell: bash
         run: |
           blood --version
-          cd "$RUNNER_TEMP" && blood new ola && cd ola
-          find . -type f | head -20; cat package.blood; find . -name '*.blood' ! -name package.blood -exec cat {} +
-          blood build ola.main -o ola.exe && ./ola.exe
-      - name: Janela da pkg/ui
-        shell: bash
-        run: |
-          cp -r bench/janela "$RUNNER_TEMP/janela" && cd "$RUNNER_TEMP/janela"
-          blood build counter.main -o counter.exe && ls -l counter.exe
+          blood build --help || true
+          cp -r bench/barra "$RUNNER_TEMP/barra" && cd "$RUNNER_TEMP/barra"
+          blood pkg lock
+          mkdir -p "$GITHUB_WORKSPACE/saida"
+          blood build barra.main -o barra.exe
+          cp barra.exe *.ttf LICENCA-MANROPE.txt "$GITHUB_WORKSPACE/saida/"
+          ls -l "$GITHUB_WORKSPACE/saida"
+      - name: Fumaça
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./bench/fumaca.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench
+          path: saida/
+          if-no-files-found: error

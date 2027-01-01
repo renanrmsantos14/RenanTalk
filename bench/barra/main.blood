@@ -1,0 +1,550 @@
+namespace barra
+
+// Barra do ditado (só o estado "gravando") sobre a pkg/ui. Referência: barra/src.
+
+@repr(C) @derive(abi.C, Copy)
+struct Rect {
+    left: i32 = 0i32
+    top: i32 = 0i32
+    right: i32 = 0i32
+    bottom: i32 = 0i32
+}
+
+extern service Win {
+    fn SetProcessDpiAwarenessContext(ctx: u64) -> i32 = "SetProcessDpiAwarenessContext"
+    fn SystemParametersInfoW(action: u32, param: u32, mut rect: Rect, flags: u32) -> i32 = "SystemParametersInfoW"
+    fn GetDpiForSystem() -> u32 = "GetDpiForSystem"
+    fn GetModuleFileNameA(module: u64, mut buf: [u8]) -> u32 = "GetModuleFileNameA"
+    fn GetStdHandle(which: u32) -> u64 = "GetStdHandle"
+    fn GetFileType(h: u64) -> u32 = "GetFileType"
+    fn PeekNamedPipe(h: u64, buf: u64, n: u32, read: u64, mut avail: u32, left: u64) -> i32 = "PeekNamedPipe"
+    fn ReadFile(h: u64, mut buf: [u8], mut got: u32, overlapped: u64) -> i32 = "ReadFile"
+    fn WriteFile(h: u64, buf: [u8], mut written: u32, overlapped: u64) -> i32 = "WriteFile"
+    fn QueryThreadCycleTime(thread: u64, mut cycles: u64) -> i32 = "QueryThreadCycleTime"
+    fn GetCurrentThread() -> u64 = "GetCurrentThread"
+}
+
+// --- medidas (contas.rs) ---
+const ALTURA: f32 = 46.0
+const LARGURA: f32 = 320.0
+const MARGEM: f32 = 19.0
+const FITA_ESQ: f32 = 84.0
+const PASSO: f32 = 5.5
+const POR_SEGUNDO: f32 = 15.0
+const SOMBRA: f32 = 22.0
+const JANELA_W: f32 = 364.0
+const JANELA_H: f32 = 90.0
+
+@derive(Copy, Eq) enum Msg { Nada }
+
+@derive(Copy)
+struct State {
+    visivel: bool = false
+    ox: f32 = 0.0
+    oy: f32 = 0.0
+    t: f32 = 0.0
+    entrada: f32 = 0.0
+    desce: f32 = 0.0
+    larga: f32 = 320.0
+    c0: u32 = 0xA37AFFu32
+    c1: u32 = 0x66BFFFu32
+    nome: [u8; 128] = [0u8; 128]
+    nome_n: u64 = 0u64
+    barras: [f32; 64] = [0.0; 64]
+    n_barras: u64 = 0u64
+    dig: [u8; 8] = [0u8; 8]
+    antes: [u8; 8] = [0u8; 8]
+    mudou: [f32; 8] = [-10.0; 8]
+    n_dig: u64 = 0u64
+}
+
+fn limitar(x: f32) -> f32 { std.f32.max(0.0, std.f32.min(1.0, x)) }
+
+fn curva(p: f32) -> f32 {
+    let q = 1.0 - limitar(p)
+    1.0 - q * q * q * q
+}
+
+fn nivel(rms: f32) -> f32 {
+    let db = 20.0 * std.f32.log10(std.f32.max(rms, 1.0))
+    std.f32.pow(limitar((db - 18.0) / 50.0), 1.5)
+}
+
+// --- desenho ---
+
+fn digito(b: u8) -> str {
+    if b == 48u8 { "0" } else if b == 49u8 { "1" } else if b == 50u8 { "2" }
+    else if b == 51u8 { "3" } else if b == 52u8 { "4" } else if b == 53u8 { "5" }
+    else if b == 54u8 { "6" } else if b == 55u8 { "7" } else if b == 56u8 { "8" }
+    else if b == 57u8 { "9" } else { ":" }
+}
+
+fn fonte_nome() -> ui.Font { ui.Font { face: 16u8, explicit_face: true, size_pt: 13.0 } }
+fn fonte_tempo() -> ui.Font { ui.Font { face: 17u8, explicit_face: true, size_pt: 15.0 } }
+
+// Texto posto em (x, y), centrado na altura da cápsula.
+fn escrever(mut v: ui.View<Msg>, ix: u64, x: f32, y: f32, texto: str, font: ui.Font, cor: ui.Color) {
+    let estilo = v.style(ui.Style { color: .Some(cor), font })
+    v.col_at("t", ix, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y } }) { mut v =>
+        v.row("l", ui.Box { w: .Hug, h: .Fixed { pt: ALTURA }, align: .Center }) { mut v =>
+            v.text("x", texto, estilo)
+        }
+    }
+}
+
+fn draw(_id: u8, s: State, mut v: ui.View<Msg>) {
+    let f = s.entrada
+    let x0 = (JANELA_W - s.larga) / 2.0
+    let y0 = SOMBRA + s.desce
+    v.stack("raiz", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        let corpo = v.style(ui.Style {
+            radius: ALTURA / 2.0,
+            bg: .Some(ui.Color.from_rgb(0x25272Du32, f)),
+            gradient: .Some(ui.Gradient {
+                from: ui.Color.from_rgb(0x25272Du32, f),
+                to: ui.Color.from_rgb(0x141519u32, f),
+                vertical: true,
+            }),
+            border_w: 1.0,
+            border: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.12 * f)),
+            shadow_blur: 14.0,
+            shadow_dy: 4.0,
+            shadow_alpha: 0.38 * f,
+        })
+        v.col("cap", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x0, top: y0 } }) { mut v =>
+            v.rect("c", ui.Box { style: corpo, w: .Fixed { pt: s.larga }, h: .Fixed { pt: ALTURA } })
+        }
+
+        // tempo: dígitos de largura igual; o que muda sobe
+        let ft = fonte_tempo()
+        let passo: f32 = 0.0
+        let d: u8 = 48u8
+        while d <= 57u8 {
+            passo = std.f32.max(passo, v.measure_text(digito(d), ft))
+            d += 1u8
+        }
+        let pontos = v.measure_text(":", ft)
+        let x = x0 + s.larga - MARGEM
+        let i = s.n_dig
+        while i > 0u64 {
+            i -= 1u64
+            let casa = if s.dig[i] == 58u8 { pontos } else { passo }
+            x -= casa
+            let p = curva((s.t - s.mudou[i]) / 0.42)
+            let novo = digito(s.dig[i])
+            let nx = x + (casa - v.measure_text(novo, ft)) / 2.0
+            escrever(mut v, 200u64 + i, nx, y0 + (1.0 - p) * 13.0, novo, ft, ui.Color.from_rgb(0xF5F6F8u32, p * f))
+            if p < 1.0 {
+                let velho = digito(s.antes[i])
+                let vx = x + (casa - v.measure_text(velho, ft)) / 2.0
+                escrever(mut v, 220u64 + i, vx, y0 - p * 13.0, velho, ft, ui.Color.from_rgb(0xF5F6F8u32, (1.0 - p) * f))
+            }
+        }
+        let dir = x - x0 - 12.0
+
+        // nome do microfone: corta com reticências; as letras sobem uma a uma
+        let fnome = fonte_nome()
+        let cabe = FITA_ESQ - MARGEM - 4.0
+        let n = s.nome_n
+        let cortado = false
+        if v.measure_text(std.text.from_utf8_lossy(s.nome[0u64..n]), fnome) > cabe {
+            cortado = true
+            let reticencias = v.measure_text("…", fnome)
+            while n > 0u64 && v.measure_text(std.text.from_utf8_lossy(s.nome[0u64..n]), fnome) + reticencias > cabe {
+                n -= 1u64
+                while n > 0u64 && (s.nome[n] & 0xC0u8) == 0x80u8 { n -= 1u64 }
+            }
+        }
+        let a: u64 = 0u64
+        let k: u64 = 0u64
+        while a < n {
+            let b = a + 1u64
+            while b < n && (s.nome[b] & 0xC0u8) == 0x80u8 { b += 1u64 }
+            let p = curva((s.t - k.to_f32() * 0.016) / 0.34)
+            let lx = x0 + MARGEM + v.measure_text(std.text.from_utf8_lossy(s.nome[0u64..a]), fnome)
+            escrever(mut v, k, lx, y0 + (1.0 - p) * 9.0, std.text.from_utf8_lossy(s.nome[a..b]), fnome, ui.Color.from_rgb(0x9EA3ADu32, p * f))
+            a = b
+            k += 1u64
+        }
+        if cortado {
+            let p = curva((s.t - k.to_f32() * 0.016) / 0.34)
+            let lx = x0 + MARGEM + v.measure_text(std.text.from_utf8_lossy(s.nome[0u64..n]), fnome)
+            escrever(mut v, k, lx, y0 + (1.0 - p) * 9.0, "…", fnome, ui.Color.from_rgb(0x9EA3ADu32, p * f))
+        }
+
+        // barras: nascem à direita e correm
+        v.col("fita", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x0, top: y0 } }) { mut v =>
+            v.canvas("barras", ui.Size { w: s.larga, h: ALTURA }) { mut ctx, _agora =>
+                let c0 = ui.Color.from_rgb(s.c0, 1.0)
+                let c1 = ui.Color.from_rgb(s.c1, 1.0)
+                let i = s.n_barras
+                while i > 0u64 && s.n_barras - i < 64u64 {
+                    i -= 1u64
+                    let idade = s.t * POR_SEGUNDO - i.to_f32() - 1.0
+                    let bx = dir - idade * PASSO
+                    if bx < FITA_ESQ { break }
+                    let u = std.f32.min((bx - FITA_ESQ) / (dir - FITA_ESQ), 1.0)
+                    let nasce = limitar(idade / 3.2)
+                    let r = 1.0 - nasce
+                    let pulo = (1.0 - r * r * r) * (1.0 + 0.25 * std.f32.sin(nasce * 3.14159265))
+                    let altura = 4.0 + s.barras[i % 64u64] * 24.0 * pulo
+                    let alfa = std.f32.min(u * 4.0, 1.0) * std.f32.min(nasce * 2.0, 1.0)
+                    if alfa > 0.0 && bx > 8.0 && bx < s.larga - 8.0 {
+                        let meio = std.f32.max(altura - 3.0, 0.0) / 2.0
+                        let tinta = ui.Color.mix_srgb(c0, c1, u).with_alpha(alfa * f)
+                        ctx.line(
+                            ui.canvas.Pt.new(bx, ALTURA / 2.0 - meio),
+                            ui.canvas.Pt.new(bx, ALTURA / 2.0 + meio + 0.01),
+                            ui.canvas.StrokeStyle { width: 3.0, ink: tinta, caps: 1u32 },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn shell(s: State, mut sh: ui.app.Shell<u8, Msg>) {
+    sh.window_with(0u8, "barra", ui.app.WindowSpec {
+        kind: .OverlayHud {
+            size: ui.Size { w: JANELA_W, h: JANELA_H },
+            origin: .Some(ui.app.Point { x: s.ox, y: s.oy }),
+            ignores_mouse: true,
+            visible: s.visivel,
+        },
+    })
+}
+
+fn update(mut _s: State, move _msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
+
+// --- protocolo e medidas ---
+
+@derive(Copy)
+struct Entrada {
+    linha: [u8; 1024] = [0u8; 1024]
+    n: u64 = 0u64
+    inicio_ns: u64 = 0u64
+    sai_ns: u64 = 0u64
+    saindo: bool = false
+    volume: f32 = 0.0
+    pico: f32 = 0.0
+    mola_v: f32 = 0.0
+    pronto: bool = false
+    fim: bool = false
+}
+
+fn igual(a: [u8], b: str) -> bool {
+    let bb: [u8] = b
+    if a.len() != bb.len() { return false }
+    let i: u64 = 0u64
+    while i < a.len() {
+        if a[i] != bb[i] { return false }
+        i += 1u64
+    }
+    true
+}
+
+fn numero(a: [u8]) -> f32 {
+    let x: f32 = 0.0
+    let casa: f32 = 0.0
+    let i: u64 = 0u64
+    while i < a.len() {
+        let c = a[i]
+        if c == 46u8 {
+            casa = 1.0
+        } else if c >= 48u8 && c <= 57u8 {
+            x = x * 10.0 + (c - 48u8).to_f32()
+            casa = casa * 10.0
+        } else {
+            break
+        }
+        i += 1u64
+    }
+    if casa > 0.0 { x / casa } else { x }
+}
+
+// Campo i (separado por TAB) da linha, como intervalo.
+fn campo(linha: [u8], i: u64) -> (u64, u64) {
+    let de: u64 = 0u64
+    let visto: u64 = 0u64
+    let j: u64 = 0u64
+    while j < linha.len() {
+        if linha[j] == 9u8 {
+            if visto == i { return (de, j) }
+            visto += 1u64
+            de = j + 1u64
+        }
+        j += 1u64
+    }
+    if visto == i { (de, linha.len()) } else { (linha.len(), linha.len()) }
+}
+
+fn origem(mut s: State) needs { Win } {
+    let area = Rect {}
+    let _ = Win.SystemParametersInfoW(0x30u32, 0u32, mut area, 0u32)
+    let escala = Win.GetDpiForSystem().to_f32() / 96.0
+    let largura = (area.right - area.left).to_f32() / escala
+    s.ox = area.left.to_f32() / escala + (largura - JANELA_W) / 2.0
+    // 12 px de folga entre a cápsula e o fim da área de trabalho
+    s.oy = (area.bottom.to_f32() + (SOMBRA - 12.0) * escala) / escala - JANELA_H
+}
+
+fn pedido(mut e: Entrada, mut s: State, len: u64, agora: u64) needs { Win } {
+    let l = e.linha[0u64..len]
+    let (a0, b0) = campo(l, 0u64)
+    let tipo = l[a0..b0]
+    if igual(tipo, "volume") {
+        let (a, b) = campo(l, 1u64)
+        e.volume = std.f32.max(e.volume, numero(l[a..b]))
+    } else if igual(tipo, "some") {
+        if s.visivel && !e.saindo {
+            e.saindo = true
+            e.sai_ns = agora
+        }
+    } else if igual(tipo, "estado") {
+        let (a, b) = campo(l, 1u64)
+        if !igual(l[a..b], "rec") { return }
+        let (ca, cb) = campo(l, 4u64)
+        let cor = l[ca..cb]
+        if igual(cor, "verde") { s.c0 = 0x2BC4D9u32; s.c1 = 0x5BE79Au32 }
+        else if igual(cor, "roxo") { s.c0 = 0xFF7AC6u32; s.c1 = 0xA78BFAu32 }
+        else if igual(cor, "ambar") { s.c0 = 0xFF7A6Bu32; s.c1 = 0xF5B94Au32 }
+        else { s.c0 = 0xA37AFFu32; s.c1 = 0x66BFFFu32 }
+        let (ma, mb) = campo(l, 7u64)
+        s.nome_n = 0u64
+        let j = ma
+        while j < mb && s.nome_n < 128u64 {
+            s.nome[s.nome_n] = l[j]
+            s.nome_n += 1u64
+            j += 1u64
+        }
+        origem(mut s)
+        s.visivel = true
+        s.larga = LARGURA * 0.8
+        s.n_barras = 0u64
+        s.n_dig = 0u64
+        s.t = 0.0
+        e.saindo = false
+        e.inicio_ns = agora
+        e.volume = 0.0
+        e.pico = 0.0
+        e.mola_v = 0.0
+        e.pronto = true
+    }
+}
+
+fn ler(mut e: Entrada, mut s: State, h: u64, cano: bool, agora: u64) needs { Win } {
+    let bloco: [u8; 512] = [0u8; 512]
+    let voltas: u64 = 0u64
+    while voltas < 8u64 && !e.fim {
+        voltas += 1u64
+        if cano {
+            let tem: u32 = 0u32
+            if Win.PeekNamedPipe(h, 0u64, 0u32, 0u64, mut tem, 0u64) == 0i32 { e.fim = true; return }
+            if tem == 0u32 { return }
+        }
+        let veio: u32 = 0u32
+        if Win.ReadFile(h, mut bloco, mut veio, 0u64) == 0i32 || veio == 0u32 { e.fim = true; return }
+        let i: u64 = 0u64
+        while i < veio.to_u64() {
+            let c = bloco[i]
+            if c == 10u8 {
+                let len = e.n
+                e.n = 0u64
+                pedido(mut e, mut s, len, agora)
+            } else if c != 13u8 && e.n < 1024u64 {
+                e.linha[e.n] = c
+                e.n += 1u64
+            }
+            i += 1u64
+        }
+    }
+}
+
+// Estado da animação pelo relógio.
+fn animar(mut e: Entrada, mut s: State, agora: u64, dt: f32) {
+    let t = (agora - e.inicio_ns).to_f32() / 1.0e9
+    s.t = t
+    let sobe = curva(t / 0.22)
+    s.entrada = sobe
+    s.desce = (1.0 - sobe) * 10.0
+    if e.saindo {
+        let q = (agora - e.sai_ns).to_f32() / 1.0e9 / 0.18
+        s.entrada = sobe * (1.0 - limitar(q))
+        if q >= 1.0 {
+            e.saindo = false
+            s.visivel = false
+        }
+    }
+    // mola da largura
+    let h = std.f32.min(dt, 0.05) / 8.0
+    let i: u64 = 0u64
+    while i < 8u64 {
+        e.mola_v += (260.0 * (LARGURA - s.larga) - 23.0 * e.mola_v) * h
+        s.larga += e.mola_v * h
+        i += 1u64
+    }
+    e.pico = std.f32.max(e.pico, nivel(e.volume * 2500.0))
+    e.volume = 0.0
+    let devidas = std.f32.floor(t * POR_SEGUNDO).to_u64()
+    if devidas > s.n_barras {
+        while s.n_barras < devidas {
+            s.barras[s.n_barras % 64u64] = e.pico
+            s.n_barras += 1u64
+        }
+        e.pico = 0.0
+    }
+    // relógio "m:ss"
+    let total = std.f32.floor(t).to_u64()
+    let m = total / 60u64
+    let seg = total % 60u64
+    let novo: [u8; 8] = [0u8; 8]
+    let n: u64 = 0u64
+    if m >= 10u64 {
+        novo[n] = 48u8 + ((m / 10u64) % 10u64).to_u8()
+        n += 1u64
+    }
+    novo[n] = 48u8 + (m % 10u64).to_u8()
+    novo[n + 1u64] = 58u8
+    novo[n + 2u64] = 48u8 + (seg / 10u64).to_u8()
+    novo[n + 3u64] = 48u8 + (seg % 10u64).to_u8()
+    n += 4u64
+    let mesmo = n == s.n_dig
+    let i: u64 = 0u64
+    while i < n {
+        if !mesmo {
+            s.antes[i] = novo[i]
+            s.dig[i] = novo[i]
+            s.mudou[i] = -10.0
+        } else if s.dig[i] != novo[i] {
+            s.antes[i] = s.dig[i]
+            s.dig[i] = novo[i]
+            s.mudou[i] = t
+        }
+        i += 1u64
+    }
+    s.n_dig = n
+}
+
+// Histograma de 0,05 ms até 100 ms.
+fn somar(mut h: [u32; 2000], ms: f32) {
+    let i = std.f32.min(ms * 20.0, 1999.0).to_u64()
+    h[i] += 1u32
+}
+
+fn p99(h: [u32; 2000]) -> str {
+    let total: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 2000u64 { total += h[i].to_u64(); i += 1u64 }
+    if total == 0u64 { return "?" }
+    let alvo = (total * 99u64 + 99u64) / 100u64
+    let soma: u64 = 0u64
+    let j: u64 = 0u64
+    while j < 1999u64 {
+        soma += h[j].to_u64()
+        if soma >= alvo { break }
+        j += 1u64
+    }
+    duas((j + 1u64).to_f32() / 20.0)
+}
+
+fn duas(x: f32) -> str {
+    let c = std.f32.round(x * 100.0).to_u64()
+    "${c / 100u64}.${(c / 10u64) % 10u64}${c % 10u64}"
+}
+
+fn dizer(h: u64, texto: str) needs { Win } {
+    let b: [u8] = texto
+    let n: u32 = 0u32
+    let _ = Win.WriteFile(h, b, mut n, 0u64)
+}
+
+fn ciclos() -> u64 needs { Win } {
+    let c: u64 = 0u64
+    let _ = Win.QueryThreadCycleTime(Win.GetCurrentThread(), mut c)
+    c
+}
+
+fn rodar() -> u8 from {} needs { ui.WindowHost, Win } {
+    let _ = Win.SetProcessDpiAwarenessContext(18446744073709551612u64)
+    // ciclos da thread por ms: o custo do quadro não conta a espera do vsync
+    let c_ini = ciclos()
+    let t_ini = std.perf.now_ns()
+    while std.perf.now_ns() - t_ini < 5000000u64 {}
+    let por_ms = (ciclos() - c_ini).to_f32() / 5.0
+
+    let entrada_h = Win.GetStdHandle(4294967286u32)
+    let saida_h = Win.GetStdHandle(4294967285u32)
+    let cano = Win.GetFileType(entrada_h) == 3u32
+
+    let r = ui.app.Runner.open<u8, Msg>()
+    defer r.close()
+
+    let exe: [u8; 520] = [0u8; 520]
+    let len = Win.GetModuleFileNameA(0u64, mut exe).to_u64()
+    while len > 0u64 && exe[len - 1u64] != 92u8 { len -= 1u64 }
+    let pasta = std.text.from_utf8_lossy(exe[0u64..len])
+    r.font(16u8, "${pasta}manrope_medium.ttf")
+    r.font(17u8, "${pasta}manrope_semibold.ttf")
+
+    let s = State {}
+    let e = Entrada {}
+    origem(mut s)
+
+    let custos: [u32; 2000] = [0u32; 2000]
+    let intervalos: [u32; 2000] = [0u32; 2000]
+    let quadros: u64 = 0u64
+    let soma_custo: f32 = 0.0
+    let soma_int: f32 = 0.0
+    let n_int: u64 = 0u64
+    let ultimo: u64 = 0u64
+    let antes_ns = std.perf.now_ns()
+
+    loop {
+        let c0 = ciclos()
+        let agora = std.perf.now_ns()
+        let dt = (agora - antes_ns).to_f32() / 1.0e9
+        antes_ns = agora
+        ler(mut e, mut s, entrada_h, cano, agora)
+        if e.fim { break }
+        if s.visivel { animar(mut e, mut s, agora, dt) }
+        let desenha = s.visivel
+        if desenha {
+            r.set_idle_wait_ms(0u64)
+            r.invalidate(0u8)
+        } else {
+            r.set_idle_wait_ms(20u64)
+            ultimo = 0u64
+        }
+        if e.pronto { ultimo = 0u64 }
+        if !r.next(mut s, shell, draw, update) { break }
+        if desenha {
+            let fim = std.perf.now_ns()
+            let custo = if por_ms > 0.0 { (ciclos() - c0).to_f32() / por_ms } else { 0.0 }
+            quadros += 1u64
+            soma_custo += custo
+            somar(mut custos, custo)
+            if ultimo != 0u64 {
+                let ms = (fim - ultimo).to_f32() / 1.0e6
+                soma_int += ms
+                n_int += 1u64
+                somar(mut intervalos, ms)
+            }
+            ultimo = fim
+            if e.pronto {
+                e.pronto = false
+                dizer(saida_h, "pronto\n")
+            }
+        }
+    }
+
+    let fps = if soma_int > 0.0 { duas(n_int.to_f32() * 1000.0 / soma_int) } else { "?" }
+    let medio = if por_ms > 0.0 && quadros > 0u64 { duas(soma_custo / quadros.to_f32()) } else { "?" }
+    let custo99 = if por_ms > 0.0 { p99(custos) } else { "?" }
+    dizer(saida_h, "medida: ${quadros} quadros, ${fps} fps, custo médio ${medio} ms, p99 ${custo99} ms, intervalo p99 ${p99(intervalos)} ms\n")
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, Win } { rodar() }
+}
