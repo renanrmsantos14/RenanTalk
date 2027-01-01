@@ -1,5 +1,5 @@
 """Áudio do ditado: detectar fala (Silero VAD), aparar silêncio, achar pausas, codificar em FLAC e transcrever offline
-(Parakeet). Tudo opcional: sem sherpa-onnx, sem soundfile ou sem os modelos, cai no comportamento antigo (pico, WAV,
+(TinyASR). Tudo opcional: sem sherpa-onnx, sem soundfile ou sem os modelos, cai no comportamento antigo (pico, WAV,
 só Groq). O áudio é sempre PCM 16 kHz mono int16 em bytes.
 """
 import io
@@ -19,11 +19,12 @@ SILENCIO = 800  # pico abaixo disso (de 32767) é silêncio, quando não há VAD
 MODELOS = os.path.join(PASTA, "modelos")
 ARQ_VAD = os.path.join(MODELOS, "silero_vad.onnx")
 URL_VAD = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
-NOME_PARAKEET = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
-PASTA_PARAKEET = os.path.join(MODELOS, NOME_PARAKEET)
-URL_PARAKEET = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{NOME_PARAKEET}.tar.bz2"
-TAMANHO_PARAKEET_MB = 488
-ARQS_PARAKEET = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
+NOME_LOCAL = "sherpa-onnx-tiny-asr-zipformer-pt-int8"
+PASTA_LOCAL = os.path.join(MODELOS, NOME_LOCAL)
+URL_LOCAL = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{NOME_LOCAL}.tar.bz2"
+TAMANHO_LOCAL_MB = 55
+PASTA_PARAKEET = os.path.join(MODELOS, "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8")  # o modelo local até a v0.0.61
+ARQS_LOCAL = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
 MARGEM_INI = int(0.25 * TAXA)  # amostras mantidas antes da primeira fala e depois da última
 MARGEM_FIM = int(0.4 * TAXA)
 SILENCIO_LONGO = 2 * TAXA  # silêncio entre falas maior que isso é encurtado antes do envio
@@ -98,6 +99,15 @@ def trechos_de_fala(pcm: bytes) -> list[tuple[int, int]] | None:
     if trechos is None or sum(fim - ini for ini, fim in trechos) >= POUCA_FALA * (len(pcm) // 2):
         return trechos
     return _vad(pcm, LIMIAR_DUVIDA) or trechos
+
+
+def segundos_de_voz(pcm: bytes, de: float = 0.0, ate: float = float("inf")) -> float | None:
+    """Quanto há de voz entre `de` e `ate` (segundos) pelo limiar firme, sem a segunda escuta (na dúvida, não conta);
+    None sem VAD."""
+    trechos = _vad(pcm, LIMIAR_VAD)
+    if trechos is None:
+        return None
+    return sum(max(0.0, min(fim / TAXA, ate) - max(ini / TAXA, de)) for ini, fim in trechos)
 
 
 def _detector(limiar: float, segundos: float) -> tuple:
@@ -248,53 +258,85 @@ def codificar(pcm: bytes) -> tuple[bytes, str, str]:
         return wav(pcm), "audio.wav", "audio/wav"
 
 
-# ---------- offline (Parakeet) ----------
+# ---------- offline (TinyASR) ----------
 _reconhecedor = None
 _trava_offline = threading.Lock()
+_folga = None  # Timer que tira o modelo da memória
+FATIA_LOCAL = 30 * TAXA  # a memória cresce com o quadrado da duração: 10 min de uma vez pediriam 29 GB
+BUSCA_CORTE = 10 * TAXA  # o corte fica no ponto mais quieto deste tanto final da fatia
+OCIOSO_S = 1800  # segundos sem uso com o modelo na memória (200 a 500 MB); carregar de novo leva de 7 a 25 s
 
 
 def offline_pronto() -> bool:
-    return sherpa() is not None and all(os.path.exists(os.path.join(PASTA_PARAKEET, a)) for a in ARQS_PARAKEET)
+    return sherpa() is not None and all(os.path.exists(os.path.join(PASTA_LOCAL, a)) for a in ARQS_LOCAL)
 
 
 def transcrever_offline(pcm: bytes) -> str:
-    """Transcreve no próprio PC com o Parakeet TDT 0.6B v3 (25 línguas, pt incluso). Carrega na primeira vez."""
-    global _reconhecedor
+    """Transcreve no próprio PC com o TinyASR (só português). Carrega no primeiro uso e sai da memória parado."""
+    global _reconhecedor, _folga
     so = sherpa()
     with _trava_offline:
         if _reconhecedor is None:
             def arq(nome: str) -> str:
-                return os.path.join(PASTA_PARAKEET, nome)
+                return os.path.join(PASTA_LOCAL, nome)
             _reconhecedor = so.OfflineRecognizer.from_transducer(
                 encoder=arq("encoder.int8.onnx"), decoder=arq("decoder.int8.onnx"), joiner=arq("joiner.int8.onnx"),
-                tokens=arq("tokens.txt"), model_type="nemo_transducer", num_threads=2)
-        s = _reconhecedor.create_stream()
-        s.accept_waveform(TAXA, _amostras(pcm))
-        _reconhecedor.decode_stream(s)
-        return s.result.text.strip()
+                tokens=arq("tokens.txt"), num_threads=2)
+        if _folga:
+            _folga.cancel()
+        _folga = threading.Timer(OCIOSO_S, _soltar_modelo)
+        _folga.daemon = True
+        _folga.start()
+        textos = []
+        for fatia in _fatias(_amostras(pcm)):
+            s = _reconhecedor.create_stream()
+            s.accept_waveform(TAXA, fatia)
+            _reconhecedor.decode_stream(s)
+            textos.append(s.result.text.strip())
+        return " ".join(t for t in textos if t)
+
+
+def _fatias(x: np.ndarray) -> list[np.ndarray]:
+    """O áudio em partes de até FATIA_LOCAL, cortadas nos 100 ms mais quietos do fim de cada uma."""
+    partes, passo = [], TAXA // 10
+    while len(x) > FATIA_LOCAL:
+        ini = FATIA_LOCAL - BUSCA_CORTE
+        energia = (x[ini:FATIA_LOCAL].reshape(-1, passo) ** 2).mean(axis=1)
+        corte = ini + int(energia.argmin()) * passo + passo // 2
+        partes.append(x[:corte])
+        x = x[corte:]
+    return [*partes, x]
+
+
+def _soltar_modelo() -> None:
+    global _reconhecedor
+    with _trava_offline:
+        if threading.current_thread() is _folga:  # um uso que começou enquanto esperava a trava já renovou o prazo
+            _reconhecedor = None
 
 
 _FILTRO = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}  # Python sem o filtro: nomes já achatados
 
 
 def baixar_offline(progresso=None) -> None:
-    """Baixa e extrai o Parakeet (~488 MB) em MODELOS. Levanta em falha; o arquivo baixado é apagado no fim."""
+    """Baixa e extrai o modelo local (~55 MB) em MODELOS. Levanta em falha; o arquivo baixado é apagado no fim."""
     os.makedirs(MODELOS, exist_ok=True)
-    pacote = os.path.join(MODELOS, NOME_PARAKEET + ".tar.bz2")
+    pacote = os.path.join(MODELOS, NOME_LOCAL + ".tar.bz2")
     try:
-        _baixar(URL_PARAKEET, pacote, lambda p: progresso and progresso(p * 0.9))
-        temporaria = PASTA_PARAKEET + ".extraindo"
+        _baixar(URL_LOCAL, pacote, lambda p: progresso and progresso(p * 0.9))
+        temporaria = PASTA_LOCAL + ".extraindo"
         shutil.rmtree(temporaria, ignore_errors=True)
         with tarfile.open(pacote, "r:bz2") as t:
-            membros = [m for m in t.getmembers() if m.isfile() and os.path.basename(m.name) in ARQS_PARAKEET]
+            membros = [m for m in t.getmembers() if m.isfile() and os.path.basename(m.name) in ARQS_LOCAL]
             for m in membros:
                 m.name = os.path.basename(m.name)  # sem caminhos do pacote: nada escapa da pasta
                 t.extract(m, temporaria, **_FILTRO)
-        faltando = [a for a in ARQS_PARAKEET if not os.path.exists(os.path.join(temporaria, a))]
+        faltando = [a for a in ARQS_LOCAL if not os.path.exists(os.path.join(temporaria, a))]
         if faltando:
             raise RuntimeError(f"pacote sem {', '.join(faltando)}")
-        shutil.rmtree(PASTA_PARAKEET, ignore_errors=True)
-        os.replace(temporaria, PASTA_PARAKEET)
+        shutil.rmtree(PASTA_LOCAL, ignore_errors=True)
+        os.replace(temporaria, PASTA_LOCAL)
+        shutil.rmtree(PASTA_PARAKEET, ignore_errors=True)  # o modelo antigo, de ~650 MB, não serve mais
         if progresso:
             progresso(1.0)
     finally:

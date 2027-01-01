@@ -1,4 +1,4 @@
-"""Modelo offline (Parakeet) pela janela de configurações.
+"""Modelo offline pela janela de configurações.
 
 Uso: python offline_cli.py estado   -> imprime {"pronto", "baixando", "progresso", "erro", "tamanho_mb"} em JSON
      python offline_cli.py baixar   -> baixa o modelo e vai gravando o andamento em ARQ_ESTADO (a janela lê com "estado")
@@ -19,6 +19,7 @@ from comum import log  # noqa: E402
 ARQ_ESTADO = os.path.join(audio.MODELOS, "offline.json")
 ARQ_TRAVA = ARQ_ESTADO + ".lock"
 _trava = threading.Lock()  # o pulso e o progresso gravam o mesmo arquivo
+TENTAR_S = 3600  # o PC pode ligar antes do Wi-Fi: o download da abertura tenta de novo a cada hora
 VIVO_S = 30  # sem sinal do download por mais que isso, ele morreu (PC desligou, processo fechado)
 
 
@@ -49,7 +50,7 @@ def estado() -> dict:
         "baixando": baixando,
         "progresso": d.get("progresso", 0) if baixando else 0,
         "erro": "" if baixando else d.get("erro", ""),
-        "tamanho_mb": audio.TAMANHO_PARAKEET_MB,
+        "tamanho_mb": audio.TAMANHO_LOCAL_MB,
         "sem_motor": audio.sherpa() is None,
     }
 
@@ -109,6 +110,16 @@ def baixar() -> None:
             os.remove(ARQ_TRAVA)
         except OSError:
             pass
+
+
+def garantir() -> None:
+    """Deixa o modelo no PC antes de precisar dele: sem internet não dá para baixar. Chamado em thread na abertura."""
+    if audio.sherpa() is None:
+        return
+    while not audio.offline_pronto():
+        baixar()
+        if not audio.offline_pronto():
+            time.sleep(TENTAR_S)
 
 
 if __name__ == "__main__":

@@ -367,6 +367,39 @@ class Ditado(unittest.TestCase):
         off.assert_called_once()
         self.assertTrue(info["offline"])
 
+    def test_sem_cota_usa_o_modelo_local_sem_repetir(self):
+        d = self.d
+        erro = urllib.error.HTTPError("u", 429, "cota", None, None)
+        for idioma, pronto, local, esperado in (("pt", True, "olá", "olá"), ("en", True, "olá", None),
+                                                ("pt", False, "olá", None), ("pt", True, RuntimeError("modelo"), None),
+                                                ("auto", True, "olá", "olá"), ("auto", True, "", None)):
+            with self.subTest(idioma=idioma, pronto=pronto), \
+                    mock.patch.object(d.ajustes, "ler", return_value={"idioma": idioma}), \
+                    mock.patch.object(d.rede, "post", side_effect=erro) as post, \
+                    mock.patch.object(d.som, "offline_pronto", return_value=pronto), \
+                    mock.patch.object(d.som, "transcrever_offline", side_effect=[local]):
+                if esperado:
+                    self.assertEqual(d.transcrever(b"\0\0"), esperado)
+                else:
+                    with self.assertRaises(urllib.error.HTTPError):
+                        d.transcrever(b"\0\0")
+                post.assert_called_once()
+
+    def test_cota_por_minuto_espera_e_tenta_de_novo(self):
+        d = self.d
+        for pedido, chamadas, esperado in (("6", 2, "da groq"), ("900", 1, "local")):
+            erro = urllib.error.HTTPError("u", 429, "cota", {"retry-after": pedido}, None)
+            with self.subTest(pedido=pedido), \
+                    mock.patch.object(d.ajustes, "ler", return_value={"idioma": "pt"}), \
+                    mock.patch.object(d.rede, "post", side_effect=[erro, b'{"text": "da groq"}']) as post, \
+                    mock.patch.object(d.time, "sleep") as dormir, \
+                    mock.patch.object(d.som, "offline_pronto", return_value=True), \
+                    mock.patch.object(d.som, "transcrever_offline", return_value="local"):
+                self.assertEqual(d.transcrever(b"\0\0"), esperado)
+                self.assertEqual(post.call_count, chamadas)
+                if chamadas == 2:
+                    dormir.assert_called_once_with(6)
+
     def test_erro_da_groq_nao_vai_para_o_offline(self):
         d = self.d
         erro = urllib.error.HTTPError("u", 401, "chave", None, None)

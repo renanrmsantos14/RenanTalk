@@ -19,6 +19,18 @@ object Regras {
     const val FALA_MINIMA_MS = 200 // um estalo passa do limite, mas não dura isso
     private const val SEM_FALA = 0.8 // no_speech_prob acima disso: o segmento não entra
     private const val TEXTO_DUVIDOSO = -1.0 // avg_logprob abaixo disso: o Whisper não confia no próprio texto
+
+    /**
+     * O que o Whisper escreve quando quase não há fala (aprendeu com legendas de vídeo). O no_speech_prob não denuncia
+     * essas frases, então elas só valem com o Whisper confiando no texto: falada de verdade fica acima de -0,4;
+     * inventada, abaixo de -0,47.
+     */
+    private val INVENTADAS = Regex(
+        "(muito )?obrigad[oa]( (por assistir|pela atenção|a todos))?|(tchau ?)+|e aí|hã|" +
+            "legendas pela comunidade amara org|inscreva se no canal|" +
+            "thank you( for watching)?|thanks for watching|bye( bye)?|you",
+    )
+    private const val FRASE_DUVIDOSA = -0.45
     private const val JANELA = TAXA / 50 // 20 ms em amostras
     const val LIMITE_BYTES = TAXA * 2 * 300 // 5 min de PCM; chegou aqui, envia sozinho
     const val LIMITE_VOCAB = 600 // caracteres; o Whisper só aproveita ~224 tokens de contexto
@@ -72,8 +84,15 @@ object Regras {
      * pessoa garante que falou: só sai o segmento em que ele também não confia no texto.
      */
     fun textoOuvido(texto: String, segmentos: List<Segmento>, reanalise: Boolean): String {
-        val ficam = segmentos.filter { it.semFala <= SEM_FALA || (reanalise && it.confianca > TEXTO_DUVIDOSO) }
+        val ficam = segmentos.filter {
+            (it.semFala <= SEM_FALA || (reanalise && it.confianca > TEXTO_DUVIDOSO)) && !inventada(it)
+        }
         return (if (ficam.size == segmentos.size) texto else ficam.joinToString("") { it.texto }).trim()
+    }
+
+    private fun inventada(s: Segmento): Boolean {
+        val frase = s.texto.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.joinToString(" ")
+        return frase.isEmpty() || (s.confianca < FRASE_DUVIDOSA && INVENTADAS.matches(frase))
     }
 
     /** Brilho da luz (0..1) a partir do RMS das amostras. */

@@ -14,6 +14,7 @@ import concurrent.futures
 import contextlib
 import io
 import json
+import re
 import sys
 import threading
 import time
@@ -31,6 +32,7 @@ import escrita
 import fila
 import historico
 import nao_ouvidos
+import offline_cli
 import pedacos
 import rede
 import substituicoes
@@ -53,12 +55,22 @@ MINIMO_S = 0.4  # gravações mais curtas são ignoradas (toque acidental)
 TOQUE_S = 0.3  # apertou e soltou em menos que isso: é um toque, não um ditado
 DOIS_TOQUES_S = 0.7  # o segundo toque começou até esse tempo depois do primeiro
 SEM_FALA = 0.8  # no_speech_prob acima disso: o segmento não é colado
+# O que o Whisper escreve quando quase não há fala (aprendeu com legendas de vídeo). O `no_speech_prob` não denuncia essas
+# frases (medido: 0,09 a 0,32), então elas só valem com voz de verdade no áudio e com o Whisper confiando no texto.
+INVENTADAS = re.compile(r"(muito )?obrigad[oa]( (por assistir|pela atenção|a todos))?|(tchau ?)+|e aí|hã|"
+                        r"legendas pela comunidade amara org|inscreva se no canal|"
+                        r"thank you( for watching)?|thanks for watching|bye( bye)?|you")
+VOZ_DA_FRASE = 0.3  # segundos de voz; falando de verdade, a mais curta ("tchau") tem 0,44
+MARGEM_FRASE_S = 0.25  # folga em volta do segmento: os tempos do Whisper são aproximados
+FRASE_DUVIDOSA = -0.6  # avg_logprob: falada fica acima de -0,4
+FRASE_DUVIDOSA_SEM_VAD = -0.45  # sem a detecção de voz para conferir, só a confiança decide (o mesmo corte do Android)
 TEXTO_DUVIDOSO = -1.0  # avg_logprob abaixo disso: o Whisper não confia no próprio texto (corte do Whisper original)
 LIMITE_TRAVADO_S = 600  # esqueceu travado: encerra sozinho em 10 min
 TECLAS_S = 10  # teclas do atalho apertadas por mais que isso depois da gravação: desiste de colar e avisa
 ECO_S = 0.15  # o Ctrl+V do próprio app ainda chega ao listener até esse tempo depois de mandado
 VEZ_S = LIMITE_TRAVADO_S + 180  # ditado anterior travado: o seguinte cola mesmo assim
 REPETIR_S = 1  # espera antes de tentar a Groq de novo
+ESPERA_COTA_S = 8  # a Groq limita pedidos por minuto; até aqui, esperar sai mais rápido que o modelo local
 PRESO_S = 1.5  # nenhum modificador apertado de verdade por esse tempo: o "atalho segurado" é um key-up perdido
 SEM_VOZ_S = 1.0  # sem voz em gravação mais curta que isso é toque acidental: não avisa
 OUVIR_S = 0.5  # de quanto em quanto tempo a barra procura fala no que está sendo gravado
@@ -596,8 +608,8 @@ def prompt(contexto: str = "") -> str:
 
 
 def transcrever(pcm: bytes, contexto: str = "", info: dict | None = None, reanalise: bool = False) -> str:
-    """Whisper da Groq, com uma nova tentativa em falha passageira; com o modelo offline baixado, o Parakeet no próprio
-    PC. `info` recebe formato, bytes, se tentou de novo e se foi offline, para a linha de tempos."""
+    """Whisper da Groq, com uma nova tentativa em falha passageira; sem internet, sem cota ou com a Groq fora do ar, o
+    modelo local. `info` recebe formato, bytes, se tentou de novo e se foi offline, para a linha de tempos."""
     info = {} if info is None else info
     arquivo, nome, mime = som.codificar(pcm)  # FLAC: ~40% menos bytes para subir
     info.update(formato=nome.rpartition(".")[2], bytes=info.get("bytes", 0) + len(arquivo))
@@ -612,32 +624,60 @@ def transcrever(pcm: bytes, contexto: str = "", info: dict | None = None, reanal
             resposta = rede.post(CAMINHO, corpo, cabecalhos_groq(f"multipart/form-data; boundary={limite}"))
             break
         except Exception as e:
-            if not rede.passageira(e):
-                raise  # chave ou cota: repetir não resolve, e não usa o offline
-            offline = som.offline_pronto()
-            if tentativa == 0 and not (offline and rede.sem_rede(e)):  # sem rede e com o offline: não gasta a espera
-                log(f"{rede.motivo(e)}: tentando de novo")
+            cota = rede.cota(e)
+            if not cota and not rede.passageira(e):
+                raise  # chave recusada: repetir não resolve, e o modelo local esconderia o problema
+            offline = idioma != "en" and som.offline_pronto()  # o modelo local só entende português
+            if cota:
+                espera = rede.espera_da_cota(e)
+            else:  # sem rede e com o offline: não gasta a espera
+                espera = None if offline and rede.sem_rede(e) else REPETIR_S
+            if tentativa == 0 and espera is not None and 0 <= espera <= ESPERA_COTA_S:
+                log(f"{rede.motivo(e)}: tentando de novo em {espera:.0f} s")
                 info["repetiu"] = True
-                time.sleep(REPETIR_S)
+                time.sleep(espera)
                 continue
             if not offline:
                 raise
             log(f"{rede.motivo(e)}: transcrevendo offline")
+            try:
+                texto = som.transcrever_offline(pcm)
+            except Exception as local:  # noqa: BLE001 - modelo corrompido ou sherpa-onnx antigo: vale o erro da Groq
+                log(f"modelo local falhou ({local!r})")
+                raise e from None
+            if not texto and idioma == "auto":  # outra língua sai vazia: o áudio fica guardado para reenviar à Groq
+                log("modelo local não entendeu o áudio")
+                raise
             info["offline"] = True
-            return som.transcrever_offline(pcm)
-    return texto_ouvido(json.loads(resposta), reanalise)
+            return texto  # o TinyASR não inventa no silêncio: devolve vazio
+    return texto_ouvido(json.loads(resposta), reanalise, pcm)
 
 
-def texto_ouvido(resposta: dict, reanalise: bool = False) -> str:
+def inventada(segmento: dict, pcm: bytes, reanalise: bool = False) -> bool:
+    """Só pontuação, ou uma frase que o Whisper inventa e o áudio daquele segmento não sustenta. Na reanálise a detecção
+    de voz já errou com esse áudio: não é consultada."""
+    frase = " ".join(re.findall(r"\w+", segmento["text"].lower()))
+    confianca = segmento.get("avg_logprob", 0.0)
+    if not INVENTADAS.fullmatch(frase):
+        return not frase
+    if confianca < FRASE_DUVIDOSA:
+        return True
+    voz = None if reanalise else som.segundos_de_voz(pcm, segmento.get("start", 0.0) - MARGEM_FRASE_S,
+                                                    segmento.get("end", float("inf")) + MARGEM_FRASE_S)
+    return confianca < FRASE_DUVIDOSA_SEM_VAD if voz is None else voz < VOZ_DA_FRASE
+
+
+def texto_ouvido(resposta: dict, reanalise: bool = False, pcm: bytes = b"") -> str:
     """O texto sem os segmentos que o próprio Whisper marca como provável silêncio (é onde ele inventa frases). Na
     reanálise a pessoa garante que falou: só sai o segmento em que ele também não confia no texto."""
     segmentos = resposta.get("segments") or []
     ficam = [s for s in segmentos if s.get("no_speech_prob", 0) <= SEM_FALA
              or (reanalise and s.get("avg_logprob", -9) > TEXTO_DUVIDOSO)]
-    if len(ficam) == len(segmentos):  # nada a descartar (ou resposta sem segmentos): o texto como veio
+    ouvidos = [s for s in ficam if not inventada(s, pcm, reanalise)]
+    if len(ouvidos) == len(segmentos):  # nada a descartar (ou resposta sem segmentos): o texto como veio
         return resposta["text"].strip()
-    log(f"descartado(s) {len(segmentos) - len(ficam)} de {len(segmentos)} segmento(s) sem fala")
-    return "".join(s["text"] for s in ficam).strip()
+    log(f"descartado(s) {len(segmentos) - len(ouvidos)} de {len(segmentos)} segmento(s) sem fala")
+    return "".join(s["text"] for s in ouvidos).strip()
 
 
 def guardar(audio: bytes, duracao: float, em_ingles: bool, reenvio: bool = False) -> None:
@@ -1000,6 +1040,7 @@ if __name__ == "__main__":
                      daemon=True).start()
     threading.Thread(target=garantir_atalho_menu, daemon=True).start()  # Windows: app achável na busca do Iniciar
     threading.Thread(target=som.garantir_vad, daemon=True).start()  # 644 KB na 1ª vez; até lá, detecta voz pelo pico
+    threading.Thread(target=offline_cli.garantir, daemon=True).start()  # ~55 MB na 1ª vez: a reserva sem Groq
     if WINDOWS:  # microfone do celular: segue o ajuste "microfone_pc" gravado pela janela
         threading.Thread(target=microfone.acompanhar, args=(ajustes.ler,), daemon=True).start()
     plat.rodar(comecar, soltar, marcar_outra_tecla, lambda: gravando, lambda: colar_ultimo(0.1), esquecer,
