@@ -53,7 +53,8 @@ class Luz:
 
     # interno
     def _enviar(self) -> None:
-        self._abrir()  # já aberta, a barra aparece na hora no primeiro ditado
+        if ajustes.ler()["luz"]["ligada"]:
+            self._abrir()  # já aberta, a barra aparece na hora no primeiro ditado
         while True:
             pedido = self.pedidos.get()
             linha = "\t".join(" ".join(str(c).split()) for c in pedido) + "\n"

@@ -17,7 +17,6 @@ const SEM_VOZ: &str = "Não ouço sua voz";
 /// O que está sendo mostrado.
 pub struct Cena {
     pub aviso: Aviso,
-    pub cores: Cores,
     pub calmo: bool, // "Efeitos de animação" desligado no Windows
     pub larga: f64,
     pub voz: Option<bool>, // None = ainda não deu para saber
@@ -33,7 +32,6 @@ impl Cena {
     pub fn nova() -> Self {
         Cena {
             aviso: Aviso::default(),
-            cores: cores(""),
             calmo: false,
             larga: 0.0,
             voz: None,
@@ -46,8 +44,8 @@ impl Cena {
         }
     }
 
-    pub fn recomecar(&mut self) {
-        self.gravacao = Gravacao::nova(self.cores);
+    pub fn recomecar(&mut self, cores: Cores) {
+        self.gravacao = Gravacao::nova(cores);
         self.relogio = Relogio::default();
         self.voz = None;
         self.volume = 0.0;
@@ -55,10 +53,25 @@ impl Cena {
     }
 }
 
-pub struct Desenho {
-    tela: Option<Tela>, // solta antes do bitmap
-    pub dc: HDC,
+/// O bitmap do Windows em que a Tela desenha.
+struct Memoria {
+    dc: HDC,
     bitmap: HBITMAP,
+}
+
+impl Drop for Memoria {
+    fn drop(&mut self) {
+        // SAFETY: cada objeto é liberado uma vez, e nada mais os usa.
+        unsafe {
+            DeleteDC(self.dc);
+            DeleteObject(self.bitmap);
+        }
+    }
+}
+
+pub struct Desenho {
+    tela: Tela, // antes da memória: o Rust solta os campos nesta ordem, e a Tela desenha no bitmap
+    memoria: Memoria,
     bits: *mut u32,
     pub w: i32,
     pub h: i32,
@@ -66,6 +79,7 @@ pub struct Desenho {
     corpo: Vec<u32>,
     corpo_de: Option<(i64, u32)>,
     bandeira: (usize, usize, Vec<[f32; 4]>),
+    casas: (f64, f64), // largura de um dígito do tempo (igual para todos: não treme) e dos dois-pontos
     pub area_botao: [f64; 4], // em px da janela
 }
 
@@ -81,16 +95,18 @@ impl Desenho {
         bi.bmiHeader.biPlanes = 1;
         bi.bmiHeader.biBitCount = 32;
         let mut bits = null_mut();
-        // SAFETY: o DIB tem w * h pixels de 32 bits e vive até o Drop, depois da Tela.
+        // SAFETY: o DIB tem w * h pixels de 32 bits e vive até a Memoria ser solta, depois da Tela.
         unsafe {
             let dc = CreateCompatibleDC(null_mut());
             let bitmap = CreateDIBSection(dc, &bi, 0, &mut bits, null_mut(), 0);
             assert!(!bits.is_null(), "sem memória para o bitmap da barra");
             SelectObject(dc, bitmap);
+            let mut tela = Tela::nova(bits.cast(), w, h, fontes);
+            let mut casa = |c: char| tela.medir(&c.to_string(), Forte, 15.0 * k).0 / k;
+            let casas = (('0'..='9').map(&mut casa).fold(0.0, f64::max), casa(':'));
             Desenho {
-                tela: Some(Tela::nova(bits.cast(), w, h, fontes)),
-                dc,
-                bitmap,
+                tela,
+                memoria: Memoria { dc, bitmap },
                 bits: bits.cast(),
                 w,
                 h,
@@ -98,13 +114,14 @@ impl Desenho {
                 corpo: vec![0; (w * h) as usize],
                 corpo_de: None,
                 bandeira: bandeira(k),
+                casas,
                 area_botao: [0.0; 4],
             }
         }
     }
 
-    fn tela(&mut self) -> &mut Tela {
-        self.tela.as_mut().expect("a tela só some no Drop")
+    pub fn dc(&self) -> HDC {
+        self.memoria.dc
     }
 
     fn pixels(&mut self) -> &mut [u32] {
@@ -115,12 +132,12 @@ impl Desenho {
     /// Largura do texto, em px do desenho.
     fn medir(&mut self, texto: &str, peso: Peso, px: f64) -> f64 {
         let k = self.k;
-        self.tela().medir(texto, peso, px * k).0 / k
+        self.tela.medir(texto, peso, px * k).0 / k
     }
 
     fn caber(&mut self, texto: &str, px: f64, largura: f64) -> String {
         let k = self.k;
-        self.tela().caber(texto, Medio, px * k, largura * k)
+        self.tela.caber(texto, Medio, px * k, largura * k)
     }
 
     /// Largura da barra para o aviso, em px do desenho.
@@ -162,12 +179,11 @@ impl Desenho {
             Estado::NaoOuvi => self.nao_ouvi(cena, t),
             Estado::Erro => {
                 let texto = self.caber(&cena.aviso.texto, 14.0, cena.larga - 40.0);
-                let largo = self.medir(&texto, Medio, 14.0);
-                self.subindo(cena, &texto, (cena.larga - largo) / 2.0, 14.0, TEXTO, t);
+                self.centrado(cena, &texto, t);
             }
             Estado::Parada => {}
         }
-        self.tela().terminar();
+        self.tela.terminar();
     }
 
     /// Cápsula escura em degradê, com fio de 1 px (mais forte no alto, como luz vinda de cima) e sombra.
@@ -215,7 +231,7 @@ impl Desenho {
     #[allow(clippy::too_many_arguments)]
     fn escrever(&mut self, larga: f64, texto: &str, x: f64, peso: Peso, px: f64, rgb: u32, alfa: f64, desce: f64) {
         let (x, meio, px) = (self.x(larga, x), self.h as f64 / 2.0 + desce * self.k, px * self.k);
-        self.tela().texto(texto, x, meio, peso, px, rgb, alfa);
+        self.tela.texto(texto, x, meio, peso, px, rgb, alfa);
     }
 
     /// O texto entra letra por letra, de baixo para cima; depois é desenhado inteiro.
@@ -233,6 +249,11 @@ impl Desenho {
         }
     }
 
+    fn centrado(&mut self, cena: &Cena, texto: &str, t: f64) {
+        let largo = self.medir(texto, Medio, 14.0);
+        self.subindo(cena, texto, (cena.larga - largo) / 2.0, 14.0, TEXTO, t);
+    }
+
     fn barras(&mut self, cena: &Cena, barras: &[Traco], grossura: f64) {
         let (k, meio) = (self.k, self.h as f64 / 2.0);
         for b in barras {
@@ -241,7 +262,7 @@ impl Desenho {
             }
             let meia = (b.altura - grossura).max(0.0) / 2.0 * k;
             let (x, y) = (self.x(cena.larga, b.x), meio + b.y * k);
-            self.tela().linha((x, y - meia), (x, y + meia + 0.01), grossura * k, b.cor, b.alfa);
+            self.tela.linha((x, y - meia), (x, y + meia + 0.01), grossura * k, b.cor, b.alfa);
         }
     }
 
@@ -270,7 +291,7 @@ impl Desenho {
         let (esq, dir) = (FITA_ESQ + extra, cena.larga - self.tempo(cena, t, agora) - 12.0);
         let nome = self.caber(&cena.aviso.microfone, 13.0, FITA_ESQ - MARGEM - 4.0);
         self.subindo(cena, &nome, MARGEM + extra, 13.0, APAGADO, t);
-        cena.gravacao.ouvir(nivel(std::mem::take(&mut cena.volume) * 2500.0)); // o ditado manda rms / 2500
+        cena.gravacao.ouvir(nivel(std::mem::take(&mut cena.volume)));
         cena.gravacao.avancar(t);
         if cena.voz == Some(false) {
             let desde = *cena.calada.get_or_insert(agora);
@@ -285,9 +306,7 @@ impl Desenho {
     /// Escreve o tempo na direita e devolve o espaço que ele tomou.
     fn tempo(&mut self, cena: &mut Cena, t: f64, agora: f64) -> f64 {
         cena.relogio.acertar(t, agora);
-        // largura igual para todo dígito: não treme
-        let passo = (0..10).map(|d| self.medir(&d.to_string(), Forte, 15.0)).fold(0.0, f64::max);
-        let pontos = self.medir(":", Forte, 15.0);
+        let (passo, pontos) = self.casas;
         let mut x = cena.larga - MARGEM;
         for d in cena.relogio.digitos.iter().rev() {
             let casa = if d.novo == ':' { pontos } else { passo };
@@ -306,8 +325,7 @@ impl Desenho {
     fn nao_ouvi(&mut self, cena: &Cena, t: f64) {
         let texto = &cena.aviso.texto;
         if !cena.aviso.botao {
-            let largo = self.medir(texto, Medio, 14.0);
-            return self.subindo(cena, texto, (cena.larga - largo) / 2.0, 14.0, TEXTO, t);
+            return self.centrado(cena, texto, t);
         }
         self.subindo(cena, texto, 20.0, 14.0, TEXTO, t);
         let largo = self.largura_botao();
@@ -323,21 +341,10 @@ impl Desenho {
         };
         let (de, ate) = (self.x(cena.larga, x + 16.0), self.x(cena.larga, x + largo - 16.0));
         let grossura = alto * self.k;
-        self.tela().linha((de, meio), (ate, meio), grossura, mistura(0xFFFFFF, FUNDO_BAIXO, escurece), p);
+        self.tela.linha((de, meio), (ate, meio), grossura, mistura(0xFFFFFF, FUNDO_BAIXO, escurece), p);
         self.escrever(cena.larga, BOTAO, x + 13.0, Forte, 13.0, SOBRE, p, 0.0);
         let meia = 16.0 * self.k;
         self.area_botao = [de - meia, meio - meia, ate + meia, meio + meia];
-    }
-}
-
-impl Drop for Desenho {
-    fn drop(&mut self) {
-        self.tela = None;
-        // SAFETY: o bitmap só sai depois da Tela que desenhava nele; cada objeto é liberado uma vez.
-        unsafe {
-            DeleteDC(self.dc);
-            DeleteObject(self.bitmap);
-        }
     }
 }
 

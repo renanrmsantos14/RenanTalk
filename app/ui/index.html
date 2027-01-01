@@ -757,16 +757,16 @@ nav .cel-vivo{
           <div class="nome"><b>Cor</b></div>
           <div class="opcoes aju-ctl" id="aju-cor" role="group" aria-label="Cor da barra" data-luz-aria="Cor da luz">
             <button type="button" data-v="azul">
-              <span class="aju-amostra" style="background:linear-gradient(90deg,#a37aff,#66bfff)"></span>Azul
+              <span class="aju-amostra"></span>Azul
             </button>
             <button type="button" data-v="verde">
-              <span class="aju-amostra" style="background:linear-gradient(90deg,#2bc4d9,#5be79a)"></span>Verde
+              <span class="aju-amostra"></span>Verde
             </button>
             <button type="button" data-v="roxo">
-              <span class="aju-amostra" style="background:linear-gradient(90deg,#ff7ac6,#a78bfa)"></span>Roxo
+              <span class="aju-amostra"></span>Roxo
             </button>
             <button type="button" data-v="ambar">
-              <span class="aju-amostra" style="background:linear-gradient(90deg,#ff7a6b,#f5b94a)"></span>Âmbar
+              <span class="aju-amostra"></span>Âmbar
             </button>
           </div>
         </div>
@@ -2007,11 +2007,13 @@ SECOES.pal = {
   if (!BARRA) {
     document.querySelectorAll('[data-luz]').forEach(e => { e.textContent = e.dataset.luz; });
     document.querySelectorAll('[data-luz-aria]').forEach(e => e.setAttribute('aria-label', e.dataset.luzAria));
-    $('aju-cor').querySelectorAll('button').forEach(b => {
-      b.querySelector('.aju-amostra').style.background = `rgb(${CORES_LUZ[b.dataset.v][1]})`;
-    });
     $('aju-previa').classList.add('fio');
   }
+  $('aju-cor').querySelectorAll('button').forEach(b => {
+    const cor = b.dataset.v;
+    b.querySelector('.aju-amostra').style.background =
+      BARRA ? `linear-gradient(90deg,${CORES[cor]})` : `rgb(${CORES_LUZ[cor][1]})`;
+  });
   const VOZ = [3, 5, 4, 7, 9, 6, 8, 5, 7, 4, 6, 3];  // alturas da prévia
   const luz = () => ({ligada: true, cor: 'azul', espessura: 'media', posicao: 'embaixo', ...aj.luz});
   const GRUPOS_LUZ = [['aju-cor', 'cor'], ['aju-esp', 'espessura'], ['aju-pos', 'posicao']];

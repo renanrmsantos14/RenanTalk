@@ -218,7 +218,7 @@ def iniciar_fluxo() -> None:
         fluxo.start()
 
 
-def falhar(mensagem: str, na_barra: str = "Não deu certo", estado: str = "erro", botao: bool = False) -> None:
+def falhar(mensagem: str, na_barra: str, estado: str = "erro", botao: bool = False) -> None:
     """Falha no log, com bipe grave, e em poucas palavras na barra."""
     log(mensagem)  # nunca o conteúdo
     LUZ.definir(estado, texto=na_barra, botao=botao)
@@ -559,7 +559,7 @@ def encaminhar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float
         nao_ouvi(duracao, audio=gravado, motivo="a detecção não achou voz", tipo_atual=tipo_atual)
         return
     if not gravando:  # já começou outro ditado: a luz é dele
-        LUZ.definir("proc")
+        LUZ.definir("proc", tipo_atual == "traduzir")
     plat.bipe(660, 60)
     if tipo_atual == "corrigir":
         alvo, args = corrigir_falando, (som.aparar(gravado, trechos), comecou, vez)

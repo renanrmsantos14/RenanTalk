@@ -81,6 +81,14 @@ mod testes {
         assert_eq!(ler("some\n"), Some(Pedido::Sumir));
     }
 
+    /// As mesmas linhas que tests/test_barra.py exige do ditado: mudar o formato num lado só quebra um dos dois.
+    #[test]
+    fn entende_tudo_que_o_ditado_manda() {
+        for l in include_str!("../linhas.txt").lines() {
+            assert!(ler(l).is_some(), "{l}");
+        }
+    }
+
     #[test]
     fn linha_estragada_nao_derruba() {
         for l in ["", "volume\tnan", "volume\tx", "estado\trec", "estado\toutro\t0\t0\ta\tb\tc\td\te"] {

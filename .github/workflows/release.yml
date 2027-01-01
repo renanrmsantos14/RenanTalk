@@ -82,9 +82,11 @@ jobs:
         include:
           - os: windows-latest
             bin: renantalk-config.exe renantalk-barra.exe
+            compilados: config/target/release/renantalk-config.exe barra/target/release/renantalk-barra.exe
             nome: windows
           - os: ubuntu-22.04
             bin: renantalk-config
+            compilados: config/target/release/renantalk-config
             nome: linux
     runs-on: ${{ matrix.os }}
     steps:
@@ -130,7 +132,7 @@ jobs:
         shell: bash
         run: |
           mkdir saida
-          for bin in ${{ matrix.bin }}; do cp {config,barra}/target/release/"$bin" saida/ 2>/dev/null || [ -f "saida/$bin" ]; done
+          cp ${{ matrix.compilados }} saida/
       - uses: actions/upload-artifact@v4
         with:
           name: janela-${{ matrix.nome }}

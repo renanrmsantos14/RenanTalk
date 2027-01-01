@@ -1,17 +1,24 @@
 """Barra do ditado: a conversa com o renantalk-barra.exe (`luz.py`) e a Escuta. O desenho é testado em barra/ (cargo test)."""
 import io
 import os
+import re
 import sys
-import time
 import unittest
 from unittest import mock
 
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
+RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, os.path.join(RAIZ, "app"))
 import ajustes  # noqa: E402
 import audio  # noqa: E402
+import comum  # noqa: E402
 import luz  # noqa: E402
+
+
+def ler(*caminho) -> str:
+    with open(os.path.join(RAIZ, *caminho), encoding="utf-8") as f:
+        return f.read()
 
 
 class NomeCurto(unittest.TestCase):
@@ -19,6 +26,21 @@ class NomeCurto(unittest.TestCase):
         for nome, curto in (("Microfone (2- Realtek(R) Audio)", "Realtek"), ("CABLE Output (VB-Audio Virtual Cable)", "Celular"),
                             ("", "Microfone")):
             self.assertEqual(ajustes.nome_curto(nome), curto)
+
+
+class Previa(unittest.TestCase):
+    def test_previa_dos_ajustes_tem_as_cores_e_os_tamanhos_da_barra(self):
+        contas, tela = ler("barra", "src", "contas.rs"), ler("app", "ui", "index.html")
+        cores = {n: (a.lower(), b.lower()) for n, a, b in
+                 re.findall(r'(?:"(\w+)"|_) => \(0x(\w{6}), 0x(\w{6})\)', contas)}
+        cores["azul"] = cores.pop("")  # o padrão
+        trecho = re.search(r"const CORES = \{(.*?)\};", tela, re.S)[1]
+        self.assertEqual({n: (a, b) for n, a, b in re.findall(r"(\w+): \['#(\w{6})', '#(\w{6})'\]", trecho)}, cores)
+        self.assertEqual(set(cores), set(ajustes.CORES_LUZ))
+        tamanhos = {n: float(v) for n, v in re.findall(r'"(\w+)" => ([\d.]+),', contas)} | {"media": 1.0}
+        trecho = re.search(r"const TAMANHOS = \{(.*?)\}", tela)[1]
+        self.assertEqual({n: float(v) for n, v in re.findall(r"(\w+): ([\d.]+)", trecho)}, tamanhos)
+        self.assertEqual(set(tamanhos), set(ajustes.ESPESSURAS))
 
 
 class EscutaTest(unittest.TestCase):
@@ -72,23 +94,23 @@ class Conversa(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def esperar(self, pronto):
-        fim = time.monotonic() + 5
-        while not pronto() and time.monotonic() < fim:
-            time.sleep(0.005)
-        self.assertTrue(pronto())
+        self.assertTrue(comum.esperar(pronto, 5))
 
-    def test_cada_estado_vira_uma_linha_de_nove_campos(self):
+    def test_cada_estado_vira_a_linha_que_a_barra_entende(self):
+        """barra/linhas.txt também é lido pelo teste de barra/src/pedido.rs."""
         b = luz.Luz()
         b.definir("rec", True, microfone="Microfone (Realtek Audio)")
         b.audio(0.25)
         b.ouviu_voz(False)
+        b.definir("proc")
+        b.definir("colado", texto="Colado")
+        b.definir("nada", texto="Não ouvi sua voz", botao=True)
         b.definir("erro", texto="Sem\tinternet\nagora")
         b.audio(0.5)  # fora da gravação o volume não interessa
         b.definir("done")
         linhas = self.barras[0].linhas
         self.esperar(lambda: linhas[-1:] == ["some\n"])
-        self.assertEqual(linhas, ["estado\trec\t1\t0\tazul\tmedia\tembaixo\tRealtek\t\n", "volume\t0.250\n", "voz\t0\n",
-                                  "estado\terro\t0\t0\tazul\tmedia\tembaixo\tMicrofone\tSem internet agora\n", "some\n"])
+        self.assertEqual("".join(linhas), ler("barra", "linhas.txt"))
 
     def test_nao_ouvi_leva_o_botao_em_toda_tentativa(self):
         b = luz.Luz()
@@ -105,8 +127,16 @@ class Conversa(unittest.TestCase):
         b.definir("rec")
         b.audio(0.5)
         b.definir("nada", texto="Não ouvi sua voz", botao=True)
+        self.esperar(b.pedidos.empty)
+        self.popen.assert_not_called()
+
+    def test_desligada_com_a_barra_aberta_some(self):
+        b = luz.Luz()
+        b.definir("rec")
+        self.cfg["ligada"] = False
+        b.definir("proc")
         self.esperar(lambda: len(self.barras[0].linhas) == 2)
-        self.assertEqual(set(self.barras[0].linhas), {"some\n"})
+        self.assertEqual(self.barras[0].linhas[1], "some\n")
 
     def test_barra_que_caiu_volta_no_proximo_aviso(self):
         b = luz.Luz()

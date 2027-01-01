@@ -240,11 +240,9 @@ impl Janela {
         let gravando = aviso.estado == Estado::Gravando;
         if gravando || aparecendo {
             self.cena.calmo = sem_animacao();
-            self.cena.cores = cores(&aviso.cor);
-            self.cena.recomecar(); // reanálise: não há gravação nova para mostrar
+            self.cena.recomecar(cores(&aviso.cor)); // reanálise: não há gravação nova para mostrar
             self.posicionar(&aviso);
         } else {
-            aviso.ingles = self.cena.aviso.ingles; // o inglês é do ditado inteiro
             aviso.topo = self.cena.aviso.topo;
         }
         let Some(desenho) = &mut self.desenho else { return };
@@ -273,10 +271,8 @@ impl Janela {
             (mi.rcWork, dx as f64 / 96.0)
         };
         let k = escala * tamanho(&aviso.tamanho);
-        if self.desenho.as_ref().is_none_or(|d| d.k != k) {
-            self.desenho = Some(Desenho::novo(k, self.fontes));
-        }
-        let Some(d) = &self.desenho else { return };
+        let atual = self.desenho.take().filter(|d| d.k == k);
+        let d = self.desenho.insert(atual.unwrap_or_else(|| Desenho::novo(k, self.fontes)));
         self.x = (area.left + area.right - d.w) / 2;
         let fora = ((DISTANCIA - SOMBRA) * k).round() as i32;
         self.y = if aviso.topo { area.top + fora } else { area.bottom - d.h - fora };
@@ -320,7 +316,7 @@ impl Janela {
                 null_mut(),
                 &onde,
                 &SIZE { cx: d.w, cy: d.h },
-                d.dc,
+                d.dc(),
                 &POINT { x: 0, y: 0 },
                 0,
                 &mistura,
