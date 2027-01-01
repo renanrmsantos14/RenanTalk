@@ -8,14 +8,16 @@ A transcrição usa o **Whisper large-v3 na Groq**, com ótima precisão em port
 
 | Momento | O que você vê |
 |---|---|
-| Segurou Ctrl + Win | Bipe agudo e uma linha de luz azul nasce no centro da borda inferior da tela ativa (logo acima da barra de tarefas). O brilho acompanha a sua voz. |
-| Soltou | Bipe e a luz pulsa do centro para as pontas enquanto transcreve. |
-| Pronto | O texto é colado com Ctrl + V e a área de transferência volta ao que era antes. |
-| Erro | Bipe grave e a luz apaga em vermelho. O motivo fica no log. |
-| Não ouviu sua voz | Bipe grave, luz vermelha e uma notificação com o microfone em uso. Troque em **Ajustes › Som › Microfone**. |
+| Segurou Ctrl + Win | Bipe agudo e a barra do ditado aparece embaixo na tela ativa, com o microfone em uso, o tempo e barras que acompanham a sua voz. Se só chega ruído, ela diz "Não ouço sua voz". |
+| Soltou | Bipe e um brilho percorre a gravação enquanto transcreve. |
+| Pronto | As barras viram um ✓ ("Colado"), o texto é colado com Ctrl + V e a área de transferência volta ao que era antes. |
+| Erro | Bipe grave e o motivo na barra, em vermelho (e no log). |
+| Não ouviu sua voz | Bipe grave e "Não ouvi sua voz" na barra, com o botão **Reanalisar**, que manda o mesmo áudio direto para a transcrição. Uma notificação diz o microfone em uso; troque em **Ajustes › Som › Microfone**. |
+
+No Linux, no lugar da barra há uma linha de luz na borda da tela, que acende em vermelho no erro.
 
 - Segurando **Shift + Win** em vez de Ctrl + Win, você fala em português e o texto é colado em inglês (tradução pela IA de texto da Groq).
-- **Corrigir falando:** até 10 s depois de colar, segure **Alt + Win + C**, diga a mudança ("troca terça por quarta", "mais curto") e solte. O trecho colado é selecionado de volta e trocado no lugar pela IA de texto da Groq. Vale só para o último trecho, no mesmo programa e sem nada digitado no meio; fora disso, ou se a IA falhar, o campo fica como estava, a luz acende em vermelho e o motivo vai ao log. Em terminais não funciona.
+- **Corrigir falando:** até 10 s depois de colar, segure **Alt + Win + C**, diga a mudança ("troca terça por quarta", "mais curto") e solte. O trecho colado é selecionado de volta e trocado no lugar pela IA de texto da Groq. Vale só para o último trecho, no mesmo programa e sem nada digitado no meio; fora disso, ou se a IA falhar, o campo fica como estava, a barra mostra o motivo, que também vai ao log. Em terminais não funciona.
 - **Mãos livres:** dois toques rápidos em Ctrl + Win (ou Shift + Win) travam a gravação (bipe curto); fale à vontade, digitar não cancela, e o próximo toque encerra. Esquecido travado, encerra sozinho em 10 min.
 - Com o comando ligado (tela **Palavras › Comandos falados**; vem desligado), termine o ditado com **"aperta enter"**, sozinho ou depois de pontuação ("Pode mandar. Aperta enter."), para colar e mandar Enter. Só "aperta enter" manda o Enter sozinho.
 - No modo Revisado, frases curtas (até 6 palavras) sem autocorreção falada ("na verdade", "quer dizer") não passam pela IA: só ganham maiúscula, ponto e perdem "hã"/"hum".
@@ -86,12 +88,13 @@ O app instalado procura releases 1 minuto depois de iniciar e depois a cada 6 ho
 ```
 app/
   ditado.pyw      atalho, gravação, envio à Groq, colagem e ciclo de atualização
-  luz.py          linha de luz (janela em camadas, transparente e sem foco)
+  luz.py          conversa com a barra do ditado (Windows)
   bandeja.py      ícone, menu, notificações, chave e vocabulário
   configuracoes.py  versão antiga da janela (servidor local + navegador), usada sem o executável Rust
   ui/index.html   interface da janela de configurações
   atualizador.py  leitura do último release e troca dos arquivos
   VERSION         preenchido pelo workflow de release ("dev" localmente)
+barra/            barra do ditado em Rust (GDI+), um processo próprio, sem foco
 config/           janela de configurações em Rust/Tauri
 android/          app Android
 .github/workflows/release.yml

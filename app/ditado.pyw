@@ -312,7 +312,8 @@ def comecar(tipo_novo: str = "iniciar") -> None:
         fila_volume.submit(abaixar_volume)  # dentro da trava: o parar() não enfileira a restauração antes
     plat.bipe(880, 60)  # só depois do microfone ouvindo: falar logo após o bipe não perde nada
     LUZ.definir("rec", tipo_novo == "traduzir", microfone=nome_do_microfone())  # inglês: bandeira dos EUA na barra
-    threading.Thread(target=escutar_voz, args=(inicio,), daemon=True).start()
+    if LUZ.avisa_silencio():  # o detector de voz só trabalha quando há barra para avisar
+        threading.Thread(target=escutar_voz, args=(inicio,), daemon=True).start()
     log(f"microfone pronto em {(time.time() - inicio) * 1000:.0f} ms")
 
 
@@ -830,10 +831,15 @@ def reanalisar(atraso: float = 0.0) -> None:
         if atraso:
             time.sleep(atraso)
         with trava:
-            if gravando or reiniciando or reenviando:
-                return
-            n, nao_ouvido = nao_ouvido, None
-            reenviando = n is not None
+            ocupado = gravando or reiniciando or reenviando
+            if not ocupado:
+                n, nao_ouvido = nao_ouvido, None
+                reenviando = n is not None
+        if ocupado:  # o áudio continua guardado
+            log("reanalisar: ocupado com outro ditado")
+            avisar("Ainda não dá para reanalisar", "Espere o ditado em andamento terminar e use “Reanalisar último áudio”.",
+                   sempre=True)
+            return
         if n is None:
             avisar("Nada para reanalisar", "Nenhum ditado ficou sem voz desde que o RenanTalk abriu.", sempre=True)
             return

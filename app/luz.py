@@ -42,6 +42,10 @@ class Luz:
         if self.gravando:
             self.pedidos.put(("volume", f"{v:.3f}"))
 
+    def avisa_silencio(self) -> bool:
+        """A gravação está na barra, que pode dizer "Não ouço sua voz"?"""
+        return self.gravando
+
     def ouviu_voz(self, ouviu: bool) -> None:
         """Durante a gravação: há fala no que já foi gravado?"""
         if self.gravando:

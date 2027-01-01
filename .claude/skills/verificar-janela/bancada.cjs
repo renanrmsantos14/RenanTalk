@@ -8,6 +8,7 @@
 // abrir({respostas: {salvar_ajustes: {ok: false, erro: '...'}}}) troca a resposta de um comando.
 // A resposta 'rejeitar' faz o comando falhar (backend caído); window.__forcadas muda isso com a tela aberta.
 // abrir({atrasos: {inicio: 2500}}) segura a resposta; `esperar: false` devolve a tela ainda carregando.
+// abrir({agente: LINUX}) mostra a tela como no Linux.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -220,14 +221,20 @@ async function assentar(pagina) {
     .every(a => a.playState !== 'running' || a.effect.getComputedTiming().iterations === Infinity));
 }
 
+// a tela decide por ele entre a barra (Windows) e a linha de luz (Linux); fixo para o roteiro valer em qualquer máquina
+const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36';
+const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15';
+
 async function abrir({
   tema = 'claro', largura = LARGURA, altura = ALTURA, dados = {}, respostas = {}, atrasos = {}, esperar = true,
+  agente = WINDOWS,
 } = {}) {
   const navegador = await chromium.launch();
   try {
     const pagina = await navegador.newPage({
       viewport: {width: largura, height: altura}, deviceScaleFactor: 2,
       colorScheme: tema === 'escuro' ? 'dark' : 'light', locale: 'pt-BR', timezoneId: 'America/Sao_Paulo',
+      userAgent: agente,
     });
     const erros = [];
     pagina.on('console', m => { if (m.type() === 'error') erros.push('console: ' + m.text()); });
@@ -328,7 +335,7 @@ async function prints(args) {
   if (problemas.length) process.exitCode = 1;
 }
 
-module.exports = {abrir, abrirAntigo, DADOS};
+module.exports = {abrir, abrirAntigo, DADOS, LINUX};
 
 if (require.main === module) {
   const args = process.argv.slice(2);

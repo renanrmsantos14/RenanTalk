@@ -371,8 +371,9 @@ class Luz:
         estado = {"colado": "done", "nada": "erro"}.get(estado, estado)
         GLib.idle_add(self._definir, estado, ingles)
 
-    def ouviu_voz(self, ouviu: bool) -> None:
-        """Só a barra do Windows avisa "Não ouço sua voz"."""
+    def avisa_silencio(self) -> bool:
+        """Só a barra do Windows avisa "Não ouço sua voz" durante a gravação."""
+        return False
 
     def audio(self, v: float) -> None:
         self.alvo = v

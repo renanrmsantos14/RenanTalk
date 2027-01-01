@@ -14,9 +14,9 @@
 | C4 | "Não ouvi" no celular → Reanalisar manda o mesmo áudio direto para a transcrição | em andamento | o aviso tocável aparece no emulador (Android 14 e 15, claro e escuro); falta tocar com fala real |
 | C5 | "Não ouvi" no PC → áudio, microfone, volume e motivo ficam numa pasta local, com limite de 50 e 30 dias | passou | `test_nao_perder.py` (dados, 50, 30 dias) e prova com FLAC e JSON na pasta |
 | C6 | "Não ouvi" no celular → o mesmo, com botão para compartilhar e para apagar | em andamento | guardar, limites e apagar com teste no CI; falta compartilhar num celular real |
-| C7 | Gravar no PC → a fita corre com a voz, com microfone em uso e tempo; só ruído mostra "Não ouço sua voz" | pendente | — |
-| C8 | Gravar no celular → a fita corre com a voz e o tempo usa o número novo; só ruído avisa | pendente | — |
-| C9 | Enviar → a gravação fica na barra e uma luz a percorre até "Colado" | pendente | — |
+| C7 | Gravar no PC → as barras correm com a voz, com microfone em uso e tempo; só ruído mostra "Não ouço sua voz" | pendente | — |
+| C8 | Gravar no celular → as barras correm com a voz e o tempo usa o número novo; só ruído avisa | pendente | — |
+| C9 | Enviar → a gravação fica na barra, um brilho a percorre e as próprias barras viram o ✓ de "Colado" | pendente | — |
 | C10 | Cor, posição, liga/desliga e bandeira do inglês continuam valendo no PC | pendente | — |
 | C11 | Ajustes › Som → cada microfone tem nível ao vivo e o CABLE Output aparece como celular | pendente | — |
 

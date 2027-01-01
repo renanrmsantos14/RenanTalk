@@ -17,7 +17,7 @@ Referência visual: `docs/features/ui-console/prints/prototipo.png` (e `prototip
 
 - Azul-luz só no que está ligado ou ativo (seção atual, modificador marcado, interruptor, "hoje", selo SALVO, linha de luz)
   e na ação principal da tela, no máximo uma. Botão comum é tecla, não azul.
-- Aviso e erro nunca usam azul. As cores da luz do ditado (azul, verde, roxo, âmbar) são escolha do usuário e só
+- Aviso e erro nunca usam azul. As cores da barra do ditado (da luz, no Linux) são escolha do usuário e só
   aparecem na prévia dela.
 - Cor só por variável; nada fixo fora da tabela.
 - Contraste: todo texto dá 4,5:1 ou mais sobre fundo, superfície e superfície 2, nos dois temas. Marca que é a
@@ -46,6 +46,16 @@ não foi tocado).
 - "Salva sozinho" não se escreve: o selo SALVO aparece ao gravar.
 - Rótulo mono nomeia o dado (`ESTADO`, `HOJE`, `ÚLTIMO · 14:32 · OUTLOOK`); sem subtítulo que repete o título.
 - Erro e ação sem volta mantêm o texto completo.
+
+## Barra do ditado (Windows)
+Programa próprio (`barra/`); cores, medidas e prazos em `barra/src/contas.rs` e `janela.rs`. No Linux continua a linha de luz.
+- Pílula de 46 px, sempre escura (`#25272D` a `#141519`), por cima de qualquer app, sem tirar o foco. Tamanho 0,85 / 1 / 1,25.
+- Manrope 500 e 600, só nela: 13 px no microfone e no botão, 14 nas mensagens, 15 no tempo.
+- As barras da voz vão de uma cor a outra: azul `#A37AFF`→`#66BFFF`, verde `#2BC4D9`→`#5BE79A`, roxo `#FF7AC6`→`#A78BFA`,
+  âmbar `#FF7A6B`→`#F5B94A`. Certo `#5BE79A`, aviso `#F5B94A`, erro `#FF6B76`, estes dois também no contorno.
+- Assinatura: a gravação congela, um brilho a percorre no envio e as mesmas barras se juntam no ✓ de "Colado".
+- Aviso sempre em texto ("Não ouço sua voz", "Não ouvi sua voz"), com "Reanalisar" quando há áudio guardado. Nunca só a cor.
+- Animações desligadas no Windows: os estados trocam sem movimento.
 
 ## Android
 - Tela do app: marca, `ESTADO` com a leitura ("Pronto." ou o que falta), três selos, os passos que faltam (só o

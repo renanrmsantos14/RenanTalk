@@ -14,5 +14,5 @@ mod pedido;
 
 fn main() {
     #[cfg(windows)]
-    janela::rodar(std::env::args().any(|a| a == "--medir"));
+    janela::rodar();
 }

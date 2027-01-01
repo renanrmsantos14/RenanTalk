@@ -598,7 +598,8 @@ class Ditado(unittest.TestCase):
                 mock.patch.object(d.plat, "bipe", side_effect=lambda *a: ordem.append(("bipe", a))), \
                 mock.patch.object(d, "LUZ"), mock.patch.object(d, "abrir", return_value=fluxo), \
                 mock.patch.object(d, "abrir_wasapi", return_value=None), \
-                mock.patch.object(d.rede, "aquecer"), mock.patch.object(d.fila_volume, "submit"):
+                mock.patch.object(d.rede, "aquecer"), mock.patch.object(d.fila_volume, "submit"), \
+                mock.patch.object(d, "processar"), mock.patch.object(d, "escutar_voz"):
             d.comecar()
             self.assertTrue(d.gravando)
             d.parar()
@@ -621,6 +622,7 @@ class Ditado(unittest.TestCase):
         with mock.patch.object(d.time, "time", lambda: agora[0]), \
                 mock.patch.object(d.ajustes, "ler", return_value={"microfone_pronto": True}), \
                 mock.patch.object(d, "fila_volume"), mock.patch.object(d, "LUZ"), \
+                mock.patch.object(d, "processar"), \
                 mock.patch.object(d.threading, "Timer") as timer, \
                 mock.patch.object(d.plat, "bipe") as bipe:
             d.quadros, d.ultimo_toque, d.travado = [], 0.0, False

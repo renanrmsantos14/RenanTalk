@@ -68,10 +68,9 @@ struct Janela {
     para: f64,
     veloc: f64,
     topo_em: f64,
-    quadros: Option<Vec<(f64, f64)>>, // com --medir: custo do quadro e intervalo desde o anterior, em ms
 }
 
-pub fn rodar(medir: bool) {
+pub fn rodar() {
     let classe: Vec<u16> = "RenanTalkBarra\0".encode_utf16().collect();
     // SAFETY: chamadas Win32 com ponteiros vivos; a janela pertence a esta thread até o fim.
     let hwnd = unsafe {
@@ -103,10 +102,8 @@ pub fn rodar(medir: bool) {
         para: 0.0,
         veloc: 0.0,
         topo_em: 0.0,
-        quadros: medir.then(Vec::new),
     };
     j.laco();
-    j.contar();
 }
 
 /// Lê os pedidos numa thread e os entrega na fila da janela. O ditado fechou (ou caiu): a entrada acaba e a barra sai.
@@ -163,7 +160,6 @@ impl Janela {
                 }
                 let antes = self.agora();
                 self.quadro(antes);
-                let custo = self.agora() - antes;
                 if self.assentada(antes) {
                     MsgWaitForMultipleObjects(0, null(), 0, 50, QS_ALLINPUT); // nada se mexe: o ponteiro acorda antes
                     continue;
@@ -171,10 +167,6 @@ impl Janela {
                 // uma vez por atualização da tela; sem composição (tela apagada, sessão remota) o DwmFlush volta na hora
                 if DwmFlush() < 0 || self.agora() - antes < 0.003 {
                     std::thread::sleep(Duration::from_millis(10));
-                }
-                let intervalo = self.agora() - antes;
-                if let Some(q) = &mut self.quadros {
-                    q.push((custo * 1e3, intervalo * 1e3));
                 }
             }
         }
@@ -340,22 +332,6 @@ impl Janela {
                 SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
             }
         }
-    }
-
-    /// Com --medir, escreve na saída o custo e o ritmo dos quadros.
-    fn contar(&mut self) {
-        let Some(mut q) = self.quadros.take().filter(|q| !q.is_empty()) else { return };
-        let (n, p99) = (q.len(), q.len() * 99 / 100);
-        let total: f64 = q.iter().map(|x| x.1).sum();
-        let medio = q.iter().map(|x| x.0).sum::<f64>() / n as f64;
-        q.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let custo = q[p99].0;
-        q.sort_by(|a, b| a.1.total_cmp(&b.1));
-        println!(
-            "medida: {n} quadros, {:.0} fps, custo médio {medio:.2} ms, p99 {custo:.2} ms, intervalo p99 {:.1} ms",
-            n as f64 * 1e3 / total,
-            q[p99].1
-        );
     }
 }
 

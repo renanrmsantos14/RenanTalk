@@ -479,6 +479,59 @@ class Fluxo(unittest.TestCase):
         self.assertIs(d.pendente, anterior)
         self.assertIn("Reanalisar", str(self.avisos()[1]))
 
+    def test_reanalisar_ocupado_avisa_e_guarda_o_audio(self):
+        d = self.d
+        for ocupado in ("gravando", "reenviando", "reiniciando"):
+            d.nao_ouvido = guardado = mock.MagicMock()
+            setattr(d, ocupado, True)
+            with mock.patch.object(d, "transcrever_e_colar") as enviar:
+                antes = len(self.avisos())
+                d.reanalisar()
+                self.assertTrue(ate(lambda: len(self.avisos()) > antes), ocupado)
+            setattr(d, ocupado, False)
+            self.assertIn("Ainda não dá para reanalisar", str(self.avisos()[-1]))
+            self.assertIs(d.nao_ouvido, guardado)
+            enviar.assert_not_called()
+
+    def escutando(self, ouve):
+        """Uma gravação com a detecção trocada; devolve (sessão, thread). Os prazos são curtos."""
+        d = self.d
+        for p in (mock.patch.object(d, "OUVIR_S", 0.01), mock.patch.object(d, "SO_RUIDO_S", 0.1),
+                  mock.patch.object(d.som, "Escuta", return_value=mock.MagicMock(ouvir=ouve))):
+            p.start()
+            self.addCleanup(p.stop)
+        d.LUZ.ouviu_voz.reset_mock()
+        d.quadros, d.inicio, d.gravando = [b"a", b"b"], time.time(), True
+        t = threading.Thread(target=d.escutar_voz, args=(d.inicio,), daemon=True)
+        t.start()
+        return t
+
+    def test_fala_reconhecida_avisa_a_barra_e_para_de_procurar(self):
+        ouvidos = []
+        t = self.escutando(lambda pcm: ouvidos.append(pcm) or True)
+        t.join(5)
+        self.assertFalse(t.is_alive())
+        self.d.LUZ.ouviu_voz.assert_called_once_with(True)
+        self.assertEqual(ouvidos, [b"ab"])
+
+    def test_so_ruido_avisa_depois_do_prazo_e_a_fala_desfaz(self):
+        d, fala, comeco = self.d, threading.Event(), time.time()
+        t = self.escutando(lambda pcm: fala.is_set())
+        self.assertTrue(ate(lambda: d.LUZ.ouviu_voz.called))
+        self.assertGreaterEqual(time.time() - comeco, 0.1)
+        d.LUZ.ouviu_voz.assert_called_with(False)
+        fala.set()
+        t.join(5)
+        d.LUZ.ouviu_voz.assert_called_with(True)
+
+    def test_sessao_nova_encerra_a_escuta_da_anterior(self):
+        d = self.d
+        t = self.escutando(lambda pcm: False)
+        d.inicio += 1  # outro ditado começou
+        t.join(5)
+        self.assertFalse(t.is_alive())
+        d.LUZ.ouviu_voz.assert_not_called()
+
     def test_reanalisar_sem_nada_avisa(self):
         self.d.reanalisar()
         self.assertTrue(ate(lambda: self.avisos()))
