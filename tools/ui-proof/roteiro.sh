@@ -202,6 +202,8 @@ aviso_na_tela() {
 # falsa, então a Groq recusa: o que se prova é o envio (o log "tempos:" só sai depois dele, com o tamanho do áudio).
 reanalisar() {
   local x1 y1 x2 y2 i envio=""
+  # sem o aviso, a única janela pequena é a bolha: o toque começaria outra gravação
+  if [ "$(pequenas | wc -l)" -lt 2 ]; then falha "sem aviso para tocar em Reanalisar"; return 1; fi
   # a legenda é a janela tocável de cima; a de baixo é a bolha
   read -r x1 y1 x2 y2 _ < <(pequenas | sort -n -k2 | head -n 1)
   adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))

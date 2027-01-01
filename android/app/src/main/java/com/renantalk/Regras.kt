@@ -86,14 +86,15 @@ object Regras {
         /**
          * [amostras] = os próximos 20 ms. Devolve se a gravação está sem voz: true a cada meio segundo enquanto só houver
          * ruído há 2,5 s ou mais; false uma vez, quando acha fala (daí em diante não procura mais: pausa não vira
-         * aviso); null quando não há nada a dizer.
+         * aviso); null quando não há nada a dizer. Antes de 2,5 s não conclui nada: com poucas janelas, os zeros que o
+         * microfone entrega ao abrir passam por fundo, e o ruído que vem depois passaria por voz.
          */
         fun ouvir(amostras: ShortArray, n: Int): Boolean? {
             if (achou) return null
             picos.add((0 until n).maxOfOrNull { abs(amostras[it].toInt()) } ?: 0)
-            if (picos.size % 25 != 0) return null
+            if (picos.size < 125 || picos.size % 25 != 0) return null
             achou = msComVoz(picos) >= FALA_MINIMA_MS
-            return if (achou) false else if (picos.size >= 125) true else null
+            return !achou
         }
     }
 

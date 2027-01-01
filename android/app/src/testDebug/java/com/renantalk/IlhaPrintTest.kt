@@ -1,10 +1,12 @@
 package com.renantalk
 
+import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.View
 import android.view.View.MeasureSpec
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
 import org.junit.Assert.assertEquals
@@ -103,6 +105,9 @@ open class IlhaPrintTest {
         val aba = ilha(IlhaView.Modo.DITAR, aberta = true, ms = 320)
         aba.ancora = (aba.abertaL - aba.pilulaL) / 2f
         aba.repousar()
+        // presa a uma janela: solta, a view guarda o postDelayed que fecha o ✓ e nunca o roda
+        Robolectric.buildActivity(Activity::class.java).setup().get()
+            .addContentView(aba, ViewGroup.LayoutParams(aba.width, aba.height))
         var n = 0
         fun filmar(ms: Int, antes: () -> Unit = {}) = repeat(ms / 32) {
             aba.rodar(32) { antes() }

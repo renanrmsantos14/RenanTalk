@@ -36,7 +36,7 @@ import kotlin.math.abs
 /**
  * O RenanTalk flutua sobre o teclado que estiver aberto (o Gboard, por exemplo):
  * - parado: a bolha do microfone em cima do teclado (arrastável para os lados, a posição fica salva);
- * - gravando: a bolha vira a ilha (✕ · ondas · tempo · ↑) e uma luz contorna a tela, reagindo à voz;
+ * - gravando: a bolha vira a ilha (✕ · barras da voz · tempo · ↑) e uma luz contorna a tela, reagindo à voz;
  * - avisos: uma legenda acima da bolha; nos erros a luz da tela fica vermelha.
  * Segurar = fala e solta para enviar (arrastar para cima cancela); tocar = começa, tocar de novo = envia (✕ cancela).
  * Envio que falha duas vezes deixa o áudio em memória e a legenda vira "toque para reenviar".

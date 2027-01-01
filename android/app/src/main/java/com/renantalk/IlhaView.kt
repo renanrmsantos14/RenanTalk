@@ -45,6 +45,8 @@ class IlhaView(contexto: Context) : View(contexto) {
     private var visAnterior = 1f
     private var tAnterior = 0f
     private var trocouEm = 0L
+    /** No ✓ são as mesmas barras do envio: elas saem de onde estão, sem troca cruzada. */
+    private val mesmasBarras get() = anterior == Modo.ESCREVENDO && modo == Modo.OK
     private val fecharOk = Runnable { if (modo == Modo.OK) definir(Modo.DITAR) }
     @Volatile private var alvo = 0f
     private var nivel = 0f
@@ -173,7 +175,7 @@ class IlhaView(contexto: Context) : View(contexto) {
         val agora = SystemClock.uptimeMillis()
         // o que sai parte de onde estava (opacidade, escala e giro), sem pular para "inteiro"
         tAnterior = (agora - trocouEm) / 1000f
-        visAnterior = entrada(tAnterior)
+        visAnterior = if (mesmasBarras) 1f else entrada(tAnterior)
         anterior = modo
         modo = novo
         trocouEm = agora
@@ -273,8 +275,6 @@ class IlhaView(contexto: Context) : View(contexto) {
         val t = (agora - trocouEm) / 1000f
         // o antigo some rápido; o novo entra logo depois da cápsula começar a mudar
         val sai = 1f - suave((t / 0.12f).coerceIn(0f, 1f))
-        // no ✓ são as mesmas barras do envio: elas saem de onde estão, sem troca cruzada
-        val mesmasBarras = anterior == Modo.ESCREVENDO && modo == Modo.OK
         val aparece = if (mesmasBarras) 1f else entrada(t)
 
         val topo = margem.toFloat()

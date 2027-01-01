@@ -175,6 +175,7 @@ class RegrasTest {
         assertEquals(emptyList<Boolean>(), escutar(2480) { 200 })
         assertEquals(listOf(true), escutar(2500) { 200 })
         assertEquals(listOf(true), escutar(2500) { if (it == 1000) 9000 else 200 }) // um estalo não é fala
+        assertEquals(listOf(true), escutar(2500) { if (it < 60) 0 else 100 }) // zeros do microfone abrindo não são o fundo
     }
 
     @Test fun achouFalaNaoAvisaNaPausa() {
