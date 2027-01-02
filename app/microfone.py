@@ -4,7 +4,9 @@ Protocolo em docs/features/microfone-pc/protocolo.md: pacote "RTM1" | sessão u3
 mono 48 kHz, 480 amostras) + tag; confirmação "RTMA" no máximo 1 por segundo. A voz é tratada em voz.py (ruído,
 clareza, volume) e vai para "CABLE Input"; o Windows a enxerga como o microfone "CABLE Output".
 
-Desligado = nenhum socket aberto e nada pesado importado: cryptography, numpy e sounddevice só entram em `ligar()`.
+Ligado, o PC escuta pedidos do celular (e pode chamá-lo), mas a voz só toca depois do Permitir: quem decide é a
+`controle.Mesa`, e a saída de som só abre quando a voz liberada chega. Desligado = nenhum socket aberto e nada pesado
+importado: cryptography, numpy e sounddevice só entram em `ligar()`.
 
 API para a janela de configurações (processo separado, sem importar este módulo):
 - Ligar/desligar: gravar `"microfone_pc": true|false` em `ajustes.json` (PASTA). O ditado (bandeja) confere a cada
@@ -34,11 +36,13 @@ import threading
 from array import array
 import time
 
+import controle
 from comum import PASTA, log
 
 ARQ_CHAVE_MIC = os.path.join(PASTA, "microfone_chave.txt")
 ARQ_SESSAO = os.path.join(PASTA, "microfone_sessao.txt")  # "sessão seq" aceitos: barra repetição após reiniciar
 ARQ_ESTADO = os.path.join(PASTA, "microfone_estado.json")
+ARQ_CELULAR = os.path.join(PASTA, "microfone_celular.json")  # onde o celular pareado escuta: {"ip", "porta"}
 AJUSTE = "microfone_pc"
 AJUSTE_OUVIR = "microfone_ouvir"
 AJUSTE_OUVIR_SAIDA = "microfone_ouvir_saida"  # nome da saída WASAPI; "" = automática
@@ -57,6 +61,7 @@ MAGICO, MAGICO_ACK = b"RTM1", b"RTMA"
 TAG = 16
 ACK_INTERVALO = 1.0
 RECEBENDO_S = 1.5  # sem pacote aceito por mais que isso: volta a "aguardando"
+SUMIU_S = 10.0  # e por mais que isso o ícone deixa de mostrar "ao vivo"
 DISPOSITIVO = "CABLE Input"
 REDES_LOCAIS = tuple(ipaddress.ip_network(r) for r in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
                                                        "169.254.0.0/16"))
@@ -86,8 +91,9 @@ def _gravar(caminho: str, texto: str) -> None:
 def nova_chave() -> bytes:
     chave = secrets.token_bytes(32)
     _gravar(ARQ_CHAVE_MIC, _b64(chave))
-    with contextlib.suppress(OSError):
-        os.remove(ARQ_SESSAO)
+    for arquivo in (ARQ_SESSAO, ARQ_CELULAR):  # o celular antigo não vale mais
+        with contextlib.suppress(OSError):
+            os.remove(arquivo)
     return chave
 
 
@@ -111,6 +117,21 @@ def ler_sessao() -> tuple[int, int]:
         return max(0, int(partes[0])), int(partes[1]) if len(partes) > 1 else -1
     except (OSError, ValueError, IndexError):
         return 0, -1
+
+
+def ler_celular() -> tuple[str, int] | None:
+    """Onde o celular pareado escuta pedidos, pelo último OI dele."""
+    try:
+        with open(ARQ_CELULAR, encoding="utf-8") as f:
+            d = json.load(f)
+        return str(d["ip"]), int(d["porta"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def gravar_celular(origem) -> None:
+    with contextlib.suppress(OSError):
+        _gravar(ARQ_CELULAR, json.dumps({"ip": origem[0], "porta": origem[1]} if origem else {}))
 
 
 def ip_privado(ip: str) -> bool:
@@ -354,8 +375,9 @@ class Receptor:
     """Socket UDP + Conferidor + Fila numa thread. `saida` e `indice` injetáveis nos testes."""
 
     def __init__(self, chave: bytes, porta: int = PORTA, host: str = "0.0.0.0", saida=None, fila: Fila | None = None,
-                 ao_estado=None, ao_nivel=None) -> None:
+                 ao_estado=None, ao_nivel=None, mesa: controle.Mesa | None = None) -> None:
         self.chave, self.porta, self.host = chave, porta, host
+        self.chave_controle = controle.chave_controle(chave)
         self.ao_nivel = ao_nivel or (lambda nivel: None)
         self.nivel = 0.0
         self.desde = 0.0  # time.time() em que começou a receber
@@ -372,6 +394,10 @@ class Receptor:
         self.aceitos = 0
         self.estado = "desligado"
         self.voz = None  # voz.Voz, criada em iniciar()
+        self.mesa = mesa  # sem mesa (testes), toda sessão autêntica toca
+        self.som_aberto = False
+        self.de_controle = self.de_audio = None  # de onde veio o último pedido e a última voz
+        self.celular = ler_celular()
 
     def _mudar(self, estado: str, detalhe: str = "") -> None:
         if estado != self.estado:
@@ -394,8 +420,8 @@ class Receptor:
         try:
             self.sock.bind((self.host, self.porta))
             self.sock.settimeout(0.5)
-            if self.saida is not None:
-                self.saida.abrir()
+            if self.mesa is None:
+                self._abrir_som()
         except Exception:
             if self.saida is not None:
                 self.saida.fechar()
@@ -421,7 +447,16 @@ class Receptor:
                 continue
             agora = time.monotonic()
             if pacote is not None:
-                self.receber(pacote, origem, agora)
+                if pacote.startswith(controle.MAGICO):
+                    self.receber_controle(pacote, origem)
+                else:
+                    self.receber(pacote, origem, agora)
+            if self.mesa is not None:
+                self.mesa.passo()
+                if agora - self.ultimo_pacote > SUMIU_S:
+                    self.mesa.sumiu()
+                if self.som_aberto and not self.mesa.permitida:
+                    self._fechar_som()
             if self.estado == "recebendo" and agora - self.ultimo_pacote > RECEBENDO_S:
                 self._mudar("aguardando")
                 # sobra da fala antiga não pode tocar quando o celular voltar
@@ -436,6 +471,11 @@ class Receptor:
         pcm = self.conferidor.abrir(pacote)
         if pcm is None:
             return False
+        if self.mesa is not None:
+            self.de_audio = origem
+            self.ultimo_pacote = agora if self.mesa.permitida else self.ultimo_pacote
+            if not self.mesa.voz(self.conferidor.sessao) or not self._abrir_som():
+                return False
         faltam = self.conferidor.seq - seq - 1 if self.aceitos and self.conferidor.sessao == sessao else 0
         for _ in range(faltam if faltam <= PERDA_MAX else 0):
             self._por(self.voz.perdido())
@@ -457,6 +497,53 @@ class Receptor:
                 self.sock.sendto(self.conferidor.confirmacao(), origem)
         return True
 
+    def receber_controle(self, pacote: bytes, origem) -> None:
+        m = controle.abrir(self.chave_controle, pacote)
+        if m is None or self.mesa is None:
+            return
+        if m.tipo == controle.OI:
+            if origem != self.celular:
+                self.celular = origem
+                gravar_celular(origem)
+            return
+        self.de_controle = origem
+        self.mesa.receber(m)
+
+    def enviar_controle(self, tipo: int, ident: bytes, sessao: int, motivo: str = "") -> None:
+        """Pedido do PC vai para onde o celular escuta; resposta, para quem perguntou; parar, para todos eles."""
+        if tipo in (controle.PEDIR, controle.CANCELAR):
+            destinos = {self.celular}
+        elif tipo == controle.PARAR:
+            destinos = {self.de_audio, self.de_controle, self.celular}
+        else:
+            destinos = {self.de_controle}
+        nome = motivo if tipo == controle.RECUSAR else socket.gethostname()
+        pacote = controle.montar(self.chave_controle, controle.Mensagem(tipo, controle.PC, ident, sessao, nome))
+        for destino in destinos - {None}:
+            with contextlib.suppress(OSError, AttributeError):  # rede fora, ou socket já fechado
+                self.sock.sendto(pacote, destino)
+
+    def _abrir_som(self) -> bool:
+        """Na thread do receptor, quando a voz liberada chega (com mesa), ou já no início (sem)."""
+        if self.som_aberto or self.saida is None:
+            return True
+        try:
+            self.saida.abrir()
+        except Exception as e:  # noqa: BLE001 - dispositivo recusou
+            if self.mesa is None:
+                raise
+            log(f"saída do microfone do celular não abriu: {e!r}")
+            self.saida.fechar()
+            self.mesa.parar()
+            return False
+        self.som_aberto = True
+        return True
+
+    def _fechar_som(self) -> None:
+        self.saida.fechar()
+        self.som_aberto = False
+        self.fila.esvaziar()
+
     def _por(self, pcm: bytes) -> None:
         self.fila.por(pcm)
         escuta = self.escuta
@@ -468,6 +555,8 @@ class Receptor:
         _gravar_sessao(self.conferidor.sessao, self.conferidor.seq)
 
     def parar(self) -> None:
+        if self.mesa is not None:
+            self.mesa.parar()  # o celular também desliga
         self.parar_evt.set()
         if self.sock is not None:
             with contextlib.suppress(OSError):
@@ -478,6 +567,7 @@ class Receptor:
             self._salvar_sessao()
         if self.saida is not None:
             self.saida.fechar()
+        self.som_aberto = False
         self.sock = self.thread = None
         self._mudar("desligado")
 
@@ -494,12 +584,16 @@ _escuta: SaidaVBCable | None = None
 _escuta_nome = ""
 _escuta_falhou = -1e9  # monotonic da última falha ao abrir a escuta: tenta de novo só depois de 30 s
 _chave_mtime = None
+_tem_cabo = True
+mostrar = lambda evento, nome: None  # noqa: E731 - o ditado troca pela tela (celular.py)
 _estado = {"estado": "desligado", "detalhe": "", "uri": "", "qr": "", "porta": PORTA, "nivel": 0.0, "desde": 0.0,
            "ouvindo": False}
 
 
 def _publicar(estado: str, detalhe: str = "", uri: str = "", qr: str = "") -> None:
     aberto = estado in ("aguardando", "recebendo")
+    if estado == "aguardando" and not _tem_cabo:
+        estado, detalhe, aberto = "sem_vbcable", LINK_VBCABLE, False
     r = _receptor
     _estado.update(estado=estado, detalhe=detalhe, uri=uri if aberto else "", qr=qr if aberto else "",
                    nivel=round(r.nivel, 3) if r and estado == "recebendo" else 0.0,
@@ -529,16 +623,14 @@ def _mtime(caminho: str):
 
 
 def ligar(porta: int = PORTA) -> str:
-    """Abre o receptor; devolve o estado. Sem VB-CABLE, não abre porta. Já ligado: não faz nada."""
-    global _receptor, _chave_mtime
+    """Abre o receptor; devolve o estado. Sem VB-CABLE ele escuta do mesmo jeito, para dizer o que falta a quem pedir."""
+    global _receptor, _chave_mtime, _tem_cabo
     with _trava:
         if _receptor is not None:
             return _estado["estado"]
         try:
             indice = achar_vbcable()
-            if indice is None:
-                _publicar("sem_vbcable", LINK_VBCABLE)
-                return "sem_vbcable"
+            _tem_cabo = indice is not None
             chave = ler_chave()
             _chave_mtime = _mtime(ARQ_CHAVE_MIC)
             ips = ips_locais()
@@ -548,12 +640,13 @@ def ligar(porta: int = PORTA) -> str:
             uri = uri_pareamento(porta, chave, ips)
             qr = qr_svg(uri)
             fila = Fila()
-            r = Receptor(chave, porta, fila=fila, saida=SaidaVBCable(fila, indice),
-                         ao_estado=lambda e, d="": _publicar(e, d, uri, qr), ao_nivel=_publicar_nivel)
+            mesa = controle.Mesa(lambda *a: r.enviar_controle(*a), lambda *a: mostrar(*a), pode=lambda: indice is not None)
+            r = Receptor(chave, porta, fila=fila, saida=None if indice is None else SaidaVBCable(fila, indice),
+                         ao_estado=lambda e, d="": _publicar(e, d, uri, qr), ao_nivel=_publicar_nivel, mesa=mesa)
             r.iniciar()
             _receptor = r
             log(f"microfone do celular ligado na porta {porta}")
-            return r.estado
+            return _estado["estado"]
         except Exception as e:  # noqa: BLE001 - porta ocupada, cryptography ausente, dispositivo recusou
             log(f"microfone do celular não ligou: {e!r}")
             _publicar("erro", str(e))
@@ -568,7 +661,7 @@ def _atualizar_qr() -> None:
         if r is None or not ips:
             return
         uri = uri_pareamento(r.porta, r.chave, ips)
-        if uri == _estado["uri"]:
+        if uri == _estado["uri"] or _estado["estado"] == "sem_vbcable":
             return
         qr = qr_svg(uri)
         r.ao_estado = lambda e, d="": _publicar(e, d, uri, qr)
@@ -615,6 +708,12 @@ def ouvir(quer: bool, nome_saida: str = "") -> None:
         _salvar_estado()
 
 
+def mesa() -> controle.Mesa | None:
+    """Os pedidos do receptor ligado; None desligado."""
+    r = _receptor
+    return r.mesa if r is not None else None
+
+
 def desligar() -> None:
     global _receptor
     ouvir(False)
@@ -626,11 +725,26 @@ def desligar() -> None:
         _publicar("desligado")
 
 
+def aceitar_pedidos_de_quem_ja_pareou(aj: dict) -> None:
+    """Até a v0.0.65 o ajuste só ficava ligado durante o uso. Agora é ele que deixa o celular chamar o PC: liga uma vez para
+    quem já usou o celular aqui. Quem desligar depois continua desligado (o arquivo do celular já existe)."""
+    if os.path.exists(ARQ_CELULAR):
+        return
+    if not aj.get(AJUSTE) and os.path.exists(ARQ_SESSAO):
+        import ajustes
+
+        ajustes.salvar({AJUSTE: True})
+        log("microfone do celular: pronto para receber pedidos")
+    gravar_celular(None)
+
+
 def acompanhar(ler_ajustes, intervalo: float = 1.0) -> None:
     """Laço do ditado: liga/desliga conforme ajustes[AJUSTE]; chave trocada pela janela reabre o receptor.
 
     Sem VB-CABLE ou com erro, tenta de novo a cada 30 s enquanto o ajuste estiver ligado."""
     _publicar("desligado")  # apaga o estado deixado por uma execução anterior
+    with contextlib.suppress(Exception):
+        aceitar_pedidos_de_quem_ja_pareou(ler_ajustes())
     ultima_tentativa = ultimo_ip = 0.0
     while True:
         with contextlib.suppress(Exception):
@@ -649,7 +763,8 @@ def acompanhar(ler_ajustes, intervalo: float = 1.0) -> None:
                 _atualizar_qr()
             elif not quer and (ligado or _estado["estado"] != "desligado"):
                 desligar()
-            ouvir(quer and bool(aj.get(AJUSTE_OUVIR)), str(aj.get(AJUSTE_OUVIR_SAIDA) or ""))
+            ao_vivo = (m := mesa()) is not None and m.permitida != 0
+            ouvir(quer and ao_vivo and bool(aj.get(AJUSTE_OUVIR)), str(aj.get(AJUSTE_OUVIR_SAIDA) or ""))
         time.sleep(intervalo)
 
 

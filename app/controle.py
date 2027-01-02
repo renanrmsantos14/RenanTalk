@@ -72,7 +72,8 @@ class Mesa:
 
     `enviar(tipo, ident, sessao, nome)` manda ao celular; `mostrar(evento, nome)` conta à tela:
     espera (pedido saiu), confirme (o celular está perguntando), pergunta (o celular pediu), ligando (permitido, falta a voz),
-    ligado, desligado, recusado, cancelado, expirou, nao_achado, sem_voz, sem_cabo.
+    ligado, desligado, sumiu (a voz parou de chegar), recusado, cancelado, expirou, nao_achado, sem_voz, sem_cabo, e fim
+    (a própria pessoa recusou: só sai da tela).
     `pode()` diz se há para onde tocar a voz (VB-CABLE)."""
 
     def __init__(self, enviar, mostrar, pode=lambda: True, relogio=time.monotonic) -> None:
@@ -102,7 +103,7 @@ class Mesa:
             if not sim:
                 self._mandar(RECUSAR)
                 self._encerrar(self.sessao)
-                self._fim("")
+                self._fim("fim")
             elif not self.pode():
                 self._sem_cabo()
             else:
@@ -201,6 +202,13 @@ class Mesa:
                     self._sem_cabo()
             return False
 
+    def sumiu(self) -> None:
+        """A voz parou de chegar sem aviso (Wi-Fi caiu, celular desligou). Se voltar na mesma sessão, não pergunta de novo."""
+        with self.trava:
+            if self.fase == "ligado":
+                self.fase = "livre"
+                self.mostrar("sumiu", self.nome)
+
     def passo(self) -> None:
         """Chamar algumas vezes por segundo: repete o que pode ter se perdido e encerra o que venceu."""
         with self.trava:
@@ -226,6 +234,8 @@ class Mesa:
 
     # ---------- interno ----------
     def _abrir(self, fase: str, ident: bytes, sessao: int, nome: str) -> None:
+        self._encerrar(self.permitida)  # a voz que tinha sumido não volta por cima de um pedido novo
+        self.permitida = 0
         self.fase, self.ident, self.sessao, self.nome = fase, ident, sessao, nome
         self.inicio, self.recebido = self.relogio(), False
         self._visto(ident)
@@ -252,4 +262,4 @@ class Mesa:
 
     def _fim(self, evento: str) -> None:
         self.fase, self.permitida = "livre", 0
-        self.mostrar(evento or "desligado", self.nome)
+        self.mostrar(evento, self.nome)

@@ -1089,6 +1089,9 @@ if __name__ == "__main__":
     threading.Thread(target=som.garantir_vad, daemon=True).start()  # 644 KB na 1ª vez; até lá, detecta voz pelo pico
     threading.Thread(target=offline_cli.garantir, daemon=True).start()  # ~55 MB na 1ª vez: a reserva sem Groq
     if WINDOWS:  # microfone do celular: segue o ajuste "microfone_pc" gravado pela janela
+        import celular
+
+        celular.ligar_tela(LUZ, bandeja)
         threading.Thread(target=microfone.acompanhar, args=(ajustes.ler,), daemon=True).start()
     plat.rodar(comecar, soltar, marcar_outra_tecla, lambda: gravando, colar_ultimo, esquecer,
                lambda: travado)

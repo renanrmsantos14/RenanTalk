@@ -21,7 +21,7 @@ PCM = bytes(range(256)) * 3 + bytes(192)  # 960 bytes
 
 
 def limpar() -> None:
-    for arq in (m.ARQ_CHAVE_MIC, m.ARQ_SESSAO, m.ARQ_ESTADO):
+    for arq in (m.ARQ_CHAVE_MIC, m.ARQ_SESSAO, m.ARQ_ESTADO, m.ARQ_CELULAR):
         if os.path.exists(arq):
             os.remove(arq)
 
@@ -164,12 +164,15 @@ class Leve(unittest.TestCase):
         self.assertEqual(m.achar_vbcable(disp[:3], hostapis), 1)
         self.assertIsNone(m.achar_vbcable(disp[:1], hostapis))
 
-    def test_ligar_sem_vbcable_nao_abre_porta(self):
-        with mock.patch.object(m, "achar_vbcable", return_value=None), mock.patch.object(m.socket, "socket") as s:
-            self.assertEqual(m.ligar(), "sem_vbcable")
-            s.assert_not_called()
-        self.assertIsNone(m._receptor)
+    @unittest.skipUnless(TEM_CRYPTO, "cryptography não instalado (só Windows)")
+    def test_ligar_sem_vbcable_escuta_e_diz_o_que_falta(self):
+        with mock.patch.object(m, "achar_vbcable", return_value=None), mock.patch.object(m, "ips_locais",
+                                                                                         return_value=["192.168.0.2"]):
+            self.assertEqual(m.ligar(porta=0), "sem_vbcable")
+        self.assertFalse(m.mesa().pode())
+        self.assertEqual(m.estado()["qr"], "")
         m.desligar()
+        self.assertIsNone(m.mesa())
         self.assertEqual(m.estado()["estado"], "desligado")
 
 
