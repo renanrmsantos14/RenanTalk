@@ -148,11 +148,26 @@ class Casador:
         """Espera as teclas do atalho serem soltas (ou o limite): colar com Alt/Win apertados vira outro atalho."""
         esperar(lambda: not self.apertadas, limite)
 
+    def so_modificadores(self) -> bool:
+        return self.apertadas <= set(MODIFICADORES)
 
-def colar_ao_soltar(casador: Casador, ao_colar) -> None:
-    """Atalho de colar: espera soltar as teclas (numa thread, para não travar o listener) e só então cola."""
+    def esperar_soltar_comuns(self, limite: float = 2.0) -> bool:
+        """Espera só as teclas que não são modificadores (a repetição do V viraria texto). False se o limite estourou."""
+        return esperar(self.so_modificadores, limite)
+
+
+def colar_ao_soltar(casador: Casador, ao_colar, soltar_modificadores=None) -> None:
+    """Atalho de colar: espera soltar as teclas (numa thread, para não travar o listener) e só então cola.
+
+    Com `soltar_modificadores` (Windows), basta a tecla comum subir: ele solta o Alt/Ctrl/Win que a pessoa ainda segura
+    e cola na hora. Atalho só de modificadores espera todos: o Windows repete o último deles e o apertaria de novo."""
+    tem_comum = not casador.so_modificadores()
+
     def esperar_e_colar() -> None:
-        casador.esperar_soltar()
+        if not (soltar_modificadores and tem_comum):
+            casador.esperar_soltar()
+        elif casador.esperar_soltar_comuns():
+            soltar_modificadores()
         ao_colar()
 
     threading.Thread(target=esperar_e_colar, daemon=True).start()

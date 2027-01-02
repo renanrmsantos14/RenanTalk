@@ -5,6 +5,7 @@ import ctypes
 import os
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from unittest import mock
@@ -76,6 +77,84 @@ class MascaraWin(unittest.TestCase):
         self.ordem.clear()
         self.cb(ev("alt", "up", 56))  # Alt solto milissegundos antes do Win
         self.assertEqual(self.ordem, [("tecla", VK_MASCARA), ("tecla", VK_MASCARA), "parar"])
+
+
+class ColarUltimoComModificadorSegurado(unittest.TestCase):
+    """Alt+V com o Alt ainda segurado: cola assim que o V sobe, sem esperar a pessoa soltar o Alt."""
+    VK_ALT_ESQUERDO = 0xA4
+
+    def setUp(self):
+        ajustes.salvar({"atalho_ditar": "alt+win", "atalho_colar": "alt+v", "atalho_corrigir": "ctrl+win+c"})
+        self.ordem = []
+        self.fisicas = {self.VK_ALT_ESQUERDO}
+        self.gravando = False
+        self.colou = threading.Event()
+        user32 = mock.Mock()
+        user32.GetAsyncKeyState.side_effect = lambda vk: 0x8000 if vk in self.fisicas else 0
+        user32.keybd_event.side_effect = lambda vk, _s, flags, _e: self.ordem.append((vk, flags))
+        p = carregar_plataforma(user32)
+        p.keyboard.is_pressed = lambda _n: True
+        p.keyboard.wait = lambda: None
+        p.keyboard.hook = lambda cb: setattr(self, "cb", cb)
+
+        def ao_colar():
+            self.ordem.append("colar")
+            self.colou.set()
+
+        p.rodar(lambda _r: None, lambda: None, lambda _x: None, lambda: self.gravando, ao_colar)
+        self.cb(ev("alt", "down", 56))
+        self.cb(ev("v", "down", 47))
+        self.ordem.clear()
+
+    def test_solta_o_alt_e_cola_assim_que_o_v_sobe(self):
+        self.cb(ev("v", "up", 47))
+        self.assertTrue(self.colou.wait(0.5), "esperou o Alt ser solto")
+        self.assertEqual(self.ordem, [(VK_MASCARA, 0), (VK_MASCARA, 2), (self.VK_ALT_ESQUERDO, 2), "colar"])
+
+    def test_alt_solto_por_nos_nao_fica_preso_no_casador(self):
+        self.cb(ev("v", "up", 47))
+        self.assertTrue(self.colou.wait(0.5))
+        self.colou.clear()
+        self.cb(ev("v", "down", 47))  # sem novo Alt: é um V comum
+        self.cb(ev("v", "up", 47))
+        self.assertFalse(self.colou.wait(0.2))
+
+    def test_com_o_v_segurado_nao_cola(self):
+        self.assertFalse(self.colou.wait(0.2))  # a repetição do V viraria texto
+        self.assertEqual(self.ordem, [])
+        self.cb(ev("v", "up", 47))
+        self.assertTrue(self.colou.wait(0.5))
+
+    def test_ditado_comecado_na_espera_nao_perde_as_teclas(self):
+        self.gravando = True
+        self.cb(ev("v", "up", 47))
+        self.assertTrue(self.colou.wait(0.5))  # quem recusa durante o ditado é o colar_ultimo
+        self.assertNotIn((self.VK_ALT_ESQUERDO, 2), self.ordem)
+
+    def test_shift_direito_e_solto_como_tecla_estendida(self):
+        self.fisicas = {0xA1}  # sem a flag, o Windows soltaria o Shift esquerdo
+        self.cb(ev("v", "up", 47))
+        self.assertTrue(self.colou.wait(0.5))
+        self.assertIn((0xA1, 1 | 2), self.ordem)
+
+    def test_ditado_abrindo_o_microfone_nao_perde_as_teclas(self):
+        self.cb(ev("v", "up", 47))
+        self.cb(ev("left windows", "down", 91))  # casou alt+win antes da próxima checagem; gravando ainda é False
+        self.assertTrue(self.colou.wait(0.5))
+        self.assertNotIn((self.VK_ALT_ESQUERDO, 2), self.ordem)
+
+    def test_modificador_apertado_por_ultimo_espera_soltar_tudo(self):
+        self.cb(ev("v", "up", 47))
+        self.assertTrue(self.colou.wait(0.5))
+        self.colou.clear()
+        self.ordem.clear()
+        self.cb(ev("v", "down", 47))
+        self.cb(ev("alt", "down", 56))  # o Alt é quem repete: soltá-lo por nós não duraria até o Ctrl+V
+        self.cb(ev("v", "up", 47))
+        self.assertFalse(self.colou.wait(0.2))
+        self.cb(ev("alt", "up", 56))
+        self.assertTrue(self.colou.wait(0.5))
+        self.assertNotIn((self.VK_ALT_ESQUERDO, 2), self.ordem)
 
 
 if __name__ == "__main__":
