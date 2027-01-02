@@ -16,6 +16,7 @@ import android.widget.Toast
 
 /**
  * Atalhos de segurar o ícone do app: liga/desliga o "Microfone do PC" e desliga a acessibilidade.
+ * Também é por aqui que o "Permitir" da pergunta do PC põe o app na frente antes de abrir o microfone.
  * Sem tela: faz a ação, avisa por toast e fecha.
  */
 class AtalhoActivity : Activity() {
@@ -25,6 +26,7 @@ class AtalhoActivity : Activity() {
         when (intent?.action) {
             ACAO_MICROFONE -> microfone()
             ACAO_ACESSIBILIDADE -> acessibilidade()
+            ACAO_PERMITIR -> Pedidos.permitir(this)
         }
         finish()
     }
@@ -36,8 +38,8 @@ class AtalhoActivity : Activity() {
             permissao = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
         )
         when (acao) {
-            MicProtocolo.Atalho.DESLIGAR -> { MicService.desligar(this); avisar("Microfone do PC desligado") }
-            MicProtocolo.Atalho.LIGAR -> { MicService.ligar(this); avisar("Ligando o microfone do PC…") }
+            MicProtocolo.Atalho.DESLIGAR -> { Pedidos.parar(); avisar("Microfone do PC desligado") }
+            MicProtocolo.Atalho.LIGAR -> startActivity(Intent(this, PedidoActivity::class.java))
             // falta parear ou permitir o microfone: a tela do app resolve
             MicProtocolo.Atalho.ABRIR_APP -> startActivity(
                 Intent(this, ConfigActivity::class.java)
@@ -56,6 +58,7 @@ class AtalhoActivity : Activity() {
     private fun avisar(texto: String) = Toast.makeText(applicationContext, texto, Toast.LENGTH_SHORT).show()
 
     companion object {
+        const val ACAO_PERMITIR = "com.renantalk.PERMITIR_PEDIDO"
         private const val ACAO_MICROFONE = "com.renantalk.ATALHO_MICROFONE"
         private const val ACAO_ACESSIBILIDADE = "com.renantalk.ATALHO_ACESSIBILIDADE"
         private const val CINZA = 0xFF64748B.toInt()

@@ -599,8 +599,8 @@ class ConfigActivity : Activity() {
         linha.apoio.visibility = View.VISIBLE
         micSwitch = interruptor("Microfone do PC").apply {
             setOnCheckedChangeListener { _, marcado ->
-                if (marcado == MicService.ligado) return@setOnCheckedChangeListener // só refletindo o serviço
-                if (marcado) ligarMicrofonePc() else MicService.desligar(this@ConfigActivity)
+                if (marcado == Pedidos.emUso) return@setOnCheckedChangeListener // só refletindo o pedido
+                if (marcado) ligarMicrofonePc() else Pedidos.parar()
                 // se o serviço não mudar (permissão, falha ao ligar), volta ao estado real
                 principal.postDelayed({ mostrarMicrofonePc() }, 1000)
             }
@@ -620,7 +620,7 @@ class ConfigActivity : Activity() {
             !pareado -> MicProtocolo.Estado.NAO_PAREADO
             else -> MicService.estado
         }
-        linhaMic.apoio.text = when (estado) {
+        linhaMic.apoio.text = if (Pedidos.aguardando) "Aguardando o PC…" else when (estado) {
             MicProtocolo.Estado.NAO_PAREADO -> "Não pareado"
             MicProtocolo.Estado.DESLIGADO -> "Pareado, desligado"
             MicProtocolo.Estado.CONECTANDO -> "Conectando…"
@@ -629,7 +629,7 @@ class ConfigActivity : Activity() {
         }
         linhaMic.apoio.setTextColor(
             getColor(if (estado == MicProtocolo.Estado.SEM_RESPOSTA) R.color.erro else R.color.apagado))
-        micSwitch.isChecked = MicService.ligado
+        micSwitch.isChecked = Pedidos.emUso
         micSwitch.visibility = if (pareado) View.VISIBLE else View.GONE
     }
 
@@ -638,8 +638,11 @@ class ConfigActivity : Activity() {
             add(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (faltam.isEmpty()) MicService.ligar(this) else requestPermissions(faltam.toTypedArray(), PEDIDO_MICROFONE_PC)
+        if (faltam.isEmpty()) pedirAoPc() else requestPermissions(faltam.toTypedArray(), PEDIDO_MICROFONE_PC)
     }
+
+    /** O PC pergunta antes: o microfone só abre depois do "Permitir" de lá. */
+    private fun pedirAoPc() = startActivity(Intent(this, PedidoActivity::class.java))
 
     /**
      * Atalho do ícone sem PC pareado ou sem permissão: só mostra a linha. Não liga o microfone,
@@ -651,8 +654,10 @@ class ConfigActivity : Activity() {
         abrirNoTopo(linhaMic)
         if (cofre.lerMicrofone().isEmpty()) {
             Toast.makeText(this, "Leia o QR do PC para parear.", Toast.LENGTH_LONG).show()
-        } else if (!MicService.ligado) {
-            Toast.makeText(this, "Ligue o interruptor para usar o microfone no PC.", Toast.LENGTH_LONG).show()
+        } else if (!Pedidos.emUso) {
+            val semPermissao = checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+            Toast.makeText(this, if (semPermissao) "Falta permitir o microfone: ligue o interruptor."
+                else "Ligue o interruptor para usar o microfone no PC.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -660,7 +665,7 @@ class ConfigActivity : Activity() {
     private fun respostaMicrofonePc(permissoes: Array<out String>, resultados: IntArray) {
         if (resultados.isEmpty()) return // pedido interrompido
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            MicService.ligar(this)
+            pedirAoPc()
         } else if (Manifest.permission.RECORD_AUDIO in permissoes &&
             !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
@@ -712,7 +717,7 @@ class ConfigActivity : Activity() {
                 "Só aceite se você acabou de ler o QR no seu computador.")
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Parear") { _, _ ->
-                MicService.desligar(this) // ligado com o pareamento antigo
+                Pedidos.parar() // ligado com o pareamento antigo
                 cofre.salvarMicrofone(uri)
                 concluirPareamento()
             }
@@ -721,6 +726,7 @@ class ConfigActivity : Activity() {
 
     private fun concluirPareamento() {
         Toast.makeText(this, "PC pareado.", Toast.LENGTH_SHORT).show()
+        BolhaService.pareou()
         mostrarMicrofonePc()
         abrirNoTopo(linhaMic)
     }

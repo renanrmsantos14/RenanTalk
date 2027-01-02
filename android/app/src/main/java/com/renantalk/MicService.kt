@@ -31,7 +31,8 @@ import java.net.SocketTimeoutException
 import kotlin.concurrent.thread
 
 /**
- * Envia o microfone ao PC pareado, em primeiro plano (continua com a tela apagada).
+ * Envia o microfone ao PC pareado, em primeiro plano (continua com a tela apagada). Quem libera é [Pedidos]:
+ * sem um "sim" dos dois lados o serviço acaba antes de abrir o microfone.
  * Uma thread grava, cifra e envia; outra recebe as confirmações e atualiza o estado.
  */
 class MicService : Service() {
@@ -44,6 +45,7 @@ class MicService : Service() {
 
     private val principal = Handler(Looper.getMainLooper())
     private var envio: Envio? = null // só a thread principal mexe
+    private var sessao = 0L
     private var cpu: PowerManager.WakeLock? = null
     private var wifi: List<WifiManager.WifiLock> = emptyList()
 
@@ -55,11 +57,16 @@ class MicService : Service() {
             return START_NOT_STICKY
         }
         if (envio != null) return START_NOT_STICKY
+        sessao = Pedidos.liberado()?.sessao ?: 0
         try {
             // precisa vir antes de qualquer saída: o Android exige após startForegroundService
             primeiroPlano()
-            val par = MicProtocolo.ler(Cofre(this).lerMicrofone()) ?: throw IllegalStateException("Leia o QR do PC com a câmera.")
-            iniciar(par)
+            val liberado = Pedidos.liberado()
+            if (liberado == null) { // o PC desligou enquanto o serviço subia
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            iniciar(liberado.par, liberado.sessao)
         } catch (e: Exception) {
             Log.w("RenanTalk", "microfone do PC não ligou", e)
             Toast.makeText(this, "Não consegui ligar o microfone do PC.", Toast.LENGTH_LONG).show()
@@ -70,31 +77,17 @@ class MicService : Service() {
 
     private fun primeiroPlano() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CANAL, "Microfone do PC", NotificationManager.IMPORTANCE_LOW)
+            // a bolinha no ícone do app é o padrão do Android; o canal já criado também tem, então o id não muda
+            NotificationChannel(CANAL, "Microfone do PC", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(true) }
         )
-        val parar = PendingIntent.getService(this, 0, Intent(this, MicService::class.java).setAction(ACAO_PARAR),
-            PendingIntent.FLAG_IMMUTABLE)
-        val abrir = PendingIntent.getActivity(this, 0, Intent(this, ConfigActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val aviso = Notification.Builder(this, CANAL)
-            .setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle("Microfone do PC ligado")
-            .setContentText("A voz deste celular está indo para o PC.")
-            .setContentIntent(abrir)
-            .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Parar", parar).build())
-            .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
-            .build()
+        val aviso = notificacao(this)
         if (Build.VERSION.SDK_INT >= 30) startForeground(AVISO_ID, aviso, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         else startForeground(AVISO_ID, aviso)
     }
 
     @SuppressLint("WakelockTimeout") // fica ligado até o usuário desligar
     @Suppress("DEPRECATION") // HIGH_PERF é o único modo que vale com a tela apagada antes do Android 14
-    private fun iniciar(par: MicProtocolo.Pareamento) {
-        val prefs = getSharedPreferences("microfone", Context.MODE_PRIVATE)
-        val sessao = MicProtocolo.novaSessao(System.currentTimeMillis() / 1000, prefs.getLong(SESSAO, 0))
-        // commit antes de enviar: a sessão nunca pode voltar, mesmo se o app morrer
-        check(prefs.edit().putLong(SESSAO, sessao).commit()) { "sessão não salva" }
+    private fun iniciar(par: MicProtocolo.Pareamento, sessao: Long) {
         val e = Envio(par, sessao)
         envio = e
         cpu = getSystemService(PowerManager::class.java)
@@ -159,14 +152,18 @@ class MicService : Service() {
     }
 
     private fun receber(e: Envio) {
-        val pacote = DatagramPacket(ByteArray(64), 64)
+        val pacote = DatagramPacket(ByteArray(Controle.PACOTE_MAX + 1), Controle.PACOTE_MAX + 1)
+        val chaveControle = Controle.chave(e.par.chave)
         var ultima = 0L
         runCatching { e.socket.soTimeout = 500 }
         while (e.ativo) {
             try {
-                pacote.length = 64
+                pacote.length = pacote.data.size
                 e.socket.receive(pacote)
-                if (MicProtocolo.confirmacao(e.par.chave, e.sessao, pacote.data, pacote.length) != null) {
+                if (Controle.ehControle(pacote.data, pacote.length)) { // o PC mandou parar
+                    Controle.abrir(chaveControle, pacote.data, pacote.length)?.let(Pedidos::chegouPeloAudio)
+                } else if (MicProtocolo.confirmacao(e.par.chave, e.sessao, pacote.data, pacote.length) != null) {
+                    if (ultima == 0L) principal.post { Pedidos.confirmada(e.sessao) }
                     ultima = SystemClock.elapsedRealtime()
                     if (e.destino == null) e.destino = InetSocketAddress(pacote.address, pacote.port)
                 }
@@ -190,6 +187,7 @@ class MicService : Service() {
         ligado = false
         AtalhoActivity.publicar(this)
         mudar(MicProtocolo.Estado.DESLIGADO)
+        Pedidos.servicoParou(sessao)
         super.onDestroy()
     }
 
@@ -197,7 +195,6 @@ class MicService : Service() {
         private const val ACAO_PARAR = "com.renantalk.PARAR_MICROFONE"
         private const val CANAL = "microfone-pc"
         private const val AVISO_ID = 2
-        private const val SESSAO = "sessao"
         private const val VOZ_DSCP = 0xB8 // EF
 
         /** Lidos e escritos só na thread principal (tela e bolha). */
@@ -213,13 +210,32 @@ class MicService : Service() {
             aoMudar?.invoke()
         }
 
-        /** Chamar com o app na frente e RECORD_AUDIO concedida. */
+        /** O aviso fixo de "em uso". */
+        fun notificacao(c: Context): Notification {
+            val parar = PendingIntent.getService(c, 0, Intent(c, MicService::class.java).setAction(ACAO_PARAR),
+                PendingIntent.FLAG_IMMUTABLE)
+            val abrir = PendingIntent.getActivity(c, 0, Intent(c, ConfigActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            return Notification.Builder(c, CANAL)
+                .setSmallIcon(R.drawable.ic_mic)
+                .setColor(c.getColor(R.color.certo)) // verde só para "ao vivo"
+                .setContentTitle("Microfone do PC ligado")
+                .setContentText("Sua voz está indo para o PC")
+                .setContentIntent(abrir)
+                .setOngoing(true)
+                .addAction(Notification.Action.Builder(null, "Parar", parar).build())
+                .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
+                .build()
+        }
+
+        /** Só [Pedidos] chama, depois do sim, com o app na frente e RECORD_AUDIO concedida. */
         fun ligar(contexto: Context) {
             contexto.startForegroundService(Intent(contexto, MicService::class.java))
         }
 
+        /** Só [Pedidos] chama; as telas usam [Pedidos.parar], que avisa o PC. */
         fun desligar(contexto: Context) {
-            contexto.stopService(Intent(contexto, MicService::class.java))
+            // ainda subindo: pará-lo antes do startForeground derruba o app; ele mesmo confere e acaba
+            if (ligado) contexto.stopService(Intent(contexto, MicService::class.java))
         }
     }
 }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Looper
 import android.provider.Settings
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
@@ -15,6 +16,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.Duration
 
 /** A tela inteira do app, na altura do conteúdo (sem cortar no tamanho do celular). */
 @RunWith(RobolectricTestRunner::class)
@@ -40,6 +42,25 @@ open class ConfigPrintTest {
         app.getSharedPreferences(BolhaService.PREFS, 0).edit()
             .putStringSet(BolhaService.ESCONDIDOS, setOf("com.banco.exemplo", "com.jogo.exemplo")).commit()
         print("tudo-pronto")
+    }
+
+    /** Microfone indo para o PC: interruptor aceso e a linha "Conectado". */
+    @Test fun microfoneEmUso() {
+        ChaveiroFalso.instalar()
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        Cofre(app).salvar("gsk_teste_print_1234")
+        Cofre(app).salvarMicrofone("renantalk://mic?h=10.255.255.1&k=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8")
+        val estado = MicService::class.java.getDeclaredField("estado").apply { isAccessible = true }
+        try {
+            check(Pedidos.pedir(app))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3500)) // sem resposta: transmite como PC antigo
+            check(Pedidos.emUso && !Pedidos.aguardando)
+            estado.set(null, MicProtocolo.Estado.CONECTADO)
+            print("microfone-em-uso")
+        } finally {
+            estado.set(null, MicProtocolo.Estado.DESLIGADO)
+            Pedidos.parar()
+        }
     }
 
     private fun print(nome: String) {

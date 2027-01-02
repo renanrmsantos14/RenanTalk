@@ -75,6 +75,13 @@ Programa próprio (`barra/`); cores, medidas e prazos em `barra/src/contas.rs` e
   a pílula "Ditar" cai a 45% e o celular vibra; sem azul nem vermelho, porque esconder não é erro nem ação principal.
   Ao soltar, recado neutro "Escondido neste app · Desfazer", tocável por 10 s.
 
+- Pedido de microfone (PC ↔ celular): um cartão no alto da tela, abaixo da barra de status (canto 22, `superficie` com contorno, 8 dp da
+  borda, até 420 dp de largura), em Manrope: título 16/600, apoio 13,5/500 apagado, botões de 48 dp lado a lado (Recusar neutro, Permitir azul).
+  O mesmo cartão é a pergunta, a espera ("Aguardando o PC", com Cancelar) e o desfecho, que some em 3 s. Entra em 200 ms; recusado,
+  sai em 140; aceito, encolhe em 420 ms na direção do microfone da barra de status: o pedido vira o sinal de "em uso".
+  Bloqueado ou no meio de um ditado, a pergunta é notificação com os mesmos textos, sem som. Toque nos primeiros 0,5 s não conta.
+- Microfone em uso: notificação fixa com Parar, ícone na barra de status e bolinha no ícone do app; verde (`certo`) só aqui.
+
 ## Organização da janela
 Início · Histórico · Palavras (vocabulário, suas regras, comandos falados) · Escrita · Atalhos ·
 Ajustes (Som, Aparência, Celular, Chave, Sobre).
