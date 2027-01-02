@@ -12,14 +12,14 @@
 | C3 | Botão direito no ícone do PC → "Usar microfone do celular" → o celular pergunta por cima do app aberto | pendente | — |
 | C4 | Permitir no celular → o microfone liga e a voz chega ao PC | pendente | — |
 | C5 | Celular bloqueado → o pedido do PC vira notificação com Permitir e Recusar | pendente | — |
-| C6 | Recusar, cancelar ou 30 s sem resposta → nada liga, o pedido some nos dois e quem pediu é avisado | pendente | — |
-| C7 | Parar em um lado → o outro desliga em até 2 s e as duas marcas somem | pendente | — |
-| C8 | Em uso no PC → bolinha no ícone, "Celular ao vivo" na dica e "Parar microfone do celular" no menu | pendente | — |
+| C6 | Recusar, cancelar ou 30 s sem resposta → nada liga, o pedido some nos dois e quem pediu é avisado | em andamento | tests/test_controle.py |
+| C7 | Parar em um lado → o outro desliga em até 2 s e as duas marcas somem | em andamento | tests/test_controle.py |
+| C8 | Em uso no PC → bolinha no ícone, "Celular ao vivo" na dica e "Parar microfone do celular" no menu | em andamento | tests/test_controle.py |
 | C9 | Em uso no celular → notificação fixa com Parar, ícone na barra de status e bolinha no ícone (se a tela inicial mostrar) | pendente | — |
-| C10 | Celular fora do Wi-Fi ou sem acessibilidade → em 5 s o PC diz "Celular não encontrado" | pendente | — |
-| C11 | Pacote com chave errada, repetido ou resposta a pedido que não existe → ignorado | pendente | — |
-| C12 | Áudio de sessão não permitida (app antigo do celular) → não toca; o PC pergunta antes | pendente | — |
-| C13 | Sem VB-CABLE → o PC avisa o que falta e o celular não fica transmitindo | pendente | — |
+| C10 | Celular fora do Wi-Fi ou sem acessibilidade → em 5 s o PC diz "Celular não encontrado" | em andamento | tests/test_controle.py |
+| C11 | Pacote com chave errada, repetido ou resposta a pedido que não existe → ignorado | em andamento | tests/test_controle.py |
+| C12 | Áudio de sessão não permitida (app antigo do celular) → não toca; o PC pergunta antes | em andamento | tests/test_controle.py |
+| C13 | Sem VB-CABLE → o PC avisa o que falta e o celular não fica transmitindo | em andamento | tests/test_controle.py |
 
 ## Protocolo de controle
 - Mesmo UDP do áudio no PC (47800); no celular, porta 47801, aberta pelo serviço da bolha.

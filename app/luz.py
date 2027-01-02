@@ -73,7 +73,8 @@ class Luz:
     def _por_celular(self) -> None:
         cfg = ajustes.ler()["luz"]
         estado, texto = self.do_celular
-        self.pedidos.put(("estado", estado, 0, int(estado != "recado"), cfg["cor"], cfg["espessura"], cfg["posicao"], "", texto))
+        self.pedidos.put(("estado", estado, 0, 0, cfg["cor"], cfg["espessura"], cfg["posicao"],
+                          ajustes.nome_curto(""), texto))
         if estado == "recado":  # some sozinho; não volta depois do próximo ditado
             self.do_celular = None
 
