@@ -1205,7 +1205,7 @@ mod testes {
 
     #[test]
     fn atalho_desligado_guarda_a_combinacao_e_libera_as_teclas() {
-        let mut a = mapa(json!({"atalho_ditar": "alt+win", "atalho_corrigir": "alt+win+c", "atalhos_desligados": ["atalho_corrigir", "atalho_ditar", "x"]}));
+        let mut a = mapa(json!({"atalho_ditar": "alt+win", "atalho_colar": "ctrl+alt+v", "atalho_corrigir": "alt+win+c", "atalhos_desligados": ["atalho_corrigir", "atalho_ditar", "x"]}));
         normalizar_atalhos(&mut a);
         assert_eq!(a["atalhos_desligados"], json!(["atalho_corrigir"])); // ditar não desliga
         assert_eq!((a["atalho_ditar"].as_str(), a["atalho_corrigir"].as_str()), (Some("alt+win"), Some("alt+win+c")));
@@ -1225,7 +1225,7 @@ mod testes {
 
     #[test]
     fn religar_em_conflito_continua_desligado() {
-        let mut a = mapa(json!({"atalho_ditar": "alt+win", "atalho_corrigir": "alt+win+c", "atalhos_desligados": ["atalho_corrigir"]}));
+        let mut a = mapa(json!({"atalho_ditar": "alt+win", "atalho_colar": "ctrl+alt+v", "atalho_corrigir": "alt+win+c", "atalhos_desligados": ["atalho_corrigir"]}));
         let r = aplicar_atalhos(&mut a, &mapa(json!({"atalhos_desligados": []}))).unwrap();
         assert_eq!((r.atalho, r.conflito, &a["atalhos_desligados"]), ("atalho_corrigir", Some("atalho_ditar"), &json!(["atalho_corrigir"])));
         // com outra combinação liga na hora
