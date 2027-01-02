@@ -63,8 +63,8 @@ Programa próprio (`barra/`); cores, medidas e prazos em `barra/src/contas.rs` e
 
 ## Android
 - Tela do app: marca, `ESTADO` com a leitura ("Pronto." ou o que falta), três selos, os passos que faltam (só o
-  primeiro em azul), o campo de teste com a pílula "Ditar" e seis linhas que abrem ali mesmo, uma por vez
-  (Microfone do PC, Vocabulário, Chave Groq, Acessibilidade, Apps sem a aba, Atualização). O valor de cada ajuste fica na própria linha.
+  primeiro em azul), o campo de teste com a pílula "Ditar" e oito linhas que abrem ali mesmo, uma por vez
+  (Microfone do PC, Vocabulário, Chave Groq, Modelo offline, Acessibilidade, Apps sem a aba, Áudios não ouvidos, Atualização). O valor de cada ajuste fica na própria linha.
 - Ilha: parada é a pílula "Ditar" (microfone azul); gravando cresce com ✕, as barras da voz, o tempo e ↑ azul, com
   contorno e halo azuis. Opaca, no tema do celular.
 - Barras, acender no envio e selo do ✓ de "Colado": os mesmos da barra do Windows, em azul (`Barras.kt` repete `barra/src/contas.rs`; mudou uma, muda a outra).

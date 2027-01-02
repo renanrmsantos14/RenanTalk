@@ -1,0 +1,41 @@
+name: Motor offline
+
+# Ditado sem internet do Android (android/motor): testes em Rust e medição de acerto e velocidade em 150 frases reais
+# em português (FLEURS, Google, CC BY 4.0), sem vocabulário, com os termos padrão do app e com os nomes próprios das
+# frases. O resultado sai no resumo da execução. A velocidade é a do runner, não a de um celular.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['android/motor/**', 'tools/medir-offline/**', '.github/workflows/motor.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Travar versões
+        working-directory: android/motor
+        run: |
+          [ -f Cargo.lock ] || cargo generate-lockfile
+          echo "LOCK<<FIM"; cat Cargo.lock; echo FIM
+      - name: Testes do motor
+        working-directory: android/motor
+        run: cargo test --release
+      - name: Baixar modelo e frases
+        run: |
+          mkdir -p /tmp/m && cd /tmp/m
+          origem=$(grep -o 'https://huggingface.co/TelegramMessenger[^"]*' "$GITHUB_WORKSPACE/android/app/src/main/java/com/renantalk/Offline.kt")
+          for f in en-es-it-pt.tzf silero_vad.onnx; do curl -fsSL --retry 3 "$origem/$f.gz" | gunzip > "$f"; done
+          fleurs=https://huggingface.co/datasets/google/fleurs/resolve/main/data/pt_br
+          curl -fsSL --retry 3 "$fleurs/dev.tsv" -o frases.tsv
+          curl -fsSL --retry 3 "$fleurs/audio/dev.tar.gz" | tar -xz
+      - name: Medir
+        run: |
+          set -o pipefail
+          (cd android/motor && cargo build --release --example medir)
+          python3 tools/medir-offline/medir.py android/motor/target/release/examples/medir /tmp/m 150 | tee -a "$GITHUB_STEP_SUMMARY"

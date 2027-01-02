@@ -634,7 +634,9 @@ class BolhaService : AccessibilityService() {
         aba.definir(IlhaView.Modo.ESCREVENDO)
         vibrar()
         val chave = Cofre(this).ler()
-        val prompt = Vocabulario(this).prompt()
+        val vocabulario = Vocabulario(this)
+        val prompt = vocabulario.prompt()
+        val offline = Offline.pronto(this)
         fundo.execute {
             val t0 = SystemClock.elapsedRealtime()
             val flac = Flac.codificar(pcm) // null em qualquer falha: segue com WAV como antes
@@ -642,13 +644,18 @@ class BolhaService : AccessibilityService() {
             var formato = "wav"
             var tamanho = 0
             val resultado = runCatching {
-                Regras.comTentativas(flac != null, cancelado = { id != pedido }, esperar = { Thread.sleep(PAUSA_MS) }) { comFlac ->
+                Regras.comTentativas(flac != null, cancelado = { id != pedido }, esperar = { Thread.sleep(PAUSA_MS) },
+                    desistir = { offline && Regras.semRede(it) }) { comFlac ->
                     val bytes = if (comFlac) flac!! else Regras.wav(pcm)
                     formato = if (comFlac) "flac" else "wav"
                     tamanho = bytes.size
                     val (nome, mime) = Regras.nomeEMime(comFlac)
-                    Groq.transcrever(chave, bytes, nome, mime, prompt, reanalise != null)
+                    Groq.transcrever(chave, bytes, nome, mime, prompt, reanalise != null,
+                        if (offline) CONEXAO_COM_RESERVA_MS else CONEXAO_MS)
                 }
+            }.recoverCatching { erro ->
+                if (id != pedido) throw erro // cancelado: não gasta bateria
+                Regras.reserva(erro, offline) { Offline.transcrever(this, pcm, vocabulario.ler()) }.also { formato = "offline" }
             }
             val t2 = SystemClock.elapsedRealtime()
             if (reanalise != null) resultado.onSuccess {
@@ -801,6 +808,8 @@ class BolhaService : AccessibilityService() {
         private const val REENVIO_MS = 10_000L
         private const val VALIDADE_MS = 5 * 60_000L // do áudio que espera reenvio
         private const val IGNORAR_MS = 600L // começo do "Escrevendo…" em que o toque não cancela
+        private const val CONEXAO_MS = 10_000
+        private const val CONEXAO_COM_RESERVA_MS = 4_000 // com o modelo offline pronto, não vale esperar sinal ruim
         private const val PAUSA_MS = 500L // antes da nova tentativa de envio
         private const val AVISO_SENHA = "Campo de senha: o RenanTalk não dita aqui."
         private const val CANCELAR_DP = 72

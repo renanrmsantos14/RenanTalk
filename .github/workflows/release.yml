@@ -209,6 +209,14 @@ jobs:
             }
           }
           FIM
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            android/motor/target
+          key: motor-${{ hashFiles('android/motor/**/*.rs', 'android/motor/Cargo.*', 'android/motor/compilar.sh') }}
+      - name: Motor do ditado sem internet (Rust)
+        run: bash android/motor/compilar.sh
       - name: Testar e compilar (PR)
         if: github.event_name == 'pull_request'
         working-directory: android

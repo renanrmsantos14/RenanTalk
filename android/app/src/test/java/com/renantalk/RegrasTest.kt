@@ -116,6 +116,34 @@ class RegrasTest {
         assertEquals(1, pedidos)
     }
 
+    @Test fun semRedeNaoRepeteQuandoHaModeloOffline() {
+        var pedidos = 0
+        runCatching {
+            Regras.comTentativas<String>(true, desistir = { Regras.semRede(it) }) { pedidos++; throw java.net.UnknownHostException() }
+        }
+        assertEquals(1, pedidos)
+        // conexão antiga que caiu não é falta de rede: vale repetir na Groq
+        pedidos = 0
+        runCatching {
+            Regras.comTentativas<String>(true, desistir = { Regras.semRede(it) }) { pedidos++; throw IOException() }
+        }
+        assertEquals(2, pedidos)
+    }
+
+    @Test fun reservaCobreRedeECotaMasNaoChave() {
+        fun tentar(erro: Throwable, pronto: Boolean = true, texto: () -> String = { "oi" }) =
+            runCatching { Regras.reserva(erro, pronto, texto) }
+        assertEquals("oi", tentar(IOException()).getOrNull())
+        assertEquals("oi", tentar(Groq.Erro(429, "cota")).getOrNull())
+        assertEquals("oi", tentar(Groq.Erro(503, "fora")).getOrNull())
+        val chave = Groq.Erro(401, "chave")
+        assertEquals(chave, tentar(chave).exceptionOrNull())
+        val rede = IOException("rede")
+        assertEquals(rede, tentar(rede, pronto = false).exceptionOrNull())
+        assertEquals(rede, tentar(rede) { "" }.exceptionOrNull())
+        assertEquals(rede, tentar(rede) { error("motor quebrou") }.exceptionOrNull())
+    }
+
     @Test fun promptIgualAoDesktop() =
         assertEquals("Betinhos, Dataverse.", Regras.promptVocabulario(listOf("Betinhos", "Dataverse")))
 

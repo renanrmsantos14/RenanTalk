@@ -2,6 +2,10 @@ package com.renantalk
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
@@ -176,14 +180,33 @@ object Regras {
     /** Falha que pode passar sozinha: rede (IOException) ou erro 5xx da Groq. */
     fun tentarDeNovo(erro: IOException): Boolean = erro !is Groq.Erro || erro.codigo >= 500
 
+    /** Sem caminho até a Groq: com o modelo offline pronto, repetir só atrasaria. */
+    fun semRede(erro: IOException): Boolean = erro is UnknownHostException || erro is ConnectException ||
+        erro is NoRouteToHostException || erro is SocketTimeoutException
+
+    /** O modelo do celular cobre falta de rede, de cota (429) e a Groq fora do ar; chave recusada, não: esconderia o problema. */
+    fun valeOffline(erro: Throwable): Boolean =
+        erro is IOException && (erro !is Groq.Erro || erro.codigo == 429 || erro.codigo >= 500)
+
+    /**
+     * O texto do modelo do celular quando a Groq falhou. Se ele não cobre a falha, quebrou ou não ouviu nada (erra em
+     * fala muito curta), vale o erro da Groq: o áudio fica guardado para reenviar.
+     */
+    fun reserva(erro: Throwable, pronto: Boolean, transcrever: () -> String): String {
+        if (!pronto || !valeOffline(erro)) throw erro
+        val texto = runCatching(transcrever).getOrElse { erro.addSuppressed(it); throw erro }
+        return if (semFala(texto)) throw erro else texto
+    }
+
     /**
      * Envia com até uma nova tentativa em falha passageira; FLAC recusado (400/415) volta em WAV.
-     * enviar recebe true para mandar FLAC. Cancelado, não tenta mais nada.
+     * enviar recebe true para mandar FLAC. Cancelado, não tenta mais nada. `desistir`: falha que não vale repetir.
      */
     fun <T> comTentativas(
         comFlac: Boolean,
         cancelado: () -> Boolean = { false },
         esperar: () -> Unit = {},
+        desistir: (IOException) -> Boolean = { false },
         enviar: (Boolean) -> T,
     ): T {
         var flac = comFlac
@@ -194,7 +217,7 @@ object Regras {
             } catch (e: IOException) {
                 if (cancelado()) throw e
                 if (e is Groq.Erro && reenviarEmWav(flac, e.codigo)) flac = false
-                else if (!repetiu && tentarDeNovo(e)) { repetiu = true; esperar() }
+                else if (!repetiu && tentarDeNovo(e) && !desistir(e)) { repetiu = true; esperar() }
                 else throw e
             }
         }

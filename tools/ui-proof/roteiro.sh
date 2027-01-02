@@ -35,6 +35,8 @@ MIC_PAREADO=("Microfone do PC" "Pareado, desligado" "Ler QR do PC")
 ATUALIZACAO=("Atualização" "Versão instalada: v9999.0.0 · dev" "Procurar atualização")
 ESCONDIDOS_VAZIO=("Apps sem a aba" "Nenhum app escondido.")
 ESCONDIDOS_UM=("Apps sem a aba" "1 app")
+OFFLINE_SEM=("Modelo offline" "Não baixado" "Baixar (34 MB)")
+OFFLINE_COM=("Modelo offline" "Pronto" "Apagar (39 MB)")
 PILULA="Ditar" # a pílula do campo de teste: abre o teclado
 
 # ---------- ferramentas ----------
@@ -137,6 +139,29 @@ tela_inteira() {
   linha "11a-apps-sem-aba-vazio" "${ESCONDIDOS_VAZIO[@]}"
   prova --es esconder com.android.settings
   linha "11b-apps-sem-aba-um" "${ESCONDIDOS_UM[@]}"
+}
+
+# baixa o modelo de verdade e transcreve, no Android do emulador e sem rede, um áudio em português
+offline() {
+  local i ouvido
+  linha "11c-offline-nao-baixado" "${OFFLINE_SEM[@]}"
+  toque "Baixar (34 MB)" 0
+  print "11d-offline-baixando" 0
+  for i in $(seq 30); do alvo "Apagar (39 MB)" >/dev/null && break; sleep 2; done
+  confere "${OFFLINE_COM[@]}"
+  print "11e-offline-pronto"
+  adb push android/motor/testes/amazonas.wav /data/local/tmp/ >/dev/null
+  adb shell "cat /data/local/tmp/amazonas.wav | run-as $PKG sh -c 'mkdir -p files; cat > files/amazonas.wav'"
+  adb shell cmd connectivity airplane-mode enable
+  adb logcat -c
+  adb shell am broadcast -n "$PKG/com.renantalk.ProvaChave" --es transcrever amazonas.wav >/dev/null
+  for i in $(seq 30); do
+    ouvido=$(adb logcat -d -s RenanTalk | grep -o "prova offline: .*")
+    [ "$(grep -c . <<< "$ouvido")" -ge 2 ] && break; sleep 1
+  done
+  adb shell cmd connectivity airplane-mode disable
+  if grep -qi "rio mais largo da terra" <<< "$ouvido"; then nota "ok: transcreveu sem rede: $ouvido"
+  else diagnostico; falha "não transcreveu sem rede: ${ouvido:-nada no log}"; fi
 }
 
 # com a linha Vocabulário aberta: digita com o teclado na tela (o campo e o botão têm de ficar acima dele)
@@ -282,6 +307,7 @@ recem_instalado
 liberado
 prova --es chave "$CHAVE_FALSA"
 tela_inteira
+offline
 parear
 teclado_e_bolha
 folga

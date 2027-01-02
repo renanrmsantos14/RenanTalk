@@ -52,6 +52,7 @@ class ConfigActivity : Activity() {
     private lateinit var linhaMic: Linha
     private lateinit var linhaVocab: Linha
     private lateinit var linhaChave: Linha
+    private lateinit var linhaOffline: Linha
     private lateinit var linhaAcess: Linha
     private lateinit var acoesNaoOuvidos: Fluxo
     private lateinit var linhaEscondidos: Linha
@@ -60,6 +61,8 @@ class ConfigActivity : Activity() {
     private lateinit var linhas: List<Linha>
     private lateinit var chaveCampo: EditText
     private lateinit var chaveStatus: TextView
+    private lateinit var offlineErro: TextView
+    private lateinit var offlineBotao: Button
     private lateinit var listaVocab: Fluxo
     private lateinit var contador: TextView
     private lateinit var listaEscondidos: Fluxo
@@ -95,6 +98,8 @@ class ConfigActivity : Activity() {
         montarVocabulario(linhaVocab)
         linhaChave = Linha(this, "Chave Groq", ::alternar)
         montarChave(linhaChave)
+        linhaOffline = Linha(this, "Modelo offline", ::alternar)
+        montarOffline(linhaOffline)
         linhaAcess = Linha(this, "Acessibilidade", ::alternar)
         montarAcessibilidade(linhaAcess)
         linhaEscondidos = Linha(this, "Apps sem a aba", ::alternar)
@@ -103,10 +108,11 @@ class ConfigActivity : Activity() {
         montarNaoOuvidos(linhaNaoOuvidos)
         linhaAtualizacao = Linha(this, "Atualização", ::alternar)
         montarAtualizacao(linhaAtualizacao)
-        linhas = listOf(linhaMic, linhaVocab, linhaChave, linhaAcess, linhaEscondidos, linhaNaoOuvidos, linhaAtualizacao)
+        linhas = listOf(linhaMic, linhaVocab, linhaChave, linhaOffline, linhaAcess, linhaEscondidos,
+            linhaNaoOuvidos, linhaAtualizacao)
         coluna.addView(filete().apply { (layoutParams as LinearLayout.LayoutParams).topMargin = px(20) })
         linhas.forEach { coluna.addView(it) }
-        coluna.addView(texto("O áudio de cada ditado vai só para a Groq transcrever. Só os áudios em que o app não ouviu voz ficam guardados, neste celular. " +
+        coluna.addView(texto("O áudio de cada ditado vai só para a Groq transcrever, ou nem sai do celular quando o modelo offline entra. Só os áudios em que o app não ouviu voz ficam guardados, neste celular. " +
             "A chave fica cifrada pelo Android Keystore e não sai do celular.", 12f, R.color.apagado)
             .apply { setPadding(0, px(16), 0, 0) })
         rolagem = ScrollView(this).apply { addView(coluna); isFillViewport = true }
@@ -147,10 +153,13 @@ class ConfigActivity : Activity() {
         mostrarNaoOuvidos()
         MicService.aoMudar = { mostrarMicrofonePc() }
         mostrarMicrofonePc()
+        Offline.aoMudar = { mostrarOffline(it) }
+        mostrarOffline()
     }
 
     override fun onPause() {
         MicService.aoMudar = null
+        Offline.aoMudar = null
         super.onPause()
     }
 
@@ -424,6 +433,41 @@ class ConfigActivity : Activity() {
         linhaChave.valor.text = if (chave.isEmpty()) "Nenhuma" else "…${chave.takeLast(4)}"
         linhaChave.valor.contentDescription =
             if (chave.isEmpty()) "nenhuma chave salva" else "chave salva, termina em ${chave.takeLast(4)}"
+    }
+
+    // ---------- modelo offline ----------
+
+    private fun montarOffline(linha: Linha) {
+        linha.bloco.addView(apoio("Sem internet ou sem cota da Groq, o ditado é transcrito no próprio celular. " +
+            "Só em português, e erra mais que a Groq."))
+        offlineErro = texto("", 13f, R.color.erro).apply { setPadding(0, 0, 0, px(8)) }
+        linha.bloco.addView(offlineErro)
+        offlineBotao = tecla("") {
+            when {
+                Offline.progresso != null -> Offline.cancelar()
+                Offline.baixado(this) -> Offline.apagar(this)
+                else -> Offline.baixar(this)
+            }
+        }
+        linha.bloco.addView(offlineBotao, LinearLayout.LayoutParams(-2, -2)) // o onResume preenche
+    }
+
+    private fun mostrarOffline(erro: String? = null) {
+        val progresso = Offline.progresso
+        val baixado = Offline.baixado(this)
+        linhaOffline.valor.text = when {
+            progresso != null -> "Baixando $progresso%"
+            baixado -> "Pronto"
+            else -> "Não baixado"
+        }
+        offlineBotao.text = when {
+            progresso != null -> "Cancelar"
+            baixado -> "Apagar (${Offline.DISCO_MB} MB)"
+            else -> "Baixar (${Offline.BAIXA_MB} MB)"
+        }
+        offlineErro.text = erro
+        offlineErro.visibility = if (erro == null) View.GONE else View.VISIBLE
+        if (erro != null) avisarSeFechada(linhaOffline, erro)
     }
 
     // ---------- vocabulário ----------
