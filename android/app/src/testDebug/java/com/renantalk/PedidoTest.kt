@@ -20,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import java.time.Duration
 
 /** Onde a pergunta do PC aparece e o que não pode abrir o microfone. */
@@ -75,6 +76,45 @@ class PedidoTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
         botao.performClick()
         assertEquals(1, permitiu)
+    }
+
+    private fun parear() {
+        ChaveiroFalso.instalar()
+        Cofre(app).salvarMicrofone("renantalk://mic?h=10.255.255.1&k=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8")
+    }
+
+    /** O PC só aceita PEDIR com sessão maior que todas as anteriores, mesmo de pedido cancelado e com o relógio atrasado. */
+    @Test fun cadaPedidoGuardaUmaSessaoMaior() {
+        parear()
+        val prefs = app.getSharedPreferences("microfone", 0)
+        val usada = System.currentTimeMillis() / 1000 + 100_000
+        prefs.edit().putLong("sessao", usada).commit()
+        try {
+            for (n in 1L..3L) {
+                assertTrue(Pedidos.pedir(app))
+                assertTrue("ainda sem resposta do PC", Pedidos.aguardando)
+                assertEquals(usada + n, prefs.getLong("sessao", 0))
+                Pedidos.parar()
+            }
+        } finally {
+            Pedidos.parar()
+        }
+    }
+
+    @Test fun toqueDuploNoPermitirNaoDizQueAcabou() {
+        parear()
+        try {
+            assertTrue(Pedidos.pedir(app))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3500)) // PC antigo: liberado
+            assertFalse(Pedidos.aguardando)
+            ShadowToast.reset()
+            val permitir = Intent(app, AtalhoActivity::class.java).setAction(AtalhoActivity.ACAO_PERMITIR)
+            Robolectric.buildActivity(AtalhoActivity::class.java, permitir).create()
+            assertNull(ShadowToast.getLatestToast())
+            assertTrue(Pedidos.emUso)
+        } finally {
+            Pedidos.parar()
+        }
     }
 
     @Test fun semLiberacaoOMicrofoneNaoAbre() {

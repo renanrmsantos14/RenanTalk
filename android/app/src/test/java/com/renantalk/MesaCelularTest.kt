@@ -14,7 +14,7 @@ class MesaCelularTest {
     private val envios = mutableListOf<Envio>()
     private val eventos = mutableListOf<Evento>()
     private var agora = 1000L
-    private val meuId = ByteArray(16) { 7 }
+    private var meuId = ByteArray(16) { 7 }
     private val idPc = ByteArray(16) { 9 }
     private val mesa = MesaCelular({ t, i, s, _ -> envios += Envio(t, i, s) }, { e, _ -> eventos += e }, { agora }, { meuId })
 
@@ -195,6 +195,70 @@ class MesaCelularTest {
         chega(Controle.PEDIR, idPc, nome = "PC")
         assertTrue(eventos.isEmpty())
         assertEquals(Fase.LIVRE, mesa.fase)
+    }
+
+    /** O PC reiniciou com a pergunta na tela: o pedido novo também precisa do RECEBIDO. */
+    @Test fun pedidoNovoComAPerguntaNaTela() {
+        perguntando()
+        val outro = ByteArray(16) { 5 }
+        chega(Controle.PEDIR, outro, nome = "PC")
+        mesa.visivel()
+        assertEquals(listOf(Controle.RECEBIDO), tipos)
+        assertArrayEquals(outro, envios[0].ident)
+    }
+
+    // ---------- o PC repete: ACEITAR até a voz chegar; RECUSAR, CANCELAR e PARAR três vezes ----------
+
+    private val idNovo = ByteArray(16) { 8 }
+
+    @Test fun aceitarRepetidoAbreUmaVezSo() {
+        mesa.pedir(50)
+        repeat(3) { chega(Controle.ACEITAR, sessao = 50) }
+        mesa.confirmada()
+        chega(Controle.ACEITAR, sessao = 50)
+        assertEquals(listOf(Evento.ESPERA, Evento.ABRIR, Evento.LIGADO), eventos)
+        assertEquals(Fase.LIGADO, mesa.fase)
+        mesa.parar()
+        meuId = idNovo
+        mesa.pedir(51)
+        chega(Controle.ACEITAR, ByteArray(16) { 7 }, sessao = 50)
+        assertFalse("o sim do pedido anterior não vale para o novo", mesa.liberada)
+    }
+
+    @Test fun recusarRepetidoAvisaUmaVezENaoDerrubaONovo() {
+        mesa.pedir(50)
+        val velho = meuId
+        repeat(3) { chega(Controle.RECUSAR, velho, sessao = 50) }
+        assertEquals(listOf(Evento.ESPERA, Evento.RECUSADO), eventos)
+        meuId = idNovo
+        mesa.pedir(51)
+        chega(Controle.RECUSAR, velho, sessao = 50)
+        assertEquals(Fase.PEDINDO, mesa.fase)
+        chega(Controle.ACEITAR, idNovo, sessao = 51)
+        chega(Controle.RECUSAR, velho, sessao = 50)
+        assertTrue(mesa.liberada)
+    }
+
+    @Test fun cancelarRepetidoAvisaUmaVezENaoDerrubaONovo() {
+        perguntando()
+        repeat(3) { chega(Controle.CANCELAR, idPc) }
+        assertEquals(1, eventos.count { it == Evento.CANCELADO })
+        chega(Controle.PEDIR, idNovo, nome = "PC")
+        chega(Controle.CANCELAR, idPc)
+        assertEquals(Fase.PERGUNTANDO, mesa.fase)
+    }
+
+    @Test fun pararRepetidoNaoDerrubaONovo() {
+        ligado()
+        repeat(3) { chega(Controle.PARAR, sessao = 50) }
+        assertEquals(1, eventos.count { it == Evento.DESLIGADO })
+        meuId = idNovo
+        mesa.pedir(51)
+        chega(Controle.PARAR, ByteArray(16) { 7 }, sessao = 50)
+        assertEquals(Fase.PEDINDO, mesa.fase)
+        chega(Controle.ACEITAR, idNovo, sessao = 51)
+        chega(Controle.PARAR, ByteArray(16) { 7 }, sessao = 50)
+        assertTrue(mesa.liberada)
     }
 
     // ---------- os dois juntos ----------

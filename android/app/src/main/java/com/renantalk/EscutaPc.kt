@@ -57,7 +57,7 @@ class EscutaPc(private val contexto: Context) {
         if (denovo || canal?.aberto == false) { canal?.close(); canal = null }
         val atual = canal ?: MicProtocolo.ler(Cofre(contexto).lerMicrofone())
             ?.let { Canal(it, Controle.PORTA_CELULAR, Pedidos::chegou) }?.also { canal = it } ?: return@naRede
-        atual.enviar(Controle.Mensagem(Controle.OI, Controle.CELULAR, ByteArray(16), nome = Pedidos.nomeDoCelular()))
+        atual.enviar(Controle.oi(Pedidos.nomeDoCelular(), System.currentTimeMillis() / 1000))
     }
 
     fun fechar() {

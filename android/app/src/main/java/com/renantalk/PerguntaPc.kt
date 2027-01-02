@@ -30,6 +30,7 @@ class PerguntaPc(private val servico: Context, private val ditando: () -> Boolea
     private val avisos = servico.getSystemService(NotificationManager::class.java)
     private var cartao: CartaoPedido? = null
     private var perguntando = false // o cartão na tela é a pergunta, e não o desfecho dela
+    private var vista = false // o cartão já foi desenhado
     private var notificada = false
     private val tirarCartao = Runnable { tirar() }
     private val naoAbriu = Runnable { if (Pedidos.perguntando) { tirar(); notificar(Pedidos.nomeDoPc) } }
@@ -41,7 +42,10 @@ class PerguntaPc(private val servico: Context, private val ditando: () -> Boolea
     }
 
     fun mostrar(nome: String) {
-        if (perguntando) return
+        if (perguntando) { // pedido novo do PC com a pergunta ainda na tela: ela serve para ele também
+            if (vista) principal.post { Pedidos.visivel() }
+            return
+        }
         val bloqueado = servico.getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
             !servico.getSystemService(PowerManager::class.java).isInteractive
         if (bloqueado || ditando()) notificar(nome) else abrirCartao(nome)
@@ -96,13 +100,14 @@ class PerguntaPc(private val servico: Context, private val ditando: () -> Boolea
         c.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 c.viewTreeObserver.removeOnPreDrawListener(this)
-                c.post { if (cartao === c && c.isShown) Pedidos.visivel() }
+                c.post { if (cartao === c && c.isShown) { vista = true; Pedidos.visivel() } }
                 return true
             }
         })
         if (runCatching { janelas.addView(c, p) }.isFailure) return
         cartao = c
         perguntando = true
+        vista = false
         c.entrar()
         vibrar()
     }

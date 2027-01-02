@@ -35,6 +35,9 @@ object Controle {
 
     class Mensagem(val tipo: Int, val origem: Int, val ident: ByteArray, val sessao: Long = 0, val nome: String = "")
 
+    /** Onde o celular está. Leva a hora: o PC ignora um OI mais velho que o último, repetido por alguém na rede. */
+    fun oi(nome: String, agoraS: Long) = Mensagem(OI, CELULAR, ByteArray(16), agoraS, nome)
+
     fun sortear(bytes: Int) = ByteArray(bytes).also(sorteio::nextBytes)
 
     /** Chave só dos pedidos: o nonce aleatório daqui nunca se encontra com o contado do áudio. */

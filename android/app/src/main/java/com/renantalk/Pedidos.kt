@@ -64,7 +64,10 @@ object Pedidos {
     /** O "Permitir" da pergunta. [tela] precisa estar na frente: o Android 14+ só abre o microfone assim. */
     fun permitir(tela: Activity) {
         iniciar(tela)
-        if (!perguntando) return avisar("Esse pedido já acabou.")
+        if (!perguntando) {
+            if (!mesa.liberada) avisar("Esse pedido já acabou.") // liberado: foi só um toque duplo no Permitir
+            return
+        }
         if (tela.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             parar()
             tela.startActivity(Intent(tela, ConfigActivity::class.java)

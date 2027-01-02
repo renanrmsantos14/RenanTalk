@@ -26,7 +26,7 @@ open class PedidoPrintTest {
 
     private fun cartao(nome: String, montar: CartaoPedido.() -> Unit) = print(nome, CartaoPedido(app).apply(montar))
 
-    @Test fun pergunta() = cartao("pergunta") { pergunta("BETINHOS-RENAN", {}, {}) }
+    @Test fun pergunta() = cartao("pergunta") { pergunta("PC-DO-ESCRITORIO", {}, {}) }
 
     @Test fun perguntaNomeLongoLetraGrande() {
         RuntimeEnvironment.setFontScale(1.6f)
@@ -45,7 +45,7 @@ open class PedidoPrintTest {
 
     @Test fun emUso() = notificacao("em-uso", MicService.notificacao(app))
 
-    @Test fun perguntaNotificacao() = notificacao("pergunta-notificacao", PerguntaPc.notificacao(app, "BETINHOS-RENAN"))
+    @Test fun perguntaNotificacao() = notificacao("pergunta-notificacao", PerguntaPc.notificacao(app, "PC-DO-ESCRITORIO"))
 
     /** A notificação aberta, montada pelo próprio Android; o fundo e as bordas quem dá é a gaveta do sistema. */
     private fun notificacao(nome: String, n: Notification) {

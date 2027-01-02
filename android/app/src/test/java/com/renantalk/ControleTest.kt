@@ -61,6 +61,13 @@ class ControleTest {
 
     @Test fun sessaoU32() = assertEquals(0xFFFFFFF0L, Controle.abrir(chave, doPc(sessao = 0xFFFFFFF0L))!!.sessao)
 
+    @Test fun oiLevaAHora() {
+        val oi = Controle.abrir(chave, Controle.montar(chave, Controle.oi("Celular", 1_798_900_000)), de = Controle.CELULAR)!!
+        assertEquals(Controle.OI, oi.tipo)
+        assertEquals(1_798_900_000L, oi.sessao)
+        assertEquals("Celular", oi.nome)
+    }
+
     @Test fun nonceMudaACadaPacote() = assertNotNull(Controle.abrir(chave, doPc().also { a ->
         assertEquals(false, a.contentEquals(doPc()))
     }))
