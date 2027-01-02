@@ -131,6 +131,10 @@ kbd{
 
 /* coluna das teclas com largura fixa nos atalhos: "Alterar" fica alinhado de uma linha para outra */
 .atalho>.teclas{min-width:150px}
+.sem-chave>.teclas{margin-right:58px}  /* vaga do interruptor: as teclas ficam na mesma coluna */
+.atalho.desligado>.teclas{opacity:.45}
+.atalho>.msg{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.atalho>.msg:empty{display:none}
 
 /* botão: comum, .principal, .perigo (.armado = confirmar), .leve */
 .btn{
@@ -497,6 +501,7 @@ nav .cel-vivo{
   .barras{gap:8px}
   .teclas{gap:4px}
   .atalho>.teclas{min-width:118px}
+  .sem-chave>.teclas{margin-right:52px}
   kbd{min-width:36px;padding:0 8px}
   .linha{gap:8px}  /* controle que cai para a linha de baixo não encosta na descrição */
   .opcoes button{padding:0 10px}
@@ -1042,7 +1047,7 @@ function pendencia() {
   return campo ? 'há texto digitado e não salvo ' + campo[1] : '';
 }
 // recusado: relê o arquivo e repinta, para a tela não mostrar o que não valeu
-async function gravarAjustes(valores, salvo, msg, repintar) {
+async function gravarAjustes(valores, salvo, msg, repintar, recusado) {
   const enviado = structuredClone(valores);  // `modos_apps` segue mudando na tela durante a espera
   const r = await api('salvarAjustes', {valores});
   if (r.ok) {
@@ -1059,6 +1064,7 @@ async function gravarAjustes(valores, salvo, msg, repintar) {
   });
   repintar();
   msg.textContent = r.erro || 'Não consegui salvar.';
+  recusado?.(r, enviado);
   return false;
 }
 
@@ -1211,10 +1217,12 @@ function desenharDias(dias) {
     return col;
   }));
 }
+const atalhosDesligados = () => aj.atalhos_desligados || [];
+const atalhoLigado = chave => !atalhosDesligados().includes(chave);
 function atalhosNoInicio() {
   desenharTeclas($('iteclas'), aj.atalho_ditar);
   $('ivazio-dica').textContent = `Segure ${rotuloAtalho(aj.atalho_ditar)}, fale e solte.`;
-  $('icolar').textContent = aj.atalho_colar ? `Colar de novo: ${rotuloAtalho(aj.atalho_colar)}` : '';
+  $('icolar').textContent = atalhoLigado('atalho_colar') ? `Colar de novo: ${rotuloAtalho(aj.atalho_colar)}` : '';
 }
 function desenharUltimo(u) {
   $('iultimo').hidden = !u;
@@ -1301,7 +1309,8 @@ const TECLAS_EXTRA = [
   ['Espaço', 'space'],
 ];
 function criarAtalho([chave, nome, apoio, curto]) {
-  const linha = el('div', 'linha atalho');
+  const fixo = chave === 'atalho_ditar';  // sem ditar o app não serve para nada: só troca de teclas
+  const linha = el('div', 'linha atalho' + (fixo ? ' sem-chave' : ''));
   linha.dataset.chave = chave;
   const alterar = novoBotao('btn leve alterar', 'Alterar',
     () => abrirAtalho(alterar.getAttribute('aria-expanded') === 'true' ? null : linha));
@@ -1328,48 +1337,54 @@ function criarAtalho([chave, nome, apoio, curto]) {
   opcoes.append(el('i', '', '+'), tecla);
   const salvo = el('span', 'salvo');
   salvo.setAttribute('role', 'status');
-  edicao.append(opcoes, salvo);
+  edicao.append(opcoes);
 
   const msg = el('div', 'msg err');
   msg.setAttribute('role', 'alert');
-  linha.append(nomeLinha(nome, apoio), alterar, el('div', 'teclas'), edicao, msg);
+  linha.append(nomeLinha(nome, apoio), salvo, alterar, el('div', 'teclas'));
+  if (!fixo) {
+    const ligar = el('input', 'interruptor');
+    ligar.type = 'checkbox';
+    ligar.setAttribute('role', 'switch');
+    ligar.setAttribute('aria-label', `Atalho de ${curto}`);
+    ligar.onchange = () => ligarAtalho(linha, ligar.checked);
+    linha.append(ligar);
+  }
+  linha.append(edicao, msg);
   return linha;
 }
 // Mostra o que está em `aj` na linha: teclas, modificadores marcados e tecla extra.
 function preencherAtalho(linha) {
-  const valor = aj[linha.dataset.chave], partes = valor ? valor.split('+') : [];
-  if (valor) desenharTeclas(linha.querySelector('.teclas'), valor);
-  else linha.querySelector('.teclas').replaceChildren(el('em', '', 'Desligado'));
+  const valor = aj[linha.dataset.chave], partes = valor.split('+');
+  desenharTeclas(linha.querySelector('.teclas'), valor);
   linha.querySelectorAll('.mod').forEach(b => b.setAttribute('aria-pressed', partes.includes(b.dataset.m)));
   linha.querySelector('select').value = partes.find(p => !NOMES_MOD[p]) || '';
-  if (!valor) avisarDesligado(linha);
+  const ligado = atalhoLigado(linha.dataset.chave), ligar = linha.querySelector('.interruptor');
+  linha.classList.toggle('desligado', !ligado);
+  if (ligar) ligar.checked = ligado;
 }
-// Mesmos padrões de config/src/main.rs (ATALHOS). Atalho contido em outro se confunde com ele e fica desligado ("").
+// Mesmos padrões de config/src/main.rs (ATALHOS). Atalho contido em outro se confunde com ele.
 const ATALHO_PADRAO = {atalho_ditar: 'ctrl+win', atalho_colar: 'alt+win+v', atalho_traduzir: 'shift+win', atalho_corrigir: 'alt+win+c'};
 const conflitam = (a, b) => {
   const ca = a.split('+'), cb = b.split('+');
   return ca.every(x => cb.includes(x)) || cb.every(x => ca.includes(x));
 };
-// Diz com qual atalho o desligado se confundia e oferece uma combinação livre: o padrão com Alt e Ctrl trocados,
-// ou Ctrl + Alt + a tecla extra do padrão.
-function avisarDesligado(linha) {
+// Barrado pelo de ditar, que não desliga: oferece uma combinação livre, o padrão com Alt e Ctrl trocados ou
+// Ctrl + Alt + a tecla extra do padrão.
+function sugerirTeclas(linha) {
   const chave = linha.dataset.chave, padrao = ATALHO_PADRAO[chave], msg = linha.querySelector('.msg');
-  const outros = ATALHOS.filter(([c]) => c !== chave && aj[c]);
-  const culpado = outros.find(([c]) => conflitam(padrao, aj[c]));
+  const outros = ATALHOS.filter(([c]) => c !== chave && atalhoLigado(c));
   const tecla = padrao.split('+').find(p => !NOMES_MOD[p]);
   const trocado = Object.keys(NOMES_MOD)
     .filter(m => padrao.split('+').includes(m === 'alt' ? 'ctrl' : m === 'ctrl' ? 'alt' : m))
     .concat(tecla ? [tecla] : []).join('+');
   const sugestao = [trocado, tecla ? 'ctrl+alt+' + tecla : '']
     .find(s => s && s !== padrao && !outros.some(([c]) => conflitam(s, aj[c])));
-  msg.textContent = 'Desligado: se confundia com o atalho de '
-    + (culpado ? `${culpado[3]} (${rotuloAtalho(aj[culpado[0]])})` : 'outro') + '. ';
-  if (!sugestao) { msg.append('Escolha outra combinação em Alterar.'); return; }
+  if (!sugestao) { msg.append(' Escolha outras teclas em Alterar.'); return; }
   msg.append(novoBotao('btn leve', 'Usar ' + rotuloAtalho(sugestao), () => {
-    aj[chave] = sugestao;
     msg.textContent = '';
-    preencherAtalhos();
-    salvarAtalho({[chave]: sugestao}, linha);
+    linha.querySelector('.alterar').focus({preventScroll: true});  // o botão focado sumiu
+    mudarAtalho(linha, {[chave]: sugestao, atalhos_desligados: atalhosDesligados().filter(c => c !== chave)});
   }));
 }
 function preencherAtalhos() {
@@ -1399,16 +1414,53 @@ function trocarAtalho(linha) {
   if (extra) teclas.push(extra);
   if (teclas.length < 2) { msg.textContent = 'O atalho precisa de pelo menos 2 teclas diferentes.'; return; }
   msg.textContent = '';
-  const chave = linha.dataset.chave, atalho = teclas.join('+');
-  aj[chave] = atalho;
-  preencherAtalhos();
-  salvarAtalho({[chave]: atalho}, linha);
+  const chave = linha.dataset.chave;  // escolher teclas num atalho desligado também liga
+  const religa = atalhosDesligados().includes(chave) && {atalhos_desligados: atalhosDesligados().filter(c => c !== chave)};
+  mudarAtalho(linha, {[chave]: teclas.join('+'), ...religa});
 }
+function ligarAtalho(linha, ligar) {
+  const chave = linha.dataset.chave, outros = atalhosDesligados().filter(c => c !== chave);
+  linha.querySelector('.msg').textContent = '';
+  mudarAtalho(linha, ligar ? {atalhos_desligados: outros, [chave]: aj[chave]}
+    : {atalhos_desligados: [...outros, chave]});
+}
+function mudarAtalho(linha, valores) {
+  Object.assign(aj, structuredClone(valores));
+  preencherAtalhos();
+  salvarAtalho(valores, linha);
+}
+const linhaDoAtalho = chave => document.querySelector(`.atalho[data-chave="${chave}"]`);
 const salvarAtalho = juntando(250, (valores, linha) =>
-  gravarAjustes(valores, linha.querySelector('.salvo'), linha.querySelector('.msg'), preencherAtalhos));
+  gravarAjustes(valores, linha.querySelector('.salvo'), linha.querySelector('.msg'), preencherAtalhos,
+    (r, pedido) => {
+      // duas linhas mexidas em seguida vão numa gravação só: o aviso fica na que foi recusada
+      const recusada = linhaDoAtalho(r.atalho) || linha;
+      if (recusada !== linha) {
+        linha.querySelector('.msg').textContent = '';
+        recusada.querySelector('.msg').textContent = r.erro;
+      }
+      oferecerDesligar(recusada, r.conflito, pedido);
+    }));
+// Recusado por conflito: desligar o que está no caminho e gravar o que foi pedido, num clique. O de ditar não desliga.
+function oferecerDesligar(linha, conflito, pedido) {
+  const chave = linha.dataset.chave, teclas = pedido[chave], msg = linha.querySelector('.msg');
+  if (!conflito) return;
+  if (conflito === 'atalho_ditar') { sugerirTeclas(linha); return; }
+  // a recusa só diz o primeiro: os outros no caminho saem juntos, senão um desligaria sem o pedido valer
+  const culpados = ATALHOS.filter(([c]) => c === conflito
+    || (c !== chave && teclas && atalhoLigado(c) && conflitam(teclas, aj[c])));
+  msg.append(novoBotao('btn leve', `Desligar ${culpados.map(c => 'o de ' + c[3]).join(' e ')} e usar`, () => {
+    msg.textContent = '';
+    linha.querySelector('.alterar').focus({preventScroll: true});  // o botão focado sumiu
+    const desligar = culpados.map(([c]) => c);
+    // a lista é a de agora: outro atalho pode ter sido desligado com o aviso na tela
+    const ficam = atalhosDesligados().filter(c => c !== chave && !desligar.includes(c));
+    mudarAtalho(linha, {...(teclas && {[chave]: teclas}), atalhos_desligados: [...ficam, ...desligar]});
+  }));
+}
 async function iniciarAtalhos() {
   await ajustesProntos;
-  const maos = el('div', 'linha'), teclas = el('div', 'teclas');
+  const maos = el('div', 'linha sem-chave'), teclas = el('div', 'teclas');
   teclas.id = 'maos-teclas';
   maos.append(nomeLinha('Mãos livres', 'Dois toques travam a gravação; outro toque encerra'), teclas);
   $('atalhos').replaceChildren(...ATALHOS.map(criarAtalho), maos);

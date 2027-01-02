@@ -113,6 +113,74 @@ const palavrasEEscrita = () => na({aba: 'voc'}, async ({pagina, corpos, gravou, 
   await selo('#esc-salvo-apps');
 });
 
+const desligarAtalhos = async () => {
+  await na({aba: 'ata'}, async ({pagina, gravou, selo}) => {
+    passo('Atalhos: desligar, religar com as teclas guardadas e ligar ao escolher outras');
+    const linha = '.atalho[data-chave=atalho_colar]', ligado = () => pagina.isChecked(linha + ' .interruptor');
+    assert.equal(await pagina.locator('.atalho[data-chave=atalho_ditar] .interruptor').count(), 0, 'ditar não desliga');
+    await pagina.click(linha + ' .interruptor');
+    await gravou('salvar_ajustes', {valores: {atalhos_desligados: ['atalho_colar']}});
+    await selo(linha + ' .salvo');
+    assert.equal(await pagina.textContent('#icolar'), '', 'o Início ainda anuncia o atalho desligado');
+    await pagina.click(linha + ' .interruptor');
+    await gravou('salvar_ajustes', {valores: {atalhos_desligados: [], atalho_colar: 'alt+win+v'}}, 2);
+    await pagina.click(linha + ' .interruptor');
+    await gravou('salvar_ajustes', {valores: {atalhos_desligados: ['atalho_colar']}}, 3);
+    await pagina.click(linha + ' .alterar');
+    await pagina.selectOption(linha + ' select', 'h');
+    await gravou('salvar_ajustes', {valores: {atalho_colar: 'alt+win+h', atalhos_desligados: []}}, 4);
+    assert.ok(await ligado(), 'escolher teclas não ligou o atalho');
+  });
+  const recusa = {ok: false, erro: 'Esse atalho se confunde com o de corrigir falando (alt+win+c).', conflito: 'atalho_corrigir'};
+  await na({aba: 'ata'}, async ({pagina, gravou}) => {
+    passo('Atalhos: conflito oferece desligar o outro e usar');
+    const linha = '.atalho[data-chave=atalho_colar]';
+    await pagina.click(linha + ' .alterar');
+    await pagina.selectOption(linha + ' select', 'c');
+    await pagina.click(linha + ' .msg button');
+    await gravou('salvar_ajustes', {valores: {atalho_colar: 'alt+win+c', atalhos_desligados: ['atalho_corrigir']}}, 2);
+  }, {salvar_ajustes: recusa});
+  await na({aba: 'ata', ajustes: {...DADOS.ajustes, atalhos_desligados: ['atalho_colar']}}, async ({pagina, gravou}) => {
+    passo('Atalhos: o aviso de conflito usa a lista de desligados de agora');
+    const linha = '.atalho[data-chave=atalho_colar]';
+    await pagina.evaluate(r => { window.__forcadas.salvar_ajustes = r; }, recusa);
+    await pagina.click(linha + ' .interruptor');
+    await pagina.waitForSelector(linha + ' .msg button');
+    await pagina.evaluate(() => { delete window.__forcadas.salvar_ajustes; });
+    await pagina.click('.atalho[data-chave=atalho_traduzir] .interruptor');
+    await gravou('salvar_ajustes', {valores: {atalhos_desligados: ['atalho_colar', 'atalho_traduzir']}}, 2);
+    await pagina.click(linha + ' .msg button');
+    await gravou('salvar_ajustes', {valores: {atalho_colar: 'alt+win+v', atalhos_desligados: ['atalho_traduzir', 'atalho_corrigir']}}, 3);
+    assert.equal(await pagina.evaluate(() => document.activeElement.className), 'btn leve alterar', 'o foco se perdeu');
+  });
+  await na({aba: 'ata'}, async ({pagina, gravou, texto}) => {
+    passo('Atalhos: dois no caminho saem juntos, e o aviso fica na linha recusada');
+    const linha = '.atalho[data-chave=atalho_traduzir]', botao = linha + ' .msg button';
+    // cliques no mesmo instante: uma gravação só
+    const clicar = (...alvos) => pagina.evaluate(l => l.forEach(a => document.querySelector(a).click()), alvos);
+    await clicar(linha + ' .alterar', linha + ' .mod[data-m=alt]', linha + ' .mod[data-m=shift]');
+    await pagina.waitForSelector(botao);
+    assert.equal(await texto(botao), 'Desligar o de colar e o de corrigir e usar');
+    await clicar(botao);
+    await gravou('salvar_ajustes', {valores: {atalho_traduzir: 'alt+win', atalhos_desligados: ['atalho_colar', 'atalho_corrigir']}}, 2);
+    await pagina.waitForSelector(botao);
+    await clicar(botao, '.atalho[data-chave=atalho_corrigir] .interruptor');
+    await pagina.waitForSelector(botao);
+    assert.equal(await texto('.atalho[data-chave=atalho_corrigir] .msg'), '', 'aviso na linha errada');
+  }, {salvar_ajustes: {ok: false, erro: 'Esse atalho se confunde com o de colar o último ditado (alt+win+v).',
+    atalho: 'atalho_traduzir', conflito: 'atalho_colar'}});
+  await na({aba: 'ata', ajustes: {...DADOS.ajustes, atalho_ditar: 'alt+win', atalho_colar: 'ctrl+alt+v', atalhos_desligados: ['atalho_corrigir']}},
+    async ({pagina, gravou, texto}) => {
+      passo('Atalhos: barrado pelo de ditar, oferece teclas livres');
+      const linha = '.atalho[data-chave=atalho_corrigir]';
+      await pagina.click(linha + ' .interruptor');
+      await pagina.waitForSelector(linha + ' .msg button');
+      assert.equal(await texto(linha + ' .msg button'), 'Usar Ctrl + Win + C');
+      await pagina.click(linha + ' .msg button');
+      await gravou('salvar_ajustes', {valores: {atalho_corrigir: 'ctrl+win+c', atalhos_desligados: []}}, 2);
+    }, {salvar_ajustes: {ok: false, erro: 'Esse atalho se confunde com o de ditar (alt+win).', atalho: 'atalho_corrigir', conflito: 'atalho_ditar'}});
+};
+
 const atalhosESom = () => na({aba: 'ata'}, async ({pagina, corpos, gravou, selo}) => {
   passo('Atalhos: várias teclas viram uma gravação');
   const linha = '.atalho[data-chave=atalho_ditar]';
@@ -715,7 +783,7 @@ module.exports = async () => {
     falhas.push(`FALHOU em "${parteAtual.getStore().passo}": ${e.message}`);
   }));
   const partes = [
-    inicioEHistorico, palavrasEEscrita, atalhosESom, restoDosAjustes, recusado, semSobrescrever, escEmCampo,
+    inicioEHistorico, palavrasEEscrita, atalhosESom, desligarAtalhos, restoDosAjustes, recusado, semSobrescrever, escEmCampo,
     confirmacoes, apagarRecusado, ordemEMiniatura, aparenciaLinux, celularCurto, botaoDesabilitado, saidaSumida, backendCaido,
     cargaLenta, gravarEReler, fecharComPendencia, trocaRecusada, copiar, nomesAntigos, modoAntigo,
   ];

@@ -89,6 +89,38 @@ class Ajustes(unittest.TestCase):
         ajustes.ler()["luz"]["cor"] = "verde"  # mutação do chamador não pode vazar para os padrões
         self.assertEqual(ajustes.PADROES["luz"]["cor"], "azul")
 
+    def test_atalho_desligado_nao_dispara_guarda_teclas_e_nao_bloqueia(self):
+        gravar(json.dumps({"atalho_ditar": "ctrl+win", "atalho_colar": "alt+win+c",
+                           "atalhos_desligados": ["atalho_corrigir", "atalho_ditar", "x"]}))
+        a = ajustes.ler()
+        self.assertEqual(a["atalhos_desligados"], ["atalho_corrigir"])  # o de ditar não desliga
+        self.assertEqual(a["atalho_corrigir"], "alt+win+c")  # guardado para religar
+        self.assertEqual(ajustes.alvos(a), (("ctrl", "win"), ("alt", "win", "c"), ("shift", "win"), None))
+        ajustes.salvar({"volume": 30})
+        ajustes._cache["mtime"] = -1
+        self.assertEqual(ajustes.ler()["atalhos_desligados"], ["atalho_corrigir"])
+        c, (ditar, colar, traduzir, _) = ajustes.Casador(), ajustes.alvos(a)
+        c.evento("shift", True, ditar, False, colar, None, None)
+        self.assertIsNone(c.evento("win", True, ditar, False, colar, None, None))
+
+    def test_em_conflito_ate_no_padrao_fica_desligado_e_nao_bloqueia(self):
+        a = ajustes.normalizar({"atalho_ditar": "alt+win", "atalho_colar": "alt+v"})
+        self.assertEqual((a["atalhos_desligados"], a["atalho_corrigir"]), (["atalho_corrigir"], "alt+win+c"))
+
+    def test_desligados_invalido_vira_lista_vazia(self):
+        for ruim in (None, "atalho_colar", 5, {"atalho_colar": True}):
+            self.assertEqual(ajustes.normalizar({"atalhos_desligados": ruim})["atalhos_desligados"], [], ruim)
+
+    def test_instalacao_nova_so_ditar_e_colar(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ajustes, "PASTA", d), \
+                mock.patch.object(ajustes, "ARQ_AJUSTES", os.path.join(d, "ajustes.json")):
+            ajustes.preparar_instalacao_nova()
+            self.assertEqual(ajustes.alvos(ajustes.ler())[2:], (None, None))
+            os.remove(ajustes.ARQ_AJUSTES)
+            open(os.path.join(d, "chave.txt"), "w").close()  # quem já usava sem nunca mexer nos ajustes
+            ajustes.preparar_instalacao_nova()
+            self.assertFalse(os.path.exists(ajustes.ARQ_AJUSTES))
+
     def test_validar_atalho(self):
         v = ajustes.validar_atalho
         self.assertEqual(v("Super+Ctrl"), ("ctrl", "win"))

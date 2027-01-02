@@ -21,6 +21,7 @@ No Linux, no lugar da barra há uma linha de luz na borda da tela, que acende em
 - **Mãos livres:** dois toques rápidos em Ctrl + Win (ou Shift + Win) travam a gravação (bipe curto); fale à vontade, digitar não cancela, e o próximo toque encerra. Esquecido travado, encerra sozinho em 10 min.
 - Com o comando ligado (tela **Palavras › Comandos falados**; vem desligado), termine o ditado com **"aperta enter"**, sozinho ou depois de pontuação ("Pode mandar. Aperta enter."), para colar e mandar Enter. Só "aperta enter" manda o Enter sozinho.
 - No modo Revisado, frases curtas (até 6 palavras) sem autocorreção falada ("na verdade", "quer dizer") não passam pela IA: só ganham maiúscula, ponto e perdem "hã"/"hum".
+- **Atalhos que você não usa:** em **Atalhos**, desligue colar, traduzir ou corrigir. Desligado não dispara e libera as teclas para outro; ao religar, volta a mesma combinação. Em instalação nova, traduzir e corrigir vêm desligados.
 - Apertar outra tecla junto (ex.: Ctrl + Win + →) cancela o ditado e deixa o atalho do Windows funcionar.
 - Gravações muito curtas são ignoradas. Em silêncio, nada é colado (o Whisper costuma inventar texto quando recebe silêncio) e, a partir de 1 s de gravação, o app avisa que não ouviu sua voz; a notificação aparece no máximo uma vez a cada 5 min por microfone.
 

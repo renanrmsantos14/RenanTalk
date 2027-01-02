@@ -276,7 +276,7 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digit
         nome = _NOMES.get(bruto, bruto)
         descer = ev.event_type == "down"
         a = ajustes.ler()
-        ditar, colar, traduzir, corrigir = (ajustes.validar_atalho(a[c]) for c in ajustes.ATALHOS)
+        ditar, colar, traduzir, corrigir = ajustes.alvos(a)
         travado = esta_travado()
         if descer and (travado or not esta_gravando()):  # solta teclas "presas" (Win+L, etc. não entregam o key-up)
             for m in list(casador.apertadas):

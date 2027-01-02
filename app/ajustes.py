@@ -34,9 +34,12 @@ PADROES = {"volume": 60, "microfone": "", "idioma": "pt", "atalho_ditar": "ctrl+
            "saida_aberta_min": 5,  # minutos que a saída do bipe fica aberta após o último bipe; 0 = abre a cada bipe
            "comandos": {c: c != "enter" for c in COMANDOS},  # Enter envia mensagem: só se ligado
            "atalho_traduzir": "shift+win", "atalho_corrigir": "alt+win+c", "modo": "literal",
+           "atalhos_desligados": [],  # chaves de ATALHOS que não disparam; a combinação fica guardada para religar
            "modos_apps": {"outlook": "formal", "olk": "formal", "whatsapp": "whatsapp", "code": "literal"}}  # olk = Outlook novo
 MODOS = ("literal", *(m for m in INSTRUCOES if m != "ingles"))  # "ingles" só pelo atalho de traduzir; igual ao MODOS do main.rs
 ATALHOS = ("atalho_ditar", "atalho_colar", "atalho_traduzir", "atalho_corrigir")  # nenhum pode repetir nem conter outro
+ATALHOS_OPCIONAIS = ATALHOS[1:]  # o de ditar só troca de teclas: sem ele o app não serve para nada
+DESLIGADOS_DE_FABRICA = ("atalho_traduzir", "atalho_corrigir")  # só em instalação nova
 IDIOMAS = ("pt", "auto", "en")
 MODIFICADORES = ("ctrl", "alt", "shift", "win")
 TECLAS = tuple("abcdefghijklmnopqrstuvwxyz0123456789") + tuple(f"f{i}" for i in range(1, 13)) + ("space",)
@@ -82,6 +85,11 @@ def atalhos_conflitam(a: str, b: str) -> bool:
     """Um atalho contido no outro (ctrl+win e ctrl+win+v) faz um disparar no lugar do outro."""
     ca, cb = set(a.split("+")), set(b.split("+"))
     return ca <= cb or cb <= ca
+
+
+def alvos(dados: dict) -> tuple:
+    """Teclas de cada atalho, na ordem de ATALHOS; None no que está desligado."""
+    return tuple(None if c in dados["atalhos_desligados"] else validar_atalho(dados[c]) for c in ATALHOS)
 
 
 class Casador:
@@ -211,15 +219,19 @@ def normalizar(bruto) -> dict:
         dados["microfone"] = ""
     if dados["idioma"] not in IDIOMAS:
         dados["idioma"] = PADROES["idioma"]
-    for i, chave in enumerate(ATALHOS):  # cada um é conferido contra os anteriores, já válidos
-        anteriores = [dados[c] for c in ATALHOS[:i] if dados[c]]
+    desligados = dados["atalhos_desligados"] if isinstance(dados["atalhos_desligados"], list) else []
+    dados["atalhos_desligados"] = desligados = [c for c in ATALHOS_OPCIONAIS if c in desligados]
+    for i, chave in enumerate(ATALHOS):  # cada um é conferido contra os anteriores, já válidos; desligado não ocupa teclas
+        anteriores = [] if chave in desligados else [dados[c] for c in ATALHOS[:i] if dados[c] and c not in desligados]
+        proprio = validar_atalho(dados[chave]) or validar_atalho(PADROES[chave])
         for candidato in (dados[chave], PADROES[chave]):
             t = validar_atalho(candidato)
             if t and not any(atalhos_conflitam("+".join(t), o) for o in anteriores):
                 break
             _log(f"ajustes: {chave} inválido ou em conflito com outro atalho {candidato!r}")
-        else:
-            t = ()  # nem o padrão serve (o de ditar ocupou o padrão de outro): fica desligado
+        else:  # nem o padrão serve (o de ditar ocupou o padrão de outro): desligado, com as teclas guardadas
+            t = proprio
+            desligados.append(chave)
         dados[chave] = "+".join(t)
     if dados["modo"] not in MODOS:
         dados["modo"] = PADROES["modo"]
@@ -279,6 +291,16 @@ def salvar(novos: dict) -> dict:
     dados = normalizar(atual)
     _gravar_json(ARQ_AJUSTES, dados)
     return dados
+
+
+def preparar_instalacao_nova() -> None:
+    """Instalação nova (sem ajustes, chave nem histórico): só ditar e colar nascem ligados. Quem já usa não perde nada."""
+    if any(os.path.exists(os.path.join(PASTA, n)) for n in ("ajustes.json", "chave.txt", "historico.db")):
+        return
+    try:
+        _gravar_json(ARQ_AJUSTES, {"atalhos_desligados": list(DESLIGADOS_DE_FABRICA)})
+    except OSError as e:
+        _log(f"ajustes: não gravei os atalhos de fábrica ({e})")
 
 
 def _gravar_json(arquivo: str, dados) -> None:

@@ -98,7 +98,7 @@ class Atalho(unittest.TestCase):
         self.assertEqual(ajustes.normalizar({"atalho_corrigir": "alt+win"})["atalho_corrigir"], "alt+win+c")  # contém o colar
         self.assertEqual(ajustes.normalizar({"atalho_corrigir": "ctrl+alt+k"})["atalho_corrigir"], "ctrl+alt+k")
         # o de ditar ocupou o padrão do corrigir: corrigir fica desligado em vez de disparar no lugar do outro
-        self.assertEqual(ajustes.normalizar({"atalho_ditar": "alt+win+c"})["atalho_corrigir"], "")
+        self.assertIsNone(ajustes.alvos(ajustes.normalizar({"atalho_ditar": "alt+win+c"}))[3])
 
 
 class IA(unittest.TestCase):

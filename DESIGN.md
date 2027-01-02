@@ -32,6 +32,7 @@ e na marca `renan›talk`. Leitura de estado 60/600 (−0,05 em); título de se�
 - Janela 800×580 (mínimo 640×480): trilho de 176 px e conteúdo com margem de 36 px.
 - Ajuste é linha com filete de 1 px e altura mínima de 68 px; não há cartão em volta de cada ajuste. Cartão (canto 14,
   contorno de 1 px, sem sombra) só em bloco de leitura ou em edição aberta.
+- Atalho desligado: interruptor apagado e teclas a 45%, ainda legíveis, porque voltam iguais ao religar.
 - Tecla: canto 10, altura 36, contorno interno e base de 2 px. Pílula só em selo e na ilha.
 - Android: margem 22 dp, linha de 56 dp, campo com canto 20, ilha em pílula de 44 dp. Claro ou escuro conforme o tema do celular, sem botão no app: a tela, a pílula, a ilha e os avisos trocam juntos (`values/` e `values-night/`).
 

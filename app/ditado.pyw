@@ -1069,6 +1069,7 @@ if __name__ == "__main__":
                            ao_reanalisar=lambda: reanalisar(0.35))  # pelo menu: espera o foco voltar
     LUZ.ao_copiar = lambda: threading.Thread(target=copiar_oferecido, daemon=True).start()  # não prende a leitura da barra
     LUZ.ao_reanalisar = reanalisar  # o botão da barra não tira o foco do campo: não precisa esperar
+    ajustes.preparar_instalacao_nova()  # antes da janela: a chave salva nela faria parecer instalação antiga
     if not ler_chave():
         bandeja.abrir_configuracoes("key")
     elif "--janela" in sys.argv:  # reiniciado por uma atualização com a janela aberta: reabre em Sobre

@@ -303,7 +303,7 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digit
             if reply.category != record.FromServer or reply.client_swapped or not reply.data:
                 return
             a = ajustes.ler()  # relido: vale sem reiniciar
-            alvos = tuple(ajustes.validar_atalho(a[c]) for c in ajustes.ATALHOS)  # ditar, colar, traduzir, corrigir
+            alvos = ajustes.alvos(a)  # ditar, colar, traduzir, corrigir
             if alvos != estado["alvo"]:
                 estado["alvo"], estado["codigos"] = alvos, _codigos(local, sum((t or () for t in alvos), ()))
             dados = reply.data
