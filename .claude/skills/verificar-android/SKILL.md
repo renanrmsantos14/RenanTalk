@@ -75,6 +75,14 @@ Lista em `SharedPreferences("bolha")`, chave `escondidos` (pacotes). Regra em `R
 6. No campo de teste do próprio RenanTalk, arrastar a pílula **não** mostra o alvo (o app nunca se esconde de si mesmo).
 7. Falha conhecida a observar: app que não mostra o campo em foco à acessibilidade (banco, jogo) usa o pacote da janela ativa (não provado no aparelho); sem nenhum dos dois, o alvo não aparece; se o alvo não inverter com o dedo visivelmente em cima, o erro é de coordenada (`dedoNoAlvo`).
 
+## Modelo offline (TinyASR no celular)
+`Offline.kt` (download, hash, memória), `Motor.kt` e `android/motor/` (Rust). Entra quando a Groq falha por rede, 429 ou 5xx; chave recusada continua sendo erro.
+1. Sem aparelho: `RegrasTest` (`reserva…`, `semRede…`), `OfflineTest` (hash) e, no emulador, prints `11c` a `11e` e a linha `ok: transcreveu sem rede` do roteiro (baixa o modelo de verdade e transcreve `android/motor/testes/amazonas.wav` em modo avião). Acerto e velocidade: resumo da execução "Motor offline" (`.github/workflows/motor.yml`).
+2. Aparelho: RenanTalk → Modelo offline → "Baixar (34 MB)" → o valor da linha vai de "Baixando N%" a "Pronto".
+3. Modo avião, ditar uma frase → o texto entra; logcat `tempos: … formato=offline`. O `envio+whisper` é o tempo do celular: anote.
+4. Dizer só "tchau" em modo avião → se o modelo não ouvir, "Toque para reenviar" (o áudio não se perde).
+5. Trocar o modelo ou a versão do `tinyasr`: endereço e hashes em `Offline.kt` e a versão em `android/motor/Cargo.toml` mudam juntos.
+
 ## Atalhos de segurar o ícone
 Aparecem depois de abrir o app uma vez na versão nova (são registrados na abertura).
 1. Segurar o ícone do RenanTalk → menu com "Mic PC · on/off" e "Acessib. · on/off", cada um com ícone próprio: círculo azul quando ligado, cinza riscado quando desligado. O estado tem que bater com o real (bolha e notificação do microfone).
