@@ -117,8 +117,7 @@ class Mesa:
                 self.responder(False)
                 return
             tipo = CANCELAR if self.fase == "pedindo" else PARAR
-            for _ in range(3):  # o aviso pode se perder; a voz que ainda chegar recebe PARAR de novo
-                self._mandar(tipo)
+            self._mandar(tipo)
             self._fim("cancelado" if tipo == CANCELAR else "desligado")
 
     # ---------- o que chega do celular ----------
@@ -224,6 +223,8 @@ class Mesa:
             elif self.fase == "ligando" and espera >= COMECAR_S:
                 self._mandar(PARAR)
                 self._fim("sem_voz")
+            elif self.fase == "ligando" and agora - self.ultimo_envio >= REPETE_S:
+                self._mandar(ACEITAR)  # até a voz chegar; quem já aceitou ignora
 
     # ---------- interno ----------
     def _abrir(self, fase: str, ident: bytes, sessao: int, nome: str) -> None:

@@ -535,7 +535,9 @@ class Receptor:
             destinos = {self.de_controle}
         nome = motivo if tipo == controle.RECUSAR else socket.gethostname()
         pacote = controle.montar(self.chave_controle, controle.Mensagem(tipo, controle.PC, ident, sessao, nome))
-        for destino in destinos - {None}:
+        # o que encerra um pedido não tem resposta: vai 3 vezes, porque um pacote pode se perder
+        vezes = 3 if tipo in (controle.RECUSAR, controle.CANCELAR, controle.PARAR) else 1
+        for destino in [*(destinos - {None})] * vezes:
             with contextlib.suppress(OSError, AttributeError):  # rede fora, ou socket já fechado
                 self.sock.sendto(pacote, destino)
 

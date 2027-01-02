@@ -162,6 +162,15 @@ class Regras(unittest.TestCase):
         self.assertTrue(self.mesa.voz(500))
         self.assertEqual(self.eventos, ["espera", "ligando", "ligado"])
 
+    def test_permitir_se_repete_ate_a_voz_chegar(self):
+        self.chega(c.PEDIR)
+        self.mesa.responder(True)
+        self.passa(c.REPETE_S)
+        self.assertEqual(self.tipos(), [c.RECEBIDO, c.ACEITAR, c.ACEITAR])
+        self.mesa.voz(500)
+        self.passa(c.REPETE_S)
+        self.assertEqual(len(self.enviados), 3)
+
     def test_app_antigo_que_religa_pergunta_de_novo(self):
         self.mesa.voz(900)
         self.mesa.responder(True)

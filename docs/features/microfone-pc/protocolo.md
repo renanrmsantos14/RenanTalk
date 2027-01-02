@@ -16,7 +16,8 @@
 - O PC escuta na porta do QR (47800/UDP), junto com o áudio. O celular escuta na 47801/UDP, no serviço da bolha. Resposta vai sempre para o endereço de onde a mensagem veio.
 - OI (id zerado; no campo sessão, a hora Unix do celular em segundos, e o PC ignora OI com hora menor que a do último): sai do socket 47801 do celular ao ligar o serviço, ao acender a tela, ao trocar de rede e ao parear. O PC guarda endereço e porta, e é para lá que manda PEDIR.
 - PEDIR: repete a cada 1 s até RECEBIDO. Do celular leva a sessão de áudio que ele vai usar; do PC leva 0. Sem resposta em 30 s, acaba. Id já visto não abre outra pergunta, e a sessão do PEDIR tem de ser maior que qualquer outra já usada, mesmo em pedido recusado ou cancelado: o PC guarda a maior e ignora o resto.
-- ACEITAR: do PC, libera a sessão do PEDIR, e só então o celular abre o microfone. Do celular leva a sessão nova e repete a cada 500 ms até a primeira confirmação do áudio (`RTMA`).
+- RECUSAR, CANCELAR e PARAR do PC saem 3 vezes seguidas.
+- ACEITAR: do PC, libera a sessão do PEDIR, e só então o celular abre o microfone; repete a cada 1 s até a voz chegar. Do celular leva a sessão nova e repete a cada 500 ms até a primeira confirmação do áudio (`RTMA`).
 - CANCELAR (mesmo id): quem pediu desistiu.
 - PARAR (com a sessão): desliga a voz nos dois. Vai 3 vezes. O PC manda para a origem do áudio; o celular precisa tratar `RTMC` também no socket do áudio. Áudio de sessão já encerrada recebe PARAR de novo, no máximo 1 por segundo.
 - Os dois pediram ao mesmo tempo: vale o PEDIR do celular, aceito sem perguntar (os dois já disseram sim).
