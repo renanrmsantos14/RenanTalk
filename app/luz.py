@@ -20,7 +20,6 @@ LUGARES = (os.path.join(APP, "renantalk-barra.exe"),
 
 # quanto cada aviso do ditado fica na barra (prazo() em barra/src/janela.rs): o pedido de microfone espera ele sair
 PRAZOS = {"colado": 1.5, "erro": 3.5, "copiar": 8.0, "nada": 8.0}
-RECADO_S = 4.0
 
 
 class Luz:
@@ -43,12 +42,15 @@ class Luz:
         cfg = ajustes.ler()["luz"]
         ligada = cfg["ligada"] and estado != "done"
         self.gravando = ligada and estado == "rec"
-        self._ditado_usa(float("inf") if estado in ("rec", "proc") else PRAZOS.get(estado, 0.0))
-        if not ligada:  # desligada: o bipe e o resto do ditado seguem normais
-            self.pedidos.put(("some",))
-            return
-        self.pedidos.put(("estado", estado, int(ingles), int(botao), cfg["cor"], cfg["espessura"], cfg["posicao"],
-                          ajustes.nome_curto(microfone), texto))
+        # desligada, a barra some e o bipe e o resto do ditado seguem normais
+        linha = ("some",) if not ligada else (
+            "estado", estado, int(ingles), int(botao), cfg["cor"], cfg["espessura"], cfg["posicao"],
+            ajustes.nome_curto(microfone), texto)
+        with self.trava_celular:  # junto com o prazo: uma pergunta não entra entre os dois
+            self.livre_em = time.monotonic() + (float("inf") if estado in ("rec", "proc") else PRAZOS.get(estado, 0.0))
+            self.pedidos.put(linha)
+            if self.do_celular:
+                self._agendar()
 
     def celular(self, estado: str, texto: str = "") -> None:
         """pergunta, espera ou recado do microfone do celular; "" tira da barra. Aparece mesmo com a barra do ditado desligada:
@@ -60,7 +62,7 @@ class Luz:
                 self._por_celular()
             elif estado:
                 self._agendar()
-            elif tinha and not estado and livre:
+            elif tinha and livre:
                 self.pedidos.put(("some",))
 
     def encolher_para(self, ponto: tuple[int, int] | None) -> None:
@@ -77,12 +79,6 @@ class Luz:
                           ajustes.nome_curto(""), texto))
         if estado == "recado":  # some sozinho; não volta depois do próximo ditado
             self.do_celular = None
-
-    def _ditado_usa(self, prazo: float) -> None:
-        with self.trava_celular:
-            self.livre_em = time.monotonic() + prazo
-            if self.do_celular:
-                self._agendar()
 
     def _agendar(self) -> None:
         """Volta quando o ditado largar a barra; gravando ou escrevendo, quem agenda é o próximo estado dele."""

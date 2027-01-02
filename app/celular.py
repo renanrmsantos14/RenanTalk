@@ -1,4 +1,6 @@
 """O que a pessoa vê do microfone do celular no PC: a pergunta na barra, o menu do ícone e a bolinha de "ao vivo"."""
+import queue
+import threading
 import time
 
 import ajustes
@@ -15,7 +17,6 @@ RECADOS = {
     "sem_voz": "O celular não enviou a voz",
     "sem_cabo": "Falta instalar o VB-CABLE neste PC",
 }
-LIGAR_S = 3.0  # o receptor acompanha o ajuste a cada segundo
 
 
 class Tela:
@@ -23,8 +24,16 @@ class Tela:
         self.luz, self.bandeja = luz, bandeja
         self.desde = 0.0
 
-    def mostrar(self, evento: str, _nome: str = "") -> None:
-        """Chamado pela Mesa a cada passo do pedido; nada aqui espera resposta."""
+    def ouvir(self, eventos: queue.SimpleQueue) -> None:
+        """Numa thread própria: a Mesa avisa de dentro da rede, que não pode esperar o Windows redesenhar o ícone."""
+        while True:
+            evento = eventos.get()
+            try:
+                self.mostrar(evento)
+            except Exception as e:  # noqa: BLE001 - um aviso que falha não pode calar os próximos
+                log(f"microfone do celular: aviso {evento} falhou ({e!r})")
+
+    def mostrar(self, evento: str) -> None:
         log(f"microfone do celular: {evento}")
         self.bandeja.marcar(evento == "ligado")
         if evento == "pergunta":
@@ -64,18 +73,18 @@ class Tela:
                                                       ("Recusar", lambda: self.responder("recusar"))]
         if fase == "pedindo":
             return "", [("Cancelar pedido ao celular", mesa.parar)]
-        if fase in ("ligando", "ligado"):
+        if fase in ("ligando", "ligado") or (mesa and mesa.permitida):  # sumiu há pouco: ainda dá para encerrar
             minutos = int((time.monotonic() - self.desde) / 60) if fase == "ligado" else 0
-            return ("Celular ao vivo" + (f"  ·  {minutos} min" if minutos else ""),
+            titulo = "Celular ao vivo" if fase == "ligado" else "Aguardando a voz do celular"
+            return (titulo + (f"  ·  {minutos} min" if minutos else ""),
                     [("Parar microfone do celular", mesa.parar)])
         return "", [("Usar microfone do celular", self.pedir)]
 
     def pedir(self) -> None:
         if not ajustes.ler()[microfone.AJUSTE]:
             ajustes.salvar({microfone.AJUSTE: True})
-        fim = time.monotonic() + LIGAR_S
-        while (mesa := microfone.mesa()) is None and time.monotonic() < fim:
-            time.sleep(0.1)
+        microfone.ligar()  # já ligado, não faz nada
+        mesa = microfone.mesa()
         if mesa is None or microfone.ler_celular() is None:  # falta parear, ou o app do celular ainda é o antigo
             self.bandeja.abrir_configuracoes("cel")
             self.luz.celular("recado", "Abra o RenanTalk no celular e ligue por lá")
@@ -88,8 +97,9 @@ class Tela:
 
 
 def ligar_tela(luz, bandeja) -> Tela:
-    tela = Tela(luz, bandeja)
-    microfone.mostrar = tela.mostrar
+    tela, eventos = Tela(luz, bandeja), queue.SimpleQueue()
+    microfone.mostrar = lambda evento, _nome: eventos.put(evento)
+    threading.Thread(target=tela.ouvir, args=(eventos,), daemon=True).start()
     luz.ao_pedido = tela.responder
     bandeja.celular = tela.menu
     return tela

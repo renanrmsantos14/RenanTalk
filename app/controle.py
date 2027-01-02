@@ -21,6 +21,7 @@ REPETE_S = 1.0
 VALE_S = 30.0  # sem resposta nesse tempo, o pedido acaba
 ACHAR_S = 5.0  # sem RECEBIDO nesse tempo, o celular não está ouvindo
 COMECAR_S = 6.0  # do Permitir até a voz chegar
+VOLTA_S = 60.0  # a voz que sumiu sem aviso pode voltar sem perguntar por esse tempo
 VISTOS = 64
 
 
@@ -76,7 +77,7 @@ class Mesa:
     (a própria pessoa recusou: só sai da tela).
     `pode()` diz se há para onde tocar a voz (VB-CABLE)."""
 
-    def __init__(self, enviar, mostrar, pode=lambda: True, relogio=time.monotonic) -> None:
+    def __init__(self, enviar, mostrar, pode=lambda: True, relogio=time.monotonic, maior: int = 0) -> None:
         self.enviar, self.mostrar, self.pode, self.relogio = enviar, mostrar, pode, relogio
         self.trava = threading.RLock()
         self.fase = "livre"  # livre, pedindo (o PC pediu), perguntando (o celular pediu), ligando, ligado
@@ -84,6 +85,7 @@ class Mesa:
         self.inicio = self.ultimo_envio = self.ultima_recusa = 0.0
         self.recebido = False
         self.permitida = 0  # sessão de áudio liberada; 0 = nenhuma
+        self.maior = maior  # maior sessão já vista (o receptor guarda em disco): pedido antigo repetido na rede não vale
         self.encerradas: list[int] = []  # recusadas ou paradas: a voz que ainda chegar delas não pergunta de novo
         self.vistos: list[bytes] = []
 
@@ -102,13 +104,9 @@ class Mesa:
                 return
             if not sim:
                 self._mandar(RECUSAR)
-                self._encerrar(self.sessao)
                 self._fim("fim")
-            elif not self.pode():
-                self._sem_cabo()
             else:
-                self._permitir(self.sessao)
-                self._mandar(ACEITAR)
+                self._aceitar()
 
     def parar(self) -> None:
         """Cancela o pedido ou desliga a voz, conforme a fase. Parado, não faz nada."""
@@ -121,7 +119,6 @@ class Mesa:
             tipo = CANCELAR if self.fase == "pedindo" else PARAR
             for _ in range(3):  # o aviso pode se perder; a voz que ainda chegar recebe PARAR de novo
                 self._mandar(tipo)
-            self._encerrar(self.permitida)
             self._fim("cancelado" if tipo == CANCELAR else "desligado")
 
     # ---------- o que chega do celular ----------
@@ -131,12 +128,10 @@ class Mesa:
                 self._pedido(m)
             elif m.tipo == PARAR:
                 if m.sessao and m.sessao == self.permitida:
-                    self._encerrar(m.sessao)
                     self._fim("desligado")
             elif m.ident != self.ident or self.fase == "livre":
                 return  # resposta a pedido que não existe mais
             elif m.tipo == CANCELAR and self.fase in ("perguntando", "ligando"):
-                self._encerrar(m.sessao)
                 self._fim("cancelado")
             elif self.fase != "pedindo":
                 return
@@ -152,7 +147,6 @@ class Mesa:
                 else:
                     self.sessao = m.sessao
                     self._mandar(PARAR)
-                    self._encerrar(m.sessao)
                     self._fim("sem_cabo")
 
     def _pedido(self, m: Mensagem) -> None:
@@ -160,21 +154,16 @@ class Mesa:
             self._mandar(RECEBIDO)
         elif m.ident == self.ident and self.fase in ("ligando", "ligado"):
             self._mandar(ACEITAR)  # o primeiro se perdeu
-        elif m.ident in self.vistos or not m.sessao:
+        elif m.ident in self.vistos or m.sessao <= self.maior:
             return
         elif self.fase == "pedindo":  # os dois pediram juntos: cada um já disse sim
             self._visto(m.ident)
-            if not self.pode():
-                self.ident, self.sessao = m.ident, m.sessao
-                self._sem_cabo()
-                return
-            self.ident, self.sessao, self.nome = m.ident, m.sessao, m.nome
-            self._permitir(m.sessao)
-            self._mandar(ACEITAR)
+            self.ident, self.sessao, self.nome, self.maior = m.ident, m.sessao, m.nome, m.sessao
+            self._aceitar()
         elif self.fase in ("livre", "ligado", "ligando"):
             if self.permitida:  # o celular religou sem avisar que tinha parado
-                self._encerrar(self.permitida)
                 self._fim("desligado")
+            self.maior = m.sessao
             self._abrir("perguntando", m.ident, m.sessao, m.nome)
             if not self.pode():
                 self._sem_cabo()
@@ -190,11 +179,14 @@ class Mesa:
                     self.fase = "ligado"
                     self.mostrar("ligado", self.nome)
                 return True
+            if self.fase in ("ligando", "ligado") and sessao > self.permitida:  # o app antigo religou sem avisar
+                self._fim("desligado")
             if sessao in self.encerradas:
                 if self.relogio() - self.ultima_recusa >= REPETE_S:
                     self.ultima_recusa = self.relogio()
                     self.enviar(PARAR, bytes(16), sessao, "")
             elif self.fase == "livre":
+                self.maior = max(self.maior, sessao)
                 self._abrir("perguntando", secrets.token_bytes(16), sessao, "")
                 if self.pode():
                     self.mostrar("pergunta", "")
@@ -206,7 +198,7 @@ class Mesa:
         """A voz parou de chegar sem aviso (Wi-Fi caiu, celular desligou). Se voltar na mesma sessão, não pergunta de novo."""
         with self.trava:
             if self.fase == "ligado":
-                self.fase = "livre"
+                self.fase, self.inicio = "livre", self.relogio()
                 self.mostrar("sumiu", self.nome)
 
     def passo(self) -> None:
@@ -225,11 +217,12 @@ class Mesa:
                     self._mandar(PEDIR)
             elif self.fase == "perguntando" and espera >= VALE_S:
                 self._mandar(RECUSAR)
-                self._encerrar(self.sessao)
                 self._fim("expirou")
+            elif self.fase == "livre" and self.permitida and espera >= VOLTA_S:
+                self._encerrar(self.permitida)
+                self.permitida = 0
             elif self.fase == "ligando" and espera >= COMECAR_S:
                 self._mandar(PARAR)
-                self._encerrar(self.permitida)
                 self._fim("sem_voz")
 
     # ---------- interno ----------
@@ -251,15 +244,22 @@ class Mesa:
         self.fase, self.sessao, self.permitida, self.inicio = "ligando", sessao, sessao, self.relogio()
         self.mostrar("ligando", self.nome)
 
+    def _aceitar(self) -> None:
+        if not self.pode():
+            self._sem_cabo()
+            return
+        self._permitir(self.sessao)
+        self._mandar(ACEITAR)
+
     def _encerrar(self, sessao: int) -> None:
         if sessao:
             self.encerradas = [*self.encerradas, sessao][-VISTOS:]
 
     def _sem_cabo(self) -> None:
         self._mandar(RECUSAR, SEM_CABO)
-        self._encerrar(self.sessao)
         self._fim("sem_cabo")
 
     def _fim(self, evento: str) -> None:
+        self._encerrar(self.sessao)
         self.fase, self.permitida = "livre", 0
         self.mostrar(evento, self.nome)

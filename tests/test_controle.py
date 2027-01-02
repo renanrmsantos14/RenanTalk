@@ -71,7 +71,7 @@ class Regras(unittest.TestCase):
         self.chega(c.PEDIR)  # repetido: confirma de novo, sem outra pergunta
         self.mesa.responder(True)
         self.assertTrue(self.mesa.voz(500))
-        self.assertFalse(self.mesa.voz(501))  # só a sessão permitida
+        self.assertFalse(self.mesa.voz(499))  # só a sessão permitida
         self.assertEqual(self.eventos, ["pergunta", "ligando", "ligado"])
         self.assertEqual(self.tipos(), [c.RECEBIDO, c.RECEBIDO, c.ACEITAR])
 
@@ -113,6 +113,7 @@ class Regras(unittest.TestCase):
         self.mesa.parar()
         self.chega(c.PEDIR)
         self.chega(c.CANCELAR)
+        self.chega(c.PEDIR, bytes(16), 500)  # a sessão já foi usada
         self.chega(c.PEDIR, bytes(16), 501)
         self.passa(c.VALE_S)
         self.chega(c.PEDIR, b"x" * 16, 502)
@@ -160,6 +161,29 @@ class Regras(unittest.TestCase):
         self.chega(c.PEDIR)
         self.assertTrue(self.mesa.voz(500))
         self.assertEqual(self.eventos, ["espera", "ligando", "ligado"])
+
+    def test_app_antigo_que_religa_pergunta_de_novo(self):
+        self.mesa.voz(900)
+        self.mesa.responder(True)
+        self.mesa.voz(900)
+        self.assertFalse(self.mesa.voz(901))
+        self.assertEqual(self.eventos[-2:], ["desligado", "pergunta"])
+
+    def test_pedido_antigo_repetido_nao_vale(self):
+        self.mesa.maior = 600
+        self.chega(c.PEDIR)
+        self.mesa.pedir()
+        self.chega(c.PEDIR)  # nem com o PC pedindo ao mesmo tempo
+        self.assertEqual((self.eventos, self.mesa.permitida), (["espera"], 0))
+
+    def test_voz_que_demora_a_voltar_pergunta_de_novo(self):
+        self.chega(c.PEDIR)
+        self.mesa.responder(True)
+        self.mesa.voz(500)
+        self.mesa.sumiu()
+        self.passa(c.VOLTA_S)
+        self.assertFalse(self.mesa.voz(500))
+        self.assertEqual((self.tipos()[-1], self.mesa.permitida), (c.PARAR, 0))
 
     def test_wifi_que_cai_e_volta_nao_pergunta_de_novo(self):
         self.chega(c.PEDIR)
@@ -228,8 +252,12 @@ class PelaRede(unittest.TestCase):
         self.ate(lambda: self.saida.fechar.called)
 
     def test_pc_chama_o_celular_no_endereco_que_ele_avisou(self):
-        self.manda(c.OI, bytes(16))
+        self.manda(c.OI, bytes(16), 50)
         self.ate(lambda: m.ler_celular() == self.cel.getsockname())
+        k = lambda hora: c.montar(self.k, c.Mensagem(c.OI, c.CELULAR, bytes(16), hora))
+        self.r.receber_controle(k(49), ("192.168.0.9", 1))  # repetido na rede
+        self.r.receber_controle(k(99), ("8.8.8.8", 53))  # fora da rede local
+        self.assertEqual(self.r.celular, self.cel.getsockname())
         self.mesa.pedir()
         pedido = self.ouve(c.PEDIR)
         self.assertEqual(pedido.nome, socket.gethostname()[:32])
@@ -237,6 +265,10 @@ class PelaRede(unittest.TestCase):
         self.ate(lambda: self.mesa.permitida == 810)
         self.fala(810, 0)
         self.ate(lambda: self.eventos[-1] == "ligado")
+
+    def test_voz_recusada_nao_passa_depois_de_reiniciar(self):
+        self.fala(830, 7)
+        self.ate(lambda: self.eventos == ["pergunta"] and m.ler_sessao() == (830, 7))
 
     def test_saida_que_nao_abre_desliga_o_celular(self):
         self.saida.abrir.side_effect = OSError("ocupada")
@@ -264,13 +296,14 @@ class NaTela(unittest.TestCase):
 
     def test_bolinha_so_com_a_voz_chegando(self):
         for evento in ("pergunta", "ligando", "ligado", "desligado"):
-            m.mostrar(evento, "")
+            self.tela.mostrar(evento)
         self.assertEqual([x.args[0] for x in self.bandeja.marcar.call_args_list], [False, False, True, False])
         self.luz.encolher_para.assert_called_once_with(self.bandeja.centro.return_value)
 
     def test_menu_acompanha_a_fase(self):
         mesa = mock.Mock()
         with mock.patch.object(m, "mesa", return_value=mesa):
+            mesa.permitida = 0
             for fase, itens in (("livre", ["Usar microfone do celular"]), ("pedindo", ["Cancelar pedido ao celular"]),
                                 ("perguntando", ["Permitir", "Recusar"]), ("ligado", ["Parar microfone do celular"])):
                 mesa.fase = fase

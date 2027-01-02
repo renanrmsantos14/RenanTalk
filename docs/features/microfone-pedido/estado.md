@@ -5,7 +5,7 @@
 - Fora do escopo: internet, USB, Linux, trocar o desenho do ícone do Android
 - Nível: 2 (app Android, PC e protocolo)
 - Etapa: 6 de 7 Revisar e verificar
-- Próximo passo: revisão e PR do PC; tarefa 4 no subagente · sozinho
+- Próximo passo: CI e ok do Renan no PR do PC; depois Android (PR #73) e prova nos aparelhos reais · com o Renan
 - Branch e PR: t3/microfone-celular-remoto · ainda não
 - Protótipo: docs/features/microfone-pedido/prototipo.html (aprovado)
 - Conceito: Transforma, não troca · o pedido nasce no outro aparelho e, aceito, encolhe até virar a bolinha do ícone

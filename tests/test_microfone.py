@@ -419,10 +419,11 @@ class EnvioLocal(unittest.TestCase):
 
     def test_pacote_perdido_vira_emenda(self):
         self.cel.bind(("127.0.0.1", 0))
+        agora = time.monotonic()  # com hora antiga, o laço do receptor dá a fala por encerrada e limpa a fila
         for seq in (0, 1, 3):  # o 2 sumiu: entra uma emenda e o tempo da fala não encolhe
-            self.r.receber(m.cifrar(CHAVE, 9100, seq, tom(8000)), self.cel.getsockname(), 100.0)
+            self.r.receber(m.cifrar(CHAVE, 9100, seq, tom(8000)), self.cel.getsockname(), agora)
         self.assertEqual(len(self.r.fila.blocos), 4)
-        self.r.receber(m.cifrar(CHAVE, 9100, 50, tom(8000)), self.cel.getsockname(), 100.0)
+        self.r.receber(m.cifrar(CHAVE, 9100, 50, tom(8000)), self.cel.getsockname(), agora)
         self.assertEqual(len(self.r.fila.blocos), 5)  # queda longa: sem emenda
 
     def test_parar_fecha_porta(self):

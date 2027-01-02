@@ -91,9 +91,9 @@ def _gravar(caminho: str, texto: str) -> None:
 def nova_chave() -> bytes:
     chave = secrets.token_bytes(32)
     _gravar(ARQ_CHAVE_MIC, _b64(chave))
-    for arquivo in (ARQ_SESSAO, ARQ_CELULAR):  # o celular antigo não vale mais
-        with contextlib.suppress(OSError):
-            os.remove(arquivo)
+    with contextlib.suppress(OSError):
+        os.remove(ARQ_SESSAO)
+    gravar_celular(None)  # o celular antigo não vale mais
     return chave
 
 
@@ -238,6 +238,11 @@ class Fila:
         """Com o celular parado. Tocando, não mexe: quem tira é a thread do áudio, e ela esvazia sozinha."""
         if self.juntando:
             self.blocos.clear()
+
+    def limpar(self) -> None:
+        """Com a saída fechada: a sobra não pode abrir a próxima fala."""
+        self.blocos.clear()
+        self.resto, self.juntando = b"", True
 
     def tirar(self, n_bytes: int) -> bytes:
         """Exatamente n_bytes para o dispositivo; silêncio se faltar áudio."""
@@ -397,7 +402,7 @@ class Receptor:
         self.mesa = mesa  # sem mesa (testes), toda sessão autêntica toca
         self.som_aberto = False
         self.de_controle = self.de_audio = None  # de onde veio o último pedido e a última voz
-        self.celular = ler_celular()
+        self.celular, self.celular_hora = ler_celular(), 0
 
     def _mudar(self, estado: str, detalhe: str = "") -> None:
         if estado != self.estado:
@@ -415,6 +420,8 @@ class Receptor:
         sessao, seq = ler_sessao()
         # o disco atrasa até ~1 s (100 pacotes): a margem impede repetição depois de uma queda
         self.conferidor = Conferidor(self.chave, sessao, seq + MARGEM_SEQ if sessao else seq)
+        if self.mesa is not None:
+            self.mesa.maior = sessao
         self.sessao_gravada = self.conferidor.sessao
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
@@ -455,7 +462,9 @@ class Receptor:
                 self.mesa.passo()
                 if agora - self.ultimo_pacote > SUMIU_S:
                     self.mesa.sumiu()
-                if self.som_aberto and not self.mesa.permitida:
+                if self.mesa.permitida and not self.som_aberto:
+                    self._abrir_som()
+                elif self.som_aberto and not self.mesa.permitida:
                     self._fechar_som()
             if self.estado == "recebendo" and agora - self.ultimo_pacote > RECEBENDO_S:
                 self._mudar("aguardando")
@@ -473,8 +482,9 @@ class Receptor:
             return False
         if self.mesa is not None:
             self.de_audio = origem
-            self.ultimo_pacote = agora if self.mesa.permitida else self.ultimo_pacote
-            if not self.mesa.voz(self.conferidor.sessao) or not self._abrir_som():
+            if not self.mesa.voz(self.conferidor.sessao):
+                if self.conferidor.sessao != self.sessao_gravada:  # voz negada também não pode ser repetida depois
+                    self._salvar_sessao()
                 return False
         faltam = self.conferidor.seq - seq - 1 if self.aceitos and self.conferidor.sessao == sessao else 0
         for _ in range(faltam if faltam <= PERDA_MAX else 0):
@@ -501,13 +511,19 @@ class Receptor:
         m = controle.abrir(self.chave_controle, pacote)
         if m is None or self.mesa is None:
             return
-        if m.tipo == controle.OI:
-            if origem != self.celular:
-                self.celular = origem
-                gravar_celular(origem)
+        if m.tipo == controle.OI:  # a hora do celular impede que um OI antigo, repetido na rede, troque o endereço
+            if m.sessao >= self.celular_hora and (ip_privado(origem[0]) or origem[0] == "127.0.0.1"):
+                self.celular_hora = m.sessao
+                if origem != self.celular:
+                    self.celular = origem
+                    gravar_celular(origem)
             return
-        self.de_controle = origem
+        if m.tipo == controle.PEDIR and m.sessao > self.mesa.maior:  # repetido de outro endereço não desvia a resposta
+            self.de_controle = origem
         self.mesa.receber(m)
+        if self.mesa.maior > self.conferidor.sessao:
+            self.conferidor.sessao, self.conferidor.seq = self.mesa.maior, -1
+            self._salvar_sessao()
 
     def enviar_controle(self, tipo: int, ident: bytes, sessao: int, motivo: str = "") -> None:
         """Pedido do PC vai para onde o celular escuta; resposta, para quem perguntou; parar, para todos eles."""
@@ -523,10 +539,10 @@ class Receptor:
             with contextlib.suppress(OSError, AttributeError):  # rede fora, ou socket já fechado
                 self.sock.sendto(pacote, destino)
 
-    def _abrir_som(self) -> bool:
-        """Na thread do receptor, quando a voz liberada chega (com mesa), ou já no início (sem)."""
-        if self.som_aberto or self.saida is None:
-            return True
+    def _abrir_som(self) -> None:
+        """Na thread do receptor, depois do Permitir (com mesa), ou já no início (sem)."""
+        if self.saida is None:
+            return
         try:
             self.saida.abrir()
         except Exception as e:  # noqa: BLE001 - dispositivo recusou
@@ -535,14 +551,13 @@ class Receptor:
             log(f"saída do microfone do celular não abriu: {e!r}")
             self.saida.fechar()
             self.mesa.parar()
-            return False
+            return
         self.som_aberto = True
-        return True
 
     def _fechar_som(self) -> None:
         self.saida.fechar()
         self.som_aberto = False
-        self.fila.esvaziar()
+        self.fila.limpar()
 
     def _por(self, pcm: bytes) -> None:
         self.fila.por(pcm)
@@ -754,8 +769,13 @@ def acompanhar(ler_ajustes, intervalo: float = 1.0) -> None:
             if quer and ligado and _mtime(ARQ_CHAVE_MIC) != _chave_mtime:
                 desligar()
                 ligado = False
+            if ligado and not _tem_cabo and time.monotonic() - ultima_tentativa > 30:
+                ultima_tentativa = time.monotonic()
+                if achar_vbcable() is not None:  # instalado com o app aberto
+                    desligar()
+                    ligado = False
             if quer and not ligado:
-                if _estado["estado"] not in ("sem_vbcable", "erro") or time.monotonic() - ultima_tentativa > 30:
+                if _estado["estado"] != "erro" or time.monotonic() - ultima_tentativa > 30:
                     ultima_tentativa = time.monotonic()
                     ligar()
             elif quer and ligado and time.monotonic() - ultimo_ip > 10:
