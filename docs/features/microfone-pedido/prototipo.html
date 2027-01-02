@@ -1,0 +1,67 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Manrope,sans-serif;font-weight:500}
+.m{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.m button{font:600 13px Manrope,sans-serif;height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--border,#c9cdd4);background:transparent;color:var(--foreground,#111317);cursor:pointer}
+.m button[aria-pressed=true]{background:var(--foreground,#111317);color:var(--background,#fff)}
+.cena{--f:#0E1013;--fio:#2B2E35;--t:#F2F3F5;--ap:#8D929B;--az:#5AA2FF;--sa:#05101F;--ok:#4ADE80;--er:#FF5A66;color:var(--t);display:grid;grid-template-columns:1fr 210px;gap:16px;font-size:14px}
+.pc,.cel{position:relative;height:400px;overflow:hidden;background:#2A2E37;border-radius:14px}
+.cel{border-radius:30px;border:5px solid #08090B}
+.jan{position:absolute;inset:34px 44px 110px;background:#1B1D22;border-radius:8px;border:1px solid #30333A}
+.jan i{display:block;height:8px;border-radius:4px;background:#30333A;margin:18px 22px}.jan i:nth-child(2){width:55%}.jan i:nth-child(3){width:70%}
+.tb{position:absolute;inset:auto 0 0;height:44px;background:#15161A;display:flex;align-items:center;justify-content:flex-end;gap:14px;padding:0 14px;font-size:12px;color:#C8CBD1}
+.ic{position:relative;width:22px;height:22px;border:0;padding:0;background:none;cursor:pointer}.ic img{width:100%;height:100%;display:block}
+.bol{position:absolute;right:-4px;bottom:-4px;width:11px;height:11px;border-radius:50%;background:var(--ok);border:2px solid #15161A;transform:scale(0);transition:transform .2s cubic-bezier(.23,1,.32,1) .28s}
+.uso .bol{transform:scale(1)}
+.p{position:absolute;left:50%;height:46px;padding:0 7px 0 18px;display:flex;align-items:center;gap:8px;white-space:nowrap;background:var(--f);border:1px solid var(--fio);border-radius:23px;box-shadow:0 8px 24px #0008;transform:translate(-50%,10px);opacity:0;pointer-events:none;transition:transform .2s cubic-bezier(.23,1,.32,1),opacity .2s}
+.p.on{transform:translate(-50%,0);opacity:1;pointer-events:auto}
+.pc .p{bottom:56px}.p svg{flex:none;margin-right:2px}
+.p.vai{transition:transform .42s cubic-bezier(.5,0,.2,1),opacity .15s .3s;transform:translate(var(--x),var(--y)) scale(.06);opacity:0}
+.b{font:600 13px Manrope,sans-serif;height:32px;padding:0 14px;border-radius:16px;border:0;background:#1F2126;color:var(--t);cursor:pointer}.b:active{transform:scale(.97)}.b.a{background:var(--az);color:var(--sa)}
+.s{padding-right:18px}.s b{font-weight:500;color:var(--ap)}
+.menu{position:absolute;right:12px;bottom:50px;width:244px;padding:6px;background:#1F2126;border:1px solid #30333A;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .12s}
+.menu.on{opacity:1;pointer-events:auto}.menu>*{display:block;width:100%;text-align:left;padding:8px 10px;border:0;border-radius:5px;background:none;color:var(--t);font:inherit}.menu button{background:#30333A;cursor:pointer}.menu span{color:var(--ap)}
+.sb{position:absolute;inset:0 0 auto;height:32px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;font-size:12px}
+.sb svg{opacity:0;transition:opacity .2s .28s}.uso .sb svg{opacity:1}
+.cart{position:absolute;left:8px;right:8px;top:36px;padding:14px;background:var(--f);border:1px solid var(--fio);border-radius:22px;box-shadow:0 8px 24px #0008;opacity:0;transform:translateY(-10px);pointer-events:none;transition:transform .2s cubic-bezier(.23,1,.32,1),opacity .2s;line-height:1.35}
+.cart.on{opacity:1;transform:none;pointer-events:auto}.cart small{display:block;color:var(--ap);font-size:12px;margin-top:3px}
+.cart .l{display:flex;gap:8px;margin-top:12px}.cart .b{flex:1;height:44px;border-radius:22px;padding:0}
+.apps{position:absolute;inset:auto 0 26px;display:flex;justify-content:center;gap:18px;font-size:11px;text-align:center}
+.apps div{width:48px}.apps .q{display:block;width:44px;height:44px;border-radius:14px;background:#3B404B;margin:0 auto 5px;position:relative}.apps img{width:44px;height:44px}
+.apps .bol{right:-3px;top:-3px;bottom:auto;width:14px;height:14px;border-color:#2A2E37}
+.r{margin:6px 2px 0;font-size:13px;color:var(--muted-foreground,#5c626c)}
+@media(max-width:600px){.pc .p{zoom:.78}.cena{grid-template-columns:1fr}.cel{width:230px;margin:auto}.pc{height:300px}.jan{inset:24px 24px 110px}}
+@media(prefers-reduced-motion:reduce){.cena *{transition:none!important}}
+</style>
+<div class="m" id="m"><button data-k="cel">Ligar pelo celular</button><button data-k="pc">Ligar pelo PC</button><button data-k="uso">Em uso</button><button data-k="nao">Recusado</button></div>
+<div class="cena" id="c">
+ <div class="pc"><div class="jan"><i></i><i></i><i></i></div>
+  <div class="p" id="pp"></div>
+  <div class="menu" id="mn"></div>
+  <div class="tb"><button class="ic" id="ic" title="RenanTalk" aria-label="Menu do RenanTalk"><img alt="" src="../../../app/icones/renantalk-64.png"><span class="bol"></span></button><span>14:32</span></div></div>
+ <div class="cel"><div class="sb"><span>14:32</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4ADE80" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+  <div class="cart" id="ct"></div>
+  <div class="apps"><div><span class="q"></span>Fotos</div><div><span class="q" style="background:none"><img alt="" src="../../../app/icones/renantalk-64.png"><span class="bol"></span></span>RenanTalk</div></div></div>
+</div><p class="r" id="r"></p>
+<script>
+const $=i=>document.getElementById(i),c=$('c'),pp=$('pp'),ct=$('ct'),mn=$('mn');let rel=[];
+const mic='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5AA2FF" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const dep=(f,t)=>rel.push(setTimeout(f,t));
+function limpa(){rel.forEach(clearTimeout);rel=[];c.classList.remove('uso');pp.className='p';ct.className='cart';mn.className='menu'}
+function pil(h,s){pp.innerHTML=h;pp.className='p on'+(s?' s':'')}
+function car(h){ct.innerHTML=h;ct.className='cart on'}
+const esp='<div class="l"><button class="b" onclick="ir(\'fim\')">Cancelar</button></div>';
+function ir(k){const antes=pp.classList.contains('on');limpa();
+ document.querySelectorAll('.m button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k==k));let r='';
+ if(k=='cel'){car('Aguardando o PC<small>Confirme no computador</small>'+esp);pil(mic+'Usar o microfone do celular? <button class="b" onclick="ir(\'nao\')">Recusar</button><button class="b a" onclick="ir(\'uso\')">Permitir</button>');r='Você ligou no celular. O PC pergunta, sem tirar o foco do que está aberto.'}
+ if(k=='pc'){pil('Confirme no celular <button class="b" onclick="ir(\'fim\')">Cancelar</button>');car('Usar este celular como microfone do PC?<small>Pedido do BETINHOS-RENAN</small><div class="l"><button class="b" onclick="ir(\'nao\')">Recusar</button><button class="b a" onclick="ir(\'uso\')">Permitir</button></div>');r='Você ligou pelo botão direito no ícone. O celular pergunta por cima de qualquer app.'}
+ if(k=='uso'){c.classList.add('uso');if(antes){const a=pp.getBoundingClientRect(),b=$('ic').getBoundingClientRect();pp.style.setProperty('--x',`calc(-50% + ${b.left+b.width/2-a.left-a.width/2}px)`);pp.style.setProperty('--y',b.top+b.height/2-a.top-a.height/2+'px');pp.className='p vai'}
+  dep(()=>car('Microfone do PC ligado<small>Sua voz está indo para o PC</small><div class="l"><button class="b" onclick="ir(\'fim\')">Parar</button></div>'),antes?350:0);r='Aceito, o pedido encolhe e vira a bolinha do ícone. Clique no ícone do PC para ver o menu.'}
+ if(k=='nao'){pil('O pedido foi recusado',1);car('Pedido recusado<small>O microfone continua desligado</small>');dep(()=>{pp.className='p';ct.className='cart'},3000);r='Recusado ou sem resposta em 30 s: nada liga, e quem pediu fica sabendo.'}
+ if(k=='fim')r='Desligado nos dois. Clique no ícone do PC para ligar por ali.';
+ $('r').textContent=r}
+$('ic').onclick=()=>{const u=c.classList.contains('uso');mn.innerHTML=(u?'<span>Celular ao vivo · 2 min</span><button onclick="ir(\'fim\')">Parar microfone do celular</button>':'<button onclick="ir(\'pc\')">Usar microfone do celular</button>')+'<div>Configurações…</div><div>Colar último ditado</div>';mn.classList.toggle('on')};
+document.querySelectorAll('.m button').forEach(b=>b.onclick=()=>ir(b.dataset.k));
+ir('cel');
+</script></html>
