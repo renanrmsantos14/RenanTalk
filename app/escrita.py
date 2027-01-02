@@ -1,6 +1,6 @@
 """IA no texto: reescreve o ditado com o modelo de texto da Groq (mesma chave do Whisper) antes de colar.
 
-O modo vem do aplicativo em uso (`modos_apps`, por trecho do nome) ou do padrão (`modo`); o atalho de traduzir
+O modo vem do aplicativo em uso (`modos_apps`, pelo começo de uma palavra do nome) ou do padrão (`modo`); o atalho de traduzir
 força "ingles". Literal não chama a IA. Falha ou mais de LIMITE_S segundos: cola o texto como veio.
 `corrigir` aplica uma instrução falada ao último trecho colado (ver corrigir.py).
 """
@@ -41,11 +41,13 @@ MARCAS = ("<ditado>", "</ditado>", "<texto>", "</texto>", "<instrucao>", "</inst
 
 
 def modo_para(app: str, ajustes: dict) -> str:
-    """Modo do aplicativo em uso (o nome dos ajustes contido no do app: 'outlook' pega 'OUTLOOK.EXE') ou o padrão.
+    """Modo do aplicativo em uso (o nome dos ajustes abre uma palavra do nome do app: 'code' pega 'Code - Insiders',
+    não 'RenanCode') ou o padrão.
 
-    Mais de um nome contido no do app: vale o mais longo (o mais específico), sem depender da ordem do arquivo."""
+    Mais de um nome serve: vale o mais longo (o mais específico), sem depender da ordem do arquivo."""
     nome = app.casefold()
-    achados = [(len(trecho), m) for trecho, m in ajustes["modos_apps"].items() if trecho in nome]
+    achados = [(len(inicio), m) for inicio, m in ajustes["modos_apps"].items()
+               if re.search(r"(?<![^\W_])" + re.escape(inicio), nome)]
     return max(achados)[1] if achados else ajustes["modo"]
 
 
