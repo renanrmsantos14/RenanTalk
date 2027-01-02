@@ -11,5 +11,8 @@ internal object Motor {
     /** pcm = PCM 16 bits little-endian mono, 16 kHz; termos = um por linha. Vazio quando não há fala. */
     @JvmStatic external fun transcrever(motor: Long, pcm: ByteArray, termos: String): String
 
+    /** true interrompe a transcrição em andamento (ela devolve o que já ouviu); de qualquer linha. */
+    @JvmStatic external fun parar(sim: Boolean)
+
     @JvmStatic external fun soltar(motor: Long)
 }

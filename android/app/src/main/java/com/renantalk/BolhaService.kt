@@ -183,6 +183,7 @@ class BolhaService : AccessibilityService() {
     override fun onDestroy() {
         principal.removeCallbacksAndMessages(null)
         pedido++
+        Offline.parar()
         pendente = null
         fundo.shutdown()
         gravador.fechar()
@@ -654,8 +655,8 @@ class BolhaService : AccessibilityService() {
                         if (offline) CONEXAO_COM_RESERVA_MS else CONEXAO_MS)
                 }
             }.recoverCatching { erro ->
-                if (id != pedido) throw erro // cancelado: não gasta bateria
-                Regras.reserva(erro, offline) { Offline.transcrever(this, pcm, vocabulario.ler()) }.also { formato = "offline" }
+                Regras.reserva(erro, offline) { Offline.transcrever(this, pcm, vocabulario.ler()) { id != pedido } }
+                    .also { formato = "offline" }
             }
             val t2 = SystemClock.elapsedRealtime()
             if (reanalise != null) resultado.onSuccess {
@@ -689,6 +690,7 @@ class BolhaService : AccessibilityService() {
 
     private fun cancelarEnvio() {
         pedido++
+        Offline.parar()
         vibrar()
         voltar()
         contorno.definir(ContornoView.Estado.PARADA)
@@ -714,6 +716,12 @@ class BolhaService : AccessibilityService() {
         abrirIlha()
         mostrarContorno()
         enviar(p.pcm, p.gravarMs, p.takeIf { it.reanalise })
+    }
+
+    /** Prova no emulador, que não tem microfone: dita este áudio no campo em foco, pelo mesmo caminho do reenvio. */
+    private fun ditarAudio(pcm: ByteArray) {
+        pendente = Pendente(pcm, 0, "")
+        reenviar()
     }
 
     /** Fecha já a ilha que ainda estava recolhendo (✓ na tela), para aceitar o próximo toque. */
@@ -801,6 +809,7 @@ class BolhaService : AccessibilityService() {
         @Volatile private var instancia: BolhaService? = null
         /** Só a pedido (tile ou botão; API 24+): o Android tira o RenanTalk das acessibilidades ativas. */
         fun desligarAgora() { instancia?.disableSelf() }
+        internal fun ditarAudio(pcm: ByteArray) { instancia?.ditarAudio(pcm) } // só o APK debug usa
 
         private const val SEGURAR_MS = 350L
         private const val ESPERA_MS = 120L // tempo para decidir entre arrastar a aba e segurar para falar

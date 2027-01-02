@@ -1,9 +1,10 @@
 //! Funções nativas de `com.renantalk.Motor`. Todo erro vira RuntimeException; nenhum pânico atravessa para a JVM.
-use crate::{nucleos, Motor};
+use crate::{nucleos, Motor, PARAR};
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jlong, jstring};
+use jni::sys::{jboolean, jlong, jstring};
 use jni::JNIEnv;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::Ordering::Relaxed;
 
 fn guardar<'l, T>(env: &mut JNIEnv<'l>, falha: T, f: impl FnOnce(&mut JNIEnv<'l>) -> Result<T, String>) -> T {
     let erro = match catch_unwind(AssertUnwindSafe(|| f(env))) {
@@ -54,6 +55,11 @@ pub extern "system" fn Java_com_renantalk_Motor_transcrever<'l>(
         let ouvido = motor.transcrever(&pcm, &termos)?;
         env.new_string(ouvido).map(|s| s.into_raw()).map_err(|e| e.to_string())
     })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_renantalk_Motor_parar<'l>(_env: JNIEnv<'l>, _classe: JClass<'l>, sim: jboolean) {
+    PARAR.store(sim != 0, Relaxed);
 }
 
 #[no_mangle]

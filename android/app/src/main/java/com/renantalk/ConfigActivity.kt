@@ -153,7 +153,10 @@ class ConfigActivity : Activity() {
         mostrarNaoOuvidos()
         MicService.aoMudar = { mostrarMicrofonePc() }
         mostrarMicrofonePc()
-        Offline.aoMudar = { mostrarOffline(it) }
+        Offline.aoMudar = {
+            mostrarOffline()
+            Offline.erro?.let { avisarSeFechada(linhaOffline, it) }
+        }
         mostrarOffline()
     }
 
@@ -452,7 +455,7 @@ class ConfigActivity : Activity() {
         linha.bloco.addView(offlineBotao, LinearLayout.LayoutParams(-2, -2)) // o onResume preenche
     }
 
-    private fun mostrarOffline(erro: String? = null) {
+    private fun mostrarOffline() {
         val progresso = Offline.progresso
         val baixado = Offline.baixado(this)
         linhaOffline.valor.text = when {
@@ -465,9 +468,8 @@ class ConfigActivity : Activity() {
             baixado -> "Apagar (${Offline.DISCO_MB} MB)"
             else -> "Baixar (${Offline.BAIXA_MB} MB)"
         }
-        offlineErro.text = erro
-        offlineErro.visibility = if (erro == null) View.GONE else View.VISIBLE
-        if (erro != null) avisarSeFechada(linhaOffline, erro)
+        offlineErro.text = Offline.erro
+        offlineErro.visibility = if (Offline.erro == null) View.GONE else View.VISIBLE
     }
 
     // ---------- vocabulário ----------

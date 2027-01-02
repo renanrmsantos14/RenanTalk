@@ -1,5 +1,6 @@
 //! Ditado no próprio celular com o TinyASR (só português). `Motor` não depende de Android, para testar no CI;
 //! a ligação com o Kotlin (`Motor.kt`) fica em `ponte`.
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use tinyasr::{Models, Transcription, DEFAULT_BEAM, DEFAULT_CONTEXT_SCORE};
 
 #[cfg(target_os = "android")]
@@ -9,6 +10,9 @@ mod ponte;
 
 const NIVEL: f32 = 0.25; // volume (0 a 1) a que a voz baixa é levada, como no PC (app/audio.py)
 const GANHO_MAX: f32 = 100.0; // acima disso só sobra ruído de quantização
+
+/// Interrompe a transcrição em andamento na próxima pausa da fala; ela devolve o que já ouviu.
+pub static PARAR: AtomicBool = AtomicBool::new(false);
 
 pub struct Motor(Models);
 
@@ -27,7 +31,7 @@ impl Motor {
         t.push(&amostras(pcm));
         t.finish();
         let mut texto = String::new();
-        for palavra in t.by_ref().flatten() {
+        for palavra in t.by_ref().take_while(|_| !PARAR.load(Relaxed)).flatten() {
             if !texto.is_empty() && !palavra.join {
                 texto.push(' ');
             }

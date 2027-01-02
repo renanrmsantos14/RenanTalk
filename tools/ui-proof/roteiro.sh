@@ -159,9 +159,17 @@ offline() {
     ouvido=$(adb logcat -d -s RenanTalk | grep -o "prova offline: .*")
     [ "$(grep -c . <<< "$ouvido")" -ge 2 ] && break; sleep 1
   done
-  adb shell cmd connectivity airplane-mode disable
   if grep -qi "rio mais largo da terra" <<< "$ouvido"; then nota "ok: transcreveu sem rede: $ouvido"
   else diagnostico; falha "não transcreveu sem rede: ${ouvido:-nada no log}"; fi
+  # o mesmo áudio pelo caminho do ditado: a Groq falha, o modelo entra e o texto cai no campo de teste
+  teclado_e_bolha "11f-offline-teclado"
+  adb shell am broadcast -n "$PKG/com.renantalk.ProvaChave" --es ditar amazonas.wav >/dev/null
+  for i in $(seq 20); do adb logcat -d -s RenanTalk | grep -q "formato=offline" && break; sleep 1; done
+  print "11g-offline-ditado-no-campo" 1.5
+  if arvore && grep -qi "rio mais largo da terra" "$OUT/ui.xml"; then nota "ok: o ditado sem rede entrou no campo"
+  else diagnostico; falha "o ditado sem rede não entrou no campo"; fi
+  adb shell cmd connectivity airplane-mode disable
+  abrir
 }
 
 # com a linha Vocabulário aberta: digita com o teclado na tela (o campo e o botão têm de ficar acima dele)
