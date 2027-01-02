@@ -2,6 +2,7 @@
 import importlib.machinery
 import importlib.util
 import os
+import re
 import sys
 import tempfile
 import time
@@ -13,6 +14,11 @@ APP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app")
 sys.path.insert(0, APP)
 import ajustes  # noqa: E402
 import foco  # noqa: E402
+
+
+def ler_app(nome: str) -> str:
+    with open(os.path.join(APP, nome), encoding="utf-8") as f:
+        return f.read()
 
 
 class Classificar(unittest.TestCase):
@@ -35,20 +41,28 @@ class Classificar(unittest.TestCase):
 
 
 class Leituras(unittest.TestCase):
-    def ler(self, *leituras, acordando=True):
-        leituras = [x if isinstance(x, Exception) else (x, acordando) for x in leituras]
-        with mock.patch.object(foco, "_uma_leitura", side_effect=leituras), mock.patch.object(foco, "ENTRE_S", 0), \
-                mock.patch.object(foco, "log"):
+    def setUp(self):
+        foco._acordados.clear()
+        foco._pedido = None
+
+    def ler(self, *leituras, navegador=0):
+        leituras = [x if isinstance(x, Exception) else (x, navegador) for x in leituras]
+        with mock.patch.object(foco, "_uma_leitura", side_effect=leituras) as self.leitura, \
+                mock.patch.object(foco, "ENTRE_S", 0), mock.patch.object(foco, "log"):
             return foco.campo_de_texto()
 
-    def test_nao_so_vale_repetido(self):
+    def test_nao_so_vale_repetido_e_duvida_nao_atrasa(self):
         self.assertIs(self.ler(True), True)
         self.assertIs(self.ler(False, False), False)
-        self.assertIs(self.ler(None, True), True)  # Chrome: a primeira leitura só acorda a acessibilidade
         self.assertIs(self.ler(False, True), True)
-        self.assertIs(self.ler(None, False, False), False)
-        self.assertIsNone(self.ler(False, None, False, None))
-        self.assertIsNone(self.ler(None, acordando=False))  # terminal: uma leitura só, sem atrasar a colagem
+        self.assertIsNone(self.ler(None))  # terminal: uma leitura só
+
+    def test_navegador_recem_aberto_tem_tempo_de_acordar(self):
+        self.assertIs(self.ler(None, False, False, False, True, navegador=7), True)
+        self.assertIs(self.ler(*[False] * foco.LEITURAS, navegador=7), False)
+        self.assertEqual(self.leitura.call_count, foco.LEITURAS)
+        self.assertIs(self.ler(False, False, navegador=7), False)  # já acordado: duas bastam
+        self.assertIsNone(self.ler(*[None] * foco.LEITURAS, navegador=8))
 
     def test_app_que_nao_responde_ou_quebra_vira_nao_sei(self):
         self.assertIsNone(self.ler(OSError("COM")))
@@ -56,6 +70,7 @@ class Leituras(unittest.TestCase):
                 mock.patch.object(foco, "_ler", side_effect=lambda: time.sleep(0.3)):
             inicio = time.monotonic()
             self.assertIsNone(foco.campo_de_texto())
+            self.assertIsNone(foco.campo_de_texto())  # a presa não segura o próximo ditado
             self.assertLess(time.monotonic() - inicio, 0.25)
 
 
@@ -110,6 +125,21 @@ class SemCampo(unittest.TestCase):
         self.ditar()
         self.d.plat.colar.assert_called_once()
         self.d.plat.campo_de_texto.assert_not_called()
+
+    def test_com_outro_ditado_na_barra_avisa_que_ficou_no_historico(self):
+        d = self.d
+        outro = d.vezes.entrar()
+        self.addCleanup(d.vezes.sair, outro)
+        with mock.patch.object(d.vezes, "esperar", return_value=True):
+            self.ditar()
+        d.LUZ.definir.assert_not_called()
+        self.assertIn("Histórico", d.avisar.call_args.args[1])
+
+    def test_luz_de_cada_sistema_tem_o_que_o_ditado_usa(self):
+        usados = set(re.findall(r"\bLUZ\.(\w+)\(", ler_app("ditado.pyw"))) - {"ouviu_voz"}  # só depois de avisa_silencio()
+        for arquivo in ("luz.py", "plataforma_linux.py"):
+            classe = ler_app(arquivo).split("class Luz", 1)[1].split("\nclass ", 1)[0]
+            self.assertLessEqual(usados, set(re.findall(r"    def (\w+)", classe)), arquivo)
 
     def test_area_de_transferencia_ocupada_avisa(self):
         self.ditar()

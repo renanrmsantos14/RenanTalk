@@ -12,7 +12,7 @@ from ctypes import wintypes
 from comum import log
 
 LIMITE_S = 0.8  # a leitura inteira; app travado não segura o ditado
-LEITURAS = 4  # o Chrome e o Electron só ligam a acessibilidade na primeira pergunta e respondem errado a ela
+LEITURAS = 6  # o Chrome e o Electron só ligam a acessibilidade na primeira pergunta e respondem errado até lá
 ENTRE_S = 0.08
 AREA_DE_TRABALHO = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
 NAVEGADOR = {"Chrome", "Gecko"}  # FrameworkId do conteúdo web, inclusive o do Electron
@@ -28,6 +28,8 @@ VALOR, EDICAO = 10002, 10032  # UIA_ValuePatternId, UIA_TextEditPatternId
 
 _fila = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="foco")
 _uia = None  # (IUIAutomation, módulo de tipos), da thread da fila
+_acordados: set[int] = set()  # processos de navegador que já tiveram o tempo de ligar a acessibilidade
+_pedido: concurrent.futures.Future | None = None
 
 
 class _Gui(ctypes.Structure):
@@ -57,11 +59,13 @@ def preparar() -> None:
 
 
 def campo_de_texto() -> bool | None:
-    pedido = _fila.submit(_ler)
+    global _pedido
+    if _pedido and not _pedido.done():  # presa num app travado: não atrasa a colagem nos outros
+        return None
+    _pedido = _fila.submit(_ler)
     try:
-        return pedido.result(timeout=LIMITE_S)
+        return _pedido.result(timeout=LIMITE_S)
     except concurrent.futures.TimeoutError:
-        pedido.cancel()
         log("foco: o app em uso não respondeu a tempo")
     except Exception as e:  # noqa: BLE001 - COM levanta tipos variados; na dúvida o ditado cola
         log(f"foco: não deu para ler ({type(e).__name__})")
@@ -69,32 +73,35 @@ def campo_de_texto() -> bool | None:
 
 
 def _ler() -> bool | None:
-    fim = time.monotonic() + LIMITE_S - 0.2
+    """O "sim" vale na hora e o "não" só repetido. Na primeira vez de cada navegador o "não" tem de durar todas as leituras."""
     lido = None
-    for _ in range(LEITURAS):
+    for n in range(LEITURAS):
+        if n:
+            time.sleep(ENTRE_S)
         antes = lido
-        lido, acordando = _uma_leitura()
-        if lido or (lido is False and antes is False):  # o "não" só vale repetido
+        lido, navegador = _uma_leitura()
+        if lido:
+            return True
+        if navegador and navegador not in _acordados:
+            continue
+        if lido is None or antes is False:  # terminal, Word: ler de novo só atrasaria a colagem
             return lido
-        if lido is None and not acordando:  # terminal, Word: ler de novo só atrasaria a colagem
-            return None
-        if time.monotonic() + ENTRE_S > fim:
-            break
-        time.sleep(ENTRE_S)
-    return None
+    if navegador:
+        _acordados.add(navegador)
+    return False if lido is False and antes is False else None
 
 
-def _uma_leitura() -> tuple[bool | None, bool]:
-    """(há campo?, a dúvida pode ser o Chrome ou o Electron ainda ligando a acessibilidade?)"""
+def _uma_leitura() -> tuple[bool | None, int]:
+    """(há campo?, processo do navegador ou do app Electron com o foco; 0 nos outros apps)"""
     u = ctypes.windll.user32
     u.GetForegroundWindow.restype = wintypes.HWND
     janela = u.GetForegroundWindow()
     if not janela:
-        return None, False
+        return None, 0
     gui = _Gui(cbSize=ctypes.sizeof(_Gui))
     fio = u.GetWindowThreadProcessId(wintypes.HWND(janela), None)
     if u.GetGUIThreadInfo(fio, ctypes.byref(gui)) and gui.cursor:
-        return True, False  # cursor de texto piscando: vale até para app sem acessibilidade
+        return True, 0  # cursor de texto piscando: vale até para app sem acessibilidade
     classe = ctypes.create_unicode_buffer(64)
     u.GetClassNameW(wintypes.HWND(janela), classe, 64)
     uia, tipos = _abrir()
@@ -104,8 +111,8 @@ def _uma_leitura() -> tuple[bool | None, bool]:
     origem = e.CurrentFrameworkId or ""
     resposta = classificar(e.CurrentControlType, origem, so_leitura, bool(e.GetCurrentPattern(EDICAO)))
     if resposta is None and classe.value in AREA_DE_TRABALHO:
-        return False, False
-    return resposta, origem in NAVEGADOR
+        return False, 0
+    return resposta, e.CurrentProcessId if origem in NAVEGADOR else 0
 
 
 def _abrir():

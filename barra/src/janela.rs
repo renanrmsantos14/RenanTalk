@@ -195,6 +195,7 @@ impl Janela {
                 if clicou && self.saindo.is_none() {
                     let pedido: &[u8] = if self.estado() == Estado::SemCampo { b"copiar\n" } else { b"reanalisar\n" };
                     self.clicavel(false); // um clique só
+                    self.pausa = self.agora() - self.t0; // o prazo recomeça: a barra espera a resposta do ditado
                     let mut saida = std::io::stdout();
                     let _ = saida.write_all(pedido).and_then(|_| saida.flush());
                 }

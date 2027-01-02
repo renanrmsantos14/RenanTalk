@@ -400,14 +400,14 @@ def colar(texto: str, app: str, enter: bool = False) -> corrigir.Trecho:
     """Cola (e manda Enter, se pedido) e guarda o trecho para corrigir falando. Sem campo de texto com o foco não manda
     tecla nenhuma: quem chama oferece a cópia."""
     global ultimo
+    # antes de teclar(): a leitura pode demorar, e entre a espera do atalho solto e o Ctrl+V não pode caber outro ditado
+    if LUZ.oferece_copia() and plat.campo_de_texto() is False:
+        ultimo = None
+        return corrigir.Trecho(texto, app, time.time(), colou=False, sem_campo=True)
     colado_em = 0.0
-    sem_campo = False
 
     def acao() -> bool:
-        nonlocal colado_em, sem_campo
-        if LUZ.oferece_copia() and plat.campo_de_texto() is False:
-            sem_campo = True
-            return False
+        nonlocal colado_em
         antes = time.time()
         colou = plat.colar(texto)
         if plat.colado_em >= antes:  # o Ctrl+V saiu: daqui até a volta é só devolver a área de transferência
@@ -417,7 +417,7 @@ def colar(texto: str, app: str, enter: bool = False) -> corrigir.Trecho:
         return bool(colou)
 
     colou = teclar(acao)
-    trecho = corrigir.Trecho(texto, app, time.time(), colou=bool(colou), colado_em=colado_em, sem_campo=sem_campo)
+    trecho = corrigir.Trecho(texto, app, time.time(), colou=bool(colou), colado_em=colado_em)
     ultimo = trecho if colou else None  # não colou: Shift+← apagaria texto do usuário
     return trecho
 
@@ -429,6 +429,8 @@ def oferecer_copia(texto: str) -> None:
     if not gravando and len(vezes) <= 1:
         para_copiar = texto.strip()
         LUZ.definir("copiar", texto="Nenhum campo de texto", botao=True)
+    else:
+        avisar("Um ditado não foi colado: nenhum campo de texto", "O texto está no Histórico do RenanTalk.", sempre=True)
     plat.bipe(300, 150)
 
 
@@ -438,7 +440,9 @@ def copiar_oferecido() -> None:
     texto, para_copiar = para_copiar, ""
     if not texto:
         return
-    if plat.copiar(texto):
+    with trava_teclas:  # uma colagem em andamento devolveria a área de transferência antiga por cima
+        copiou = plat.copiar(texto)
+    if copiou:
         log("copiado pela barra")
         luz_pronta("Copiado")
     else:

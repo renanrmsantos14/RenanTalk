@@ -61,7 +61,9 @@ class BarrasTest {
         assertTrue("$maior", maior > Barras.SELO && maior < Barras.SELO + 1)
         fun pontas(t: Float, parado: Boolean) = buildList { Barras.riscarCerto(t, parado) { _, _, x, y -> add(x to y) } }
         assertEquals(0, pontas(0.2f, false).size)
-        assertEquals(listOf(-1.4f to 3.6f, 5f to -3.6f), pontas(1f, false))
+        val (curta, longa) = pontas(1f, false)
+        assertEquals(-1.4f, curta.first, 0.001f); assertEquals(3.6f, curta.second, 0.001f)
+        assertEquals(5f, longa.first, 0.001f); assertEquals(-3.6f, longa.second, 0.001f)
         assertEquals(pontas(1f, false), pontas(0f, true))
     }
 

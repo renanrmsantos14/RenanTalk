@@ -356,6 +356,10 @@ class Luz:
 
     Cor, espessura, posição (embaixo/topo) e liga/desliga vêm de ajustes.json, lidos a cada ditado."""
 
+    def oferece_copia(self) -> bool:
+        """A linha de luz não tem botão: o ditado cola sempre."""
+        return False
+
     def __init__(self) -> None:
         self.estado, self.t0, self.alvo, self.nivel, self.timer = "idle", time.time(), 0.0, 0.0, None
         self.ligada, self.k, self.topo, self.altura, self.ingles = True, 1.0, False, ALTURA, False
