@@ -18,12 +18,11 @@ AREA_DE_TRABALHO = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayW
 NAVEGADOR = {"Chrome", "Gecko"}  # FrameworkId do conteúdo web, inclusive o do Electron
 
 # UIA_*ControlTypeId
-EDITAVEL = {50004}  # Edit
-BOTAO, MARCAR, LINK, IMAGEM, ITEM_LISTA, LISTA = 50000, 50002, 50005, 50006, 50007, 50008
-MENU, BARRA_MENU, ITEM_MENU, OPCAO, ABAS, ABA = 50009, 50010, 50011, 50013, 50018, 50019
-FERRAMENTAS, ARVORE, ITEM_ARVORE, GRUPO, DOCUMENTO = 50021, 50023, 50024, 50026, 50030
-NUNCA = {BOTAO, MARCAR, LINK, IMAGEM, ITEM_LISTA, LISTA, MENU, BARRA_MENU, ITEM_MENU, OPCAO, ABAS, ABA, FERRAMENTAS,
-         ARVORE, ITEM_ARVORE}
+EDIT, BOTAO, ITEM_LISTA, GRUPO, DOCUMENTO = 50004, 50000, 50007, 50026, 50030
+NUNCA = {BOTAO, ITEM_LISTA,
+         50002, 50005, 50006,  # caixa de marcar, link, imagem
+         50008, 50009, 50010, 50011, 50013,  # lista, menu, barra de menu, item de menu, botão de opção
+         50018, 50019, 50021, 50023, 50024}  # abas, aba, barra de ferramentas, árvore, item da árvore
 VALOR, EDICAO = 10002, 10032  # UIA_ValuePatternId, UIA_TextEditPatternId
 
 _fila = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="foco")
@@ -40,7 +39,7 @@ class _Gui(ctypes.Structure):
 
 def classificar(tipo: int, origem: str, so_leitura: bool | None, edita: bool) -> bool | None:
     """O elemento com foco recebe texto? `so_leitura` é None sem o ValuePattern; `edita` é ter o TextEditPattern."""
-    if tipo in EDITAVEL:
+    if tipo == EDIT:
         return so_leitura is not True
     if tipo in NUNCA:  # antes do valor: o item do Explorador tem valor (o nome do arquivo) e não recebe texto colado
         return edita
@@ -102,16 +101,17 @@ def _uma_leitura() -> tuple[bool | None, int]:
     fio = u.GetWindowThreadProcessId(wintypes.HWND(janela), None)
     if u.GetGUIThreadInfo(fio, ctypes.byref(gui)) and gui.cursor:
         return True, 0  # cursor de texto piscando: vale até para app sem acessibilidade
-    classe = ctypes.create_unicode_buffer(64)
-    u.GetClassNameW(wintypes.HWND(janela), classe, 64)
     uia, tipos = _abrir()
     e = uia.GetFocusedElement()
     valor = e.GetCurrentPattern(VALOR)
     so_leitura = bool(valor.QueryInterface(tipos.IUIAutomationValuePattern).CurrentIsReadOnly) if valor else None
     origem = e.CurrentFrameworkId or ""
     resposta = classificar(e.CurrentControlType, origem, so_leitura, bool(e.GetCurrentPattern(EDICAO)))
-    if resposta is None and classe.value in AREA_DE_TRABALHO:
-        return False, 0
+    if resposta is None:
+        classe = ctypes.create_unicode_buffer(64)
+        u.GetClassNameW(wintypes.HWND(janela), classe, 64)
+        if classe.value in AREA_DE_TRABALHO:
+            return False, 0
     return resposta, e.CurrentProcessId if origem in NAVEGADOR else 0
 
 

@@ -8,13 +8,13 @@ import kotlin.math.abs
 
 /** As mesmas provas de barra/src/contas.rs: as duas barras têm de andar igual. */
 class BarrasTest {
-    private class Traco(val x: Float, val y: Float, val altura: Float, val cor: Int)
+    private class Traco(val x: Float, val altura: Float, val cor: Int)
 
     private val voz = 0xFF5AA2FF.toInt()
     private val porVir = 0xFF3A404B.toInt()
 
     private fun tracos(desenhar: (Barras.Pincel) -> Unit) = buildList {
-        desenhar { x, y, _, altura, cor -> add(Traco(x, y, altura, cor)) }
+        desenhar { x, _, altura, cor -> add(Traco(x, altura, cor)) }
     }
 
     private fun gravou(segundos: Float, v: Float) = Barras.Gravacao().apply { ouvir(v); avancar(segundos) }

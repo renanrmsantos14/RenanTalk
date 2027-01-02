@@ -104,10 +104,6 @@ class IlhaView(contexto: Context) : View(contexto) {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     private val cheio = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val risco = Paint(Paint.ANTI_ALIAS_FLAG).apply { // o ✓ dentro do selo
-        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = Barras.CERTO_TRACO * dp
-        color = contexto.getColor(R.color.superficie)
-    }
     private val capsula = Path()
     private val rect = RectF()
     private val interno = RectF()
@@ -416,8 +412,8 @@ class IlhaView(contexto: Context) : View(contexto) {
         if (raio <= 0) return
         cheio.color = corCerto; cheio.alpha = alfa
         c.drawCircle(meio, cy, raio * dp, cheio)
-        risco.alpha = alfa
-        Barras.riscarCerto(t, parado) { x0, y0, x1, y1 -> c.drawLine(meio + x0 * dp, cy + y0 * dp, meio + x1 * dp, cy + y1 * dp, risco) }
+        traco.color = corpo.color; traco.alpha = alfa; traco.strokeWidth = Barras.CERTO_TRACO * dp
+        Barras.riscarCerto(t, parado) { x0, y0, x1, y1 -> c.drawLine(meio + x0 * dp, cy + y0 * dp, meio + x1 * dp, cy + y1 * dp, traco) }
     }
 
     /** Desenha as contas de [Barras] (em dp) na tela. */
@@ -428,10 +424,10 @@ class IlhaView(contexto: Context) : View(contexto) {
 
         fun preparar(c: Canvas, meio: Float, opacidade: Int) { tela = c; cy = meio; alfa = opacidade }
 
-        override fun barra(x: Float, y: Float, largo: Float, altura: Float, cor: Int) {
+        override fun barra(x: Float, largo: Float, altura: Float, cor: Int) {
             cheio.color = cor; cheio.alpha = alfa
             val l = largo / 2 * dp; val a = altura / 2 * dp
-            tela.drawRoundRect(x * dp - l, cy + y * dp - a, x * dp + l, cy + y * dp + a, l, l, cheio)
+            tela.drawRoundRect(x * dp - l, cy - a, x * dp + l, cy + a, l, l, cheio)
         }
     }
 
@@ -442,7 +438,7 @@ class IlhaView(contexto: Context) : View(contexto) {
     private fun entrada(t: Float) = suave(((t - 0.06f) / 0.2f).coerceIn(0f, 1f))
 
     private companion object {
-        const val OK_MS = 1300L // 0,5 s para o selo se formar e o resto para ele ser visto
+        const val OK_MS = 1300L // 0,6 s para o selo se formar e o resto para ele ser visto
         const val ESCREVENDO_L = 230 // dp
         const val OK_L = 136 // dp
         const val SELO_TEXTO = 30 // dp: o selo (22) e a folga até "Colado"

@@ -25,7 +25,7 @@ pub struct Cena {
     tema: Tema,
     gravacao: Gravacao,
     relogio: Relogio,
-    pub sem_faixa: bool, // "Copiado" vem do aviso, não da gravação: o selo nasce sem as barras
+    pub sem_faixa: bool, // não havia barras na tela ("Copiado", colar último): o selo nasce sozinho
     calada: Option<f64>, // desde quando mostra "Não ouço sua voz"
 }
 

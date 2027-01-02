@@ -161,14 +161,14 @@ def colar(texto: str) -> bool:
 
 
 def copiar(texto: str) -> bool:
-    """Deixa o texto na área de transferência, como um Ctrl+C. False se outro app a segurou."""
+    """Deixa o texto na área de transferência, como um Ctrl+C. False se não ficou lá."""
     if not _abrir_area():
         return False
     try:
         _gravar_area([(CF_UNICODETEXT, (texto + "\0").encode("utf-16-le"))])
+        return bool(_u32.IsClipboardFormatAvailable(CF_UNICODETEXT))
     finally:
         _u32.CloseClipboard()
-    return True
 
 
 def enter() -> None:

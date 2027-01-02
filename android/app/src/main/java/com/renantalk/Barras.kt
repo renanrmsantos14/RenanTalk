@@ -6,7 +6,7 @@ import kotlin.math.pow
 
 /**
  * As contas das barras da voz, sem nada de tela. Mesmas medidas e mesmo movimento da barra do PC (barra/src/contas.rs):
- * mudou lá, muda aqui. Posições e tamanhos em dp, tempos em segundos, y a partir do meio da cápsula.
+ * mudou lá, muda aqui. Posições e tamanhos em dp, tempos em segundos.
  */
 object Barras {
     const val PASSO = 8f // de uma barra à outra
@@ -27,7 +27,7 @@ object Barras {
 
     /** Recebe cada barra pronta para desenhar. */
     fun interface Pincel {
-        fun barra(x: Float, y: Float, largo: Float, altura: Float, cor: Int)
+        fun barra(x: Float, largo: Float, altura: Float, cor: Int)
     }
 
     /** RMS das amostras em altura de barra, de 0 a 1. A voz normal fica perto de 0,7: sobra folga para as sílabas. */
@@ -48,8 +48,8 @@ object Barras {
 
     /** Raio do selo do ✓, [t] s depois do envio: nasce do ponto das barras, passa um pouco do tamanho e volta. */
     fun raioDoSelo(t: Float, parado: Boolean): Float {
-        val n = t - NASCE_S
         if (parado) return SELO
+        val n = t - NASCE_S
         return if (n < 0) 0f else entre(PONTO / 2, SELO, 1 - exp(-15 * n) * cos(17 * n))
     }
 
@@ -92,7 +92,7 @@ object Barras {
         fun correndo(esq: Float, dir: Float, cor: Int, pincel: Pincel) {
             for (i in 0 until ((dir - esq) / PASSO).toInt()) {
                 val v = barras.getOrElse(barras.size - 1 - i) { 0f }
-                pincel.barra(dir - BARRA / 2 - i * PASSO, 0f, BARRA, altura(v), cor)
+                pincel.barra(dir - BARRA / 2 - i * PASSO, BARRA, altura(v), cor)
             }
         }
 
@@ -101,7 +101,7 @@ object Barras {
             val luz = (if (parado) 0.5f else suave(t % VOLTA_S / ACENDE_S)) * QUANTAS
             inteira().forEachIndexed { i, v ->
                 val cresce = if (parado) 1f else curva((t - posicao(i) * 0.12f) / 0.3f)
-                pincel.barra(noMeio(i, centro), 0f, BARRA, entre(BARRA, altura(v), cresce),
+                pincel.barra(noMeio(i, centro), BARRA, entre(BARRA, altura(v), cresce),
                     mistura(porVir, voz, (luz - i).coerceIn(0f, 1f)))
             }
         }
@@ -111,7 +111,7 @@ object Barras {
             val p = suave(t / JUNTA_S)
             if (parado || p >= 1) return
             inteira().forEachIndexed { i, v ->
-                pincel.barra(entre(noMeio(i, centro), centro, p), 0f, entre(BARRA, PONTO, p), entre(altura(v), PONTO, p), voz)
+                pincel.barra(entre(noMeio(i, centro), centro, p), entre(BARRA, PONTO, p), entre(altura(v), PONTO, p), voz)
             }
         }
 

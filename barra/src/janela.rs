@@ -258,7 +258,7 @@ impl Janela {
             self.cena.larga = self.para * 0.8;
         }
         let botao = aviso.botao;
-        self.cena.sem_faixa = self.estado() == Estado::SemCampo;
+        self.cena.sem_faixa = self.estado() != Estado::Escrevendo;
         self.cena.aviso = aviso;
         self.cena.apertado = false;
         (self.t0, self.pausa, self.saindo) = (agora, 0.0, None);

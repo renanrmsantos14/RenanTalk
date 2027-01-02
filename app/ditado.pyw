@@ -253,10 +253,15 @@ def avisar(motivo: str, detalhe: str = "", sempre: bool = False, chave: str = ""
         log(f"notificação falhou ({type(e).__name__})")
 
 
+def barra_livre() -> bool:
+    """Nenhum outro ditado gravando nem na fila: a barra e o bipe ainda são deste."""
+    return not gravando and len(vezes) <= 1
+
+
 def luz_pronta(texto: str = "") -> None:
     """Terminou: diz o que fez (`texto`) ou só some, a não ser que outro ditado esteja gravando ou na fila (a barra já é
     dele)."""
-    if not gravando and len(vezes) <= 1:
+    if barra_livre():
         LUZ.definir("colado" if texto else "done", texto=texto)
 
 
@@ -283,7 +288,7 @@ def nao_ouvi(duracao: float, reenvio: bool = False, audio: bytes = b"", motivo: 
         registro = nao_ouvidos.guardar(audio, microfone=nome, duracao_s=round(duracao, 1), motivo=motivo, tipo=tipo_atual)
         if tipo_atual != "corrigir":
             nao_ouvido = NaoOuvido(audio, duracao, tipo_atual == "traduzir", registro)
-    if not gravando and len(vezes) <= 1:  # senão a barra e o bipe são do outro ditado
+    if barra_livre():  # senão a barra e o bipe são do outro ditado
         falhar("sem voz: nada para colar", "Não achei fala no áudio" if reenvio else "Não ouvi sua voz", "nada",
                botao=bool(audio) and tipo_atual != "corrigir")
     if reenvio:
@@ -426,7 +431,7 @@ def oferecer_copia(texto: str) -> None:
     """Nenhum campo de texto com o foco: a barra oferece Copiar, a não ser que já seja de outro ditado."""
     global para_copiar
     log("não colou: nenhum campo de texto com o foco")
-    if not gravando and len(vezes) <= 1:
+    if barra_livre():
         para_copiar = texto.strip()
         LUZ.definir("copiar", texto="Nenhum campo de texto", botao=True)
     else:
@@ -1062,7 +1067,7 @@ if __name__ == "__main__":
     bandeja = plat.Bandeja(ao_sair=sair, ao_atualizar=atualizar, versao=versao,
                            ao_colar=lambda: colar_ultimo(0.35),
                            ao_reanalisar=lambda: reanalisar(0.35))  # pelo menu: espera o foco voltar
-    LUZ.ao_copiar = copiar_oferecido
+    LUZ.ao_copiar = lambda: threading.Thread(target=copiar_oferecido, daemon=True).start()  # não prende a leitura da barra
     LUZ.ao_reanalisar = reanalisar  # o botão da barra não tira o foco do campo: não precisa esperar
     if not ler_chave():
         bandeja.abrir_configuracoes("key")
