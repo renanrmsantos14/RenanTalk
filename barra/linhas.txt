@@ -6,4 +6,8 @@ estado	colado	0	0	azul	media	embaixo	Microfone	Colado
 estado	copiar	0	1	azul	media	embaixo	Microfone	Nenhum campo de texto
 estado	nada	0	1	azul	media	embaixo	Microfone	Não ouvi sua voz
 estado	erro	0	0	azul	media	embaixo	Microfone	Sem internet agora
+estado	pergunta	0	0	azul	media	embaixo	Microfone	Usar o microfone do celular?
+estado	espera	0	0	azul	media	embaixo	Microfone	Confirme no celular
+estado	recado	0	0	azul	media	embaixo	Microfone	O pedido foi recusado
+vai	1820	1056
 some

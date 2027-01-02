@@ -58,6 +58,8 @@ Programa próprio (`barra/`); cores, medidas e prazos em `barra/src/contas.rs` e
 - Faixa de áudio com poucas barras grossas: 5 px de largura, 8 px de passo, ponta redonda; no silêncio viram bolinhas. Anda uma barra por vez. Voz normal fica perto de 70% da altura: a folga acima é o que mostra as sílabas.
 - Assinatura: no envio a gravação inteira fica na barra e se acende da esquerda para a direita; as mesmas barras correm para o meio, viram um ponto e dele nasce o selo verde (22 px, ✓ na cor do bloco), que abre espaço para "Colado". Tudo em ~0,6 s.
 - Sem campo de texto com o foco: "Nenhum campo de texto" com o botão "Copiar", por 8 s; o clique vira o selo com "Copiado" e a barra fecha.
+- Microfone do celular: a pergunta leva o ícone de microfone e dois botões, "Recusar" neutro (superfície 2) e "Permitir" na cor da voz; a espera leva só "Cancelar", neutro. Clicado um, o outro apaga a 40% até a resposta. Recado é só texto, 4 s. Texto que não cabe ganha reticências.
+- Aceito, a barra encolhe até o ícone da bandeja em 420 ms: o texto apaga, a pílula fecha em círculo e vira a bolinha verde de 11 px, a mesma de "ao vivo". Um aviso novo no meio do caminho a traz de volta.
 - Aviso sempre em texto ("Não ouço sua voz", "Não ouvi sua voz"), com "Reanalisar" quando há áudio guardado. Nunca só a cor.
 - Animações desligadas no Windows: os estados trocam sem movimento.
 
