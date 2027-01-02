@@ -904,6 +904,8 @@ def colar_ultimo(atraso: float = 0.0) -> None:
     bipe grave e nada colado.
 
     `atraso` deixa o menu da bandeja fechar e o foco voltar para a janela anterior antes do Ctrl+V."""
+    inicio = time.time()
+
     def fazer() -> None:
         vez = None
         try:
@@ -922,7 +924,7 @@ def colar_ultimo(atraso: float = 0.0) -> None:
             trecho = colar(itens[0]["texto"] + " ", plat.app_ativo())
             trecho.id = itens[0].get("id")
             if trecho.colou:
-                log("colar último: colado")
+                log(f"colar último: colado em {(trecho.colado_em or time.time()) - inicio:.2f}s")
                 luz_pronta("Colado")
             else:
                 falhar("colar último: não colou", "Não consegui colar")
@@ -1043,5 +1045,5 @@ if __name__ == "__main__":
     threading.Thread(target=offline_cli.garantir, daemon=True).start()  # ~55 MB na 1ª vez: a reserva sem Groq
     if WINDOWS:  # microfone do celular: segue o ajuste "microfone_pc" gravado pela janela
         threading.Thread(target=microfone.acompanhar, args=(ajustes.ler,), daemon=True).start()
-    plat.rodar(comecar, soltar, marcar_outra_tecla, lambda: gravando, lambda: colar_ultimo(0.1), esquecer,
+    plat.rodar(comecar, soltar, marcar_outra_tecla, lambda: gravando, colar_ultimo, esquecer,
                lambda: travado)

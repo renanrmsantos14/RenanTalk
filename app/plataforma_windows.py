@@ -164,7 +164,9 @@ def enter() -> None:
 
 
 _VK_SHIFT, _VK_LEFT = 0x10, 0x25
-_MODIFICADORES_VK = (_VK_SHIFT, 0x11, 0x12, 0x5B, 0x5C)  # Shift, Ctrl, Alt, Win esquerdo e direito
+# Por lado (Shift, Ctrl, Alt, Win): soltar o VK genérico não solta o da direita. 1 = KEYEVENTF_EXTENDEDKEY: é ela que
+# escolhe o lado no evento injetado, inclusive no Shift direito
+_MODIFICADORES_VK = {0xA0: 0, 0xA1: 1, 0xA2: 0, 0xA3: 1, 0xA4: 0, 0xA5: 1, 0x5B: 1, 0x5C: 1}
 
 
 def modificador_apertado() -> bool:
@@ -222,6 +224,15 @@ def _mascarar_win() -> None:
     ctypes.windll.user32.keybd_event(_VK_MASCARA, 0, 2, 0)
 
 
+def _soltar_modificadores() -> None:
+    """Solta, para o Windows, os modificadores que a pessoa ainda segura: o Ctrl+V sai sem esperar por ela."""
+    u = ctypes.windll.user32
+    _mascarar_win()  # Alt ou Win soltos sozinhos abririam o menu do app ou o Iniciar
+    for vk, estendida in _MODIFICADORES_VK.items():
+        if u.GetAsyncKeyState(vk) & 0x8000:
+            u.keybd_event(vk, 0, estendida | 2, 0)
+
+
 _NOMES = {"ctrl": "ctrl", "left ctrl": "ctrl", "right ctrl": "ctrl", "alt": "alt", "left alt": "alt",
           "right alt": "alt", "alt gr": "alt", "shift": "shift", "left shift": "shift", "right shift": "shift",
           "windows": "win", "left windows": "win", "right windows": "win"}
@@ -234,6 +245,14 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digit
     `esta_travado()` diz se o ditado está em mãos livres."""
     esta_travado = esta_travado or (lambda: False)
     casador = ajustes.Casador()
+
+    def soltar_modificadores() -> None:
+        # um ditado começou na espera: as teclas são dele. `_segurado` cobre o microfone ainda abrindo (gravando só vem depois)
+        if esta_gravando() or casador._segurado:
+            return
+        _soltar_modificadores()
+        # o hook não recebe todo evento injetado com o Alt apertado: sem isto o Ctrl do Ctrl+V casaria outro atalho
+        casador.apertadas.difference_update(ajustes.MODIFICADORES)
 
     def evento(ev: keyboard.KeyboardEvent) -> None:
         if ev.scan_code == -_VK_MASCARA:  # o nosso toque de máscara: não é tecla do usuário (cancelaria o ditado)
@@ -261,7 +280,8 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digit
             # não abre o Iniciar (antes a máscara só ia depois do parar(), que fecha o microfone, e chegava tarde)
             _mascarar_win()
         if r == "colar" and ao_colar:
-            ajustes.colar_ao_soltar(casador, ao_colar)
+            # modificador apertado por último: é ele que o teclado repete e voltaria a descer antes do Ctrl+V; espera soltar tudo
+            ajustes.colar_ao_soltar(casador, ao_colar, None if nome in ajustes.MODIFICADORES else soltar_modificadores)
         elif r in ("iniciar", "traduzir", "corrigir"):
             ao_iniciar(r)
         elif r == "parar":

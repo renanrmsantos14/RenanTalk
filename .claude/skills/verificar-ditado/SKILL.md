@@ -20,7 +20,7 @@ description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, 
 
 ## Roteiro
 1. Testes unitários → `OK`.
-2. Colar último: abrir o editor, `xdotool mousemove 300 380 click 1; xdotool key alt+super+v` → o editor recebe "Ligar para o motorista do aeroporto" com acentos intactos e o log mostra "colar último: colado".
+2. Colar último: abrir o editor, `xdotool mousemove 300 380 click 1; xdotool key alt+super+v` → o editor recebe "Ligar para o motorista do aeroporto" com acentos intactos e o log mostra "colar último: colado em 0.NNs" (até o Ctrl+V; no Linux conta depois de soltar tudo, no Windows depois que a tecla comum sobe). No Windows, conferir também com o Alt segurado: o texto entra assim que a tecla comum sobe, nenhum menu abre e não aparece "v" a mais; no Linux a colagem ainda espera soltar tudo.
 3. Área de transferência depois de colar (`plat.colar`, com `Gtk.main` numa thread): vazia antes → vazia depois (`wait_for_text()` = None, o ditado não fica); com "meu texto" antes → "meu texto" depois. No Windows: texto e imagem (Print Screen) copiados antes voltam iguais, e o ditado não aparece no Win+V.
 4. Trocar `atalho_ditar` no `ajustes.json` com o app aberto → o listener passa a usar o novo atalho sem reiniciar (cache por mtime).
 5. `ajustes.json` corrompido (`{`, `"volume": NaN`, atalho `["alt","win"]`) → o app segue com os padrões e registra no log.
