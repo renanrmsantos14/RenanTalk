@@ -78,6 +78,46 @@ class Leve(unittest.TestCase):
         self.assertEqual(m.ler_chave(), c)
         self.assertNotEqual(m.nova_chave(), c)
 
+    def _open_que_falha(self, vezes: int):
+        """open() que nega o arquivo da chave nas primeiras `vezes` (antivírus, instalador ou cópia segurando)."""
+        real, falhas = open, [vezes]
+
+        def falso(caminho, *a, **k):
+            if caminho == m.ARQ_CHAVE_MIC and falhas[0]:
+                falhas[0] -= 1
+                raise PermissionError(13, "em uso")
+            return real(caminho, *a, **k)
+        return mock.patch("builtins.open", falso)
+
+    def test_chave_em_uso_nao_troca_o_pareamento(self):
+        limpar()
+        c = m.ler_chave()
+        with mock.patch.object(m.time, "sleep"):
+            with self._open_que_falha(1):
+                self.assertEqual(m.ler_chave(), c)
+            with self._open_que_falha(99), self.assertRaises(OSError):
+                m.ler_chave()
+        self.assertEqual(m.ler_chave(), c)
+
+    def test_chave_com_bom_continua_valendo(self):
+        limpar()
+        c = m.ler_chave()
+        with open(m.ARQ_CHAVE_MIC, "w", encoding="utf-8-sig") as f:
+            f.write(m._b64(c) + "\n")
+        self.assertEqual(m.ler_chave(), c)
+
+    def test_chave_estragada_guarda_copia_e_cria_outra(self):
+        limpar()
+        for lixo in (b"lixo", b"", b"\xff\xfe\x00"):
+            with open(m.ARQ_CHAVE_MIC, "wb") as f:
+                f.write(lixo)
+            with mock.patch.object(m, "log") as log:
+                self.assertEqual(len(m.ler_chave()), 32)
+            self.assertIn("parear", log.call_args[0][0])
+            with open(m.ARQ_CHAVE_MIC + ".ilegivel", "rb") as f:
+                self.assertEqual(f.read(), lixo)
+        os.remove(m.ARQ_CHAVE_MIC + ".ilegivel")
+
     def test_fila_descarta_o_mais_velho(self):
         f = m.Fila()
         for i in range(m.FILA_MAX + 4):

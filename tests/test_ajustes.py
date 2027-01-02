@@ -40,6 +40,35 @@ class Ajustes(unittest.TestCase):
         with open(comum.ARQ_LOG, encoding="utf-8") as f:
             self.assertIn("ilegível", f.read())
 
+    def _falhando(self, alvo: str):
+        """`open` ou `os.stat` negando só o ajustes.json."""
+        real = open if alvo == "builtins.open" else os.stat
+
+        def falso(caminho, *a, **k):
+            if caminho == ajustes.ARQ_AJUSTES:
+                raise PermissionError(13, "em uso")
+            return real(caminho, *a, **k)
+        return mock.patch(alvo, falso)
+
+    def test_em_uso_mantem_os_ultimos_valores_e_rele(self):
+        for alvo in ("builtins.open", "os.stat"):
+            gravar(json.dumps({"volume": 10, "microfone_pc": True}))
+            self.assertEqual(ajustes.ler()["volume"], 10)
+            gravar(json.dumps({"volume": 20, "microfone_pc": True}))
+            with self._falhando(alvo):
+                self.assertEqual(ajustes.ler()["volume"], 10, alvo)
+                self.assertTrue(ajustes.ler()["microfone_pc"])
+            self.assertEqual(ajustes.ler()["volume"], 20, alvo)  # sem o arquivo mudar de novo
+
+    def test_em_uso_na_abertura_nao_prende_os_padroes(self):
+        gravar(json.dumps({"microfone_pc": True}))
+        with mock.patch.dict(ajustes._cache, {"mtime": None, "dados": dict(ajustes.PADROES)}):
+            with self._falhando("builtins.open"), mock.patch.object(ajustes, "_log") as log:
+                for _ in range(5):
+                    self.assertFalse(ajustes.ler()["microfone_pc"])
+            self.assertEqual(log.call_count, 1)  # ler() roda o tempo todo: não enche o log
+            self.assertTrue(ajustes.ler()["microfone_pc"])
+
     def test_chave_desconhecida_preservada(self):
         gravar(json.dumps({"volume": 10, "modos": {"app": "formal"}}))
         ajustes.salvar({"volume": 30})

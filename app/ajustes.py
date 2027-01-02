@@ -54,7 +54,7 @@ CORES_LUZ = {
     "ambar": {"centro": (253, 224, 130), "ponta": (217, 119, 6), "brilho": (245, 158, 11), "nevoa": (180, 83, 9)},
 }
 
-_cache: dict = {"mtime": None, "dados": dict(PADROES)}
+_cache: dict = {"mtime": None, "dados": dict(PADROES), "em_uso": False}
 
 
 # ---------- atalho ----------
@@ -239,24 +239,30 @@ def normalizar(bruto) -> dict:
 
 
 def ler() -> dict:
-    """Ajustes atuais; relê o arquivo só quando o mtime muda. Ausente ou corrompido: padrões."""
+    """Ajustes atuais; relê o arquivo só quando o mtime muda. Ausente ou corrompido: padrões.
+    Arquivo que existe mas não abre (em uso): mantém os últimos valores e tenta de novo na próxima chamada."""
     try:
         mtime = os.stat(ARQ_AJUSTES).st_mtime_ns
-    except OSError:
-        mtime = None
-    if mtime == _cache["mtime"]:
+        if mtime == _cache["mtime"]:
+            _cache["em_uso"] = False
+            return _cache["dados"]
+        with open(ARQ_AJUSTES, encoding="utf-8-sig") as f:  # -sig: editado à mão, o Windows pode pôr BOM
+            bruto = json.load(f)
+        if not isinstance(bruto, dict):
+            raise ValueError("não é um objeto")
+    except FileNotFoundError:
+        mtime, bruto = None, {}
+        if _cache["mtime"] is None:
+            return _cache["dados"]
+    except OSError as e:
+        if not _cache["em_uso"]:  # uma vez por falha: ler() roda o tempo todo
+            _log(f"ajustes: {ARQ_AJUSTES} não abriu ({e}), mantendo os últimos valores")
+        _cache["em_uso"] = True
         return _cache["dados"]
-    bruto = {}
-    if mtime is not None:
-        try:
-            with open(ARQ_AJUSTES, encoding="utf-8-sig") as f:  # -sig: editado à mão, o Windows pode pôr BOM
-                bruto = json.load(f)
-            if not isinstance(bruto, dict):
-                raise ValueError("não é um objeto")
-        except (OSError, ValueError) as e:
-            _log(f"ajustes: {ARQ_AJUSTES} ilegível ({e}), usando os padrões")
-            bruto = {}
-    _cache["mtime"], _cache["dados"] = mtime, normalizar(bruto)
+    except ValueError as e:
+        _log(f"ajustes: {ARQ_AJUSTES} ilegível ({e}), usando os padrões")
+        bruto = {}
+    _cache["mtime"], _cache["dados"], _cache["em_uso"] = mtime, normalizar(bruto), False
     return _cache["dados"]
 
 

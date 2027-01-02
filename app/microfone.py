@@ -55,6 +55,7 @@ PERDA_MAX = 3  # pacotes perdidos seguidos que são disfarçados; mais que isso 
 CABECALHO = struct.Struct(">4sII")
 MAGICO, MAGICO_ACK = b"RTM1", b"RTMA"
 TAG = 16
+LEITURAS_CHAVE = 4  # tentativas de abrir a chave do pareamento antes de desistir
 ACK_INTERVALO = 1.0
 RECEBENDO_S = 1.5  # sem pacote aceito por mais que isso: volta a "aguardando"
 DISPOSITIVO = "CABLE Input"
@@ -92,14 +93,28 @@ def nova_chave() -> bytes:
 
 
 def ler_chave() -> bytes:
-    """Chave AES-256 do pareamento; cria na primeira vez (ou se o arquivo estiver estragado)."""
-    try:
-        with open(ARQ_CHAVE_MIC, encoding="utf-8") as f:
-            chave = _de_b64(f.read().strip())
+    """Chave AES-256 do pareamento; cria na primeira vez. Trocar a chave obriga a parear de novo, então arquivo
+    que existe mas não abre (em uso pelo antivírus ou instalador) levanta OSError em vez de virar chave nova.
+    Conteúdo estragado: guarda uma cópia em .ilegivel, avisa no log e cria outra."""
+    for tentativa in range(LEITURAS_CHAVE):
+        try:
+            with open(ARQ_CHAVE_MIC, "rb") as f:
+                bruto = f.read()
+            break
+        except FileNotFoundError:
+            return nova_chave()
+        except OSError:
+            if tentativa == LEITURAS_CHAVE - 1:
+                raise
+            time.sleep(0.05)
+    with contextlib.suppress(ValueError):
+        chave = _de_b64(bruto.decode("utf-8-sig").strip())
         if len(chave) == 32:
             return chave
-    except (OSError, ValueError):
-        pass
+    copia = ARQ_CHAVE_MIC + ".ilegivel"
+    with open(copia, "wb") as f:
+        f.write(bruto)
+    log(f"microfone: chave do pareamento estragada, cópia em {copia}; é preciso parear o celular de novo")
     return nova_chave()
 
 
