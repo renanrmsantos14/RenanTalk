@@ -103,6 +103,10 @@ class Ajustes(unittest.TestCase):
         c.evento("shift", True, ditar, False, colar, None, None)
         self.assertIsNone(c.evento("win", True, ditar, False, colar, None, None))
 
+    def test_em_conflito_ate_no_padrao_fica_desligado_e_nao_bloqueia(self):
+        a = ajustes.normalizar({"atalho_ditar": "alt+win", "atalho_colar": "alt+v"})
+        self.assertEqual((a["atalhos_desligados"], a["atalho_corrigir"]), (["atalho_corrigir"], "alt+win+c"))
+
     def test_desligados_invalido_vira_lista_vazia(self):
         for ruim in (None, "atalho_colar", 5, {"atalho_colar": True}):
             self.assertEqual(ajustes.normalizar({"atalhos_desligados": ruim})["atalhos_desligados"], [], ruim)

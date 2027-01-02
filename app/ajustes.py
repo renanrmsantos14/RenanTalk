@@ -223,13 +223,15 @@ def normalizar(bruto) -> dict:
     dados["atalhos_desligados"] = desligados = [c for c in ATALHOS_OPCIONAIS if c in desligados]
     for i, chave in enumerate(ATALHOS):  # cada um é conferido contra os anteriores, já válidos; desligado não ocupa teclas
         anteriores = [] if chave in desligados else [dados[c] for c in ATALHOS[:i] if dados[c] and c not in desligados]
+        proprio = validar_atalho(dados[chave]) or validar_atalho(PADROES[chave])
         for candidato in (dados[chave], PADROES[chave]):
             t = validar_atalho(candidato)
             if t and not any(atalhos_conflitam("+".join(t), o) for o in anteriores):
                 break
             _log(f"ajustes: {chave} inválido ou em conflito com outro atalho {candidato!r}")
-        else:
-            t = ()  # nem o padrão serve (o de ditar ocupou o padrão de outro): fica desligado
+        else:  # nem o padrão serve (o de ditar ocupou o padrão de outro): desligado, com as teclas guardadas
+            t = proprio
+            desligados.append(chave)
         dados[chave] = "+".join(t)
     if dados["modo"] not in MODOS:
         dados["modo"] = PADROES["modo"]

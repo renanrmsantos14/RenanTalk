@@ -1218,7 +1218,7 @@ function desenharDias(dias) {
   }));
 }
 const atalhosDesligados = () => aj.atalhos_desligados || [];
-const atalhoLigado = chave => !!aj[chave] && !atalhosDesligados().includes(chave);
+const atalhoLigado = chave => !atalhosDesligados().includes(chave);
 function atalhosNoInicio() {
   desenharTeclas($('iteclas'), aj.atalho_ditar);
   $('ivazio-dica').textContent = `Segure ${rotuloAtalho(aj.atalho_ditar)}, fale e solte.`;
@@ -1355,40 +1355,36 @@ function criarAtalho([chave, nome, apoio, curto]) {
 }
 // Mostra o que está em `aj` na linha: teclas, modificadores marcados e tecla extra.
 function preencherAtalho(linha) {
-  const valor = aj[linha.dataset.chave], partes = valor ? valor.split('+') : [];
-  if (valor) desenharTeclas(linha.querySelector('.teclas'), valor);
-  else linha.querySelector('.teclas').replaceChildren(el('em', '', 'Desligado'));
+  const valor = aj[linha.dataset.chave], partes = valor.split('+');
+  desenharTeclas(linha.querySelector('.teclas'), valor);
   linha.querySelectorAll('.mod').forEach(b => b.setAttribute('aria-pressed', partes.includes(b.dataset.m)));
   linha.querySelector('select').value = partes.find(p => !NOMES_MOD[p]) || '';
   const ligado = atalhoLigado(linha.dataset.chave), ligar = linha.querySelector('.interruptor');
   linha.classList.toggle('desligado', !ligado);
   if (ligar) ligar.checked = ligado;
-  if (!valor) avisarDesligado(linha);
 }
-// Mesmos padrões de config/src/main.rs (ATALHOS). Atalho contido em outro se confunde com ele e fica desligado ("").
+// Mesmos padrões de config/src/main.rs (ATALHOS). Atalho contido em outro se confunde com ele.
 const ATALHO_PADRAO = {atalho_ditar: 'ctrl+win', atalho_colar: 'alt+win+v', atalho_traduzir: 'shift+win', atalho_corrigir: 'alt+win+c'};
 const conflitam = (a, b) => {
   const ca = a.split('+'), cb = b.split('+');
   return ca.every(x => cb.includes(x)) || cb.every(x => ca.includes(x));
 };
-// Diz com qual atalho o desligado se confundia e oferece uma combinação livre: o padrão com Alt e Ctrl trocados,
-// ou Ctrl + Alt + a tecla extra do padrão.
-function avisarDesligado(linha) {
+// Barrado pelo de ditar, que não desliga: oferece uma combinação livre, o padrão com Alt e Ctrl trocados ou
+// Ctrl + Alt + a tecla extra do padrão.
+function sugerirTeclas(linha) {
   const chave = linha.dataset.chave, padrao = ATALHO_PADRAO[chave], msg = linha.querySelector('.msg');
   const outros = ATALHOS.filter(([c]) => c !== chave && atalhoLigado(c));
-  const culpado = outros.find(([c]) => conflitam(padrao, aj[c]));
   const tecla = padrao.split('+').find(p => !NOMES_MOD[p]);
   const trocado = Object.keys(NOMES_MOD)
     .filter(m => padrao.split('+').includes(m === 'alt' ? 'ctrl' : m === 'ctrl' ? 'alt' : m))
     .concat(tecla ? [tecla] : []).join('+');
   const sugestao = [trocado, tecla ? 'ctrl+alt+' + tecla : '']
     .find(s => s && s !== padrao && !outros.some(([c]) => conflitam(s, aj[c])));
-  msg.textContent = 'Desligado: se confundia com o atalho de '
-    + (culpado ? `${culpado[3]} (${rotuloAtalho(aj[culpado[0]])})` : 'outro') + '. ';
-  if (!sugestao) { msg.append('Escolha outra combinação em Alterar.'); return; }
+  if (!sugestao) { msg.append(' Escolha outras teclas em Alterar.'); return; }
   msg.append(novoBotao('btn leve', 'Usar ' + rotuloAtalho(sugestao), () => {
     msg.textContent = '';
-    mudarAtalho(linha, {[chave]: sugestao});
+    linha.querySelector('.alterar').focus({preventScroll: true});  // o botão focado sumiu
+    mudarAtalho(linha, {[chave]: sugestao, atalhos_desligados: atalhosDesligados().filter(c => c !== chave)});
   }));
 }
 function preencherAtalhos() {
@@ -1425,8 +1421,7 @@ function trocarAtalho(linha) {
 function ligarAtalho(linha, ligar) {
   const chave = linha.dataset.chave, outros = atalhosDesligados().filter(c => c !== chave);
   linha.querySelector('.msg').textContent = '';
-  // a combinação vai junto ao ligar: o que estava sem teclas (conflito antigo) tenta o padrão
-  mudarAtalho(linha, ligar ? {atalhos_desligados: outros, [chave]: aj[chave] || ATALHO_PADRAO[chave]}
+  mudarAtalho(linha, ligar ? {atalhos_desligados: outros, [chave]: aj[chave]}
     : {atalhos_desligados: [...outros, chave]});
 }
 function mudarAtalho(linha, valores) {
@@ -1434,18 +1429,33 @@ function mudarAtalho(linha, valores) {
   preencherAtalhos();
   salvarAtalho(valores, linha);
 }
+const linhaDoAtalho = chave => document.querySelector(`.atalho[data-chave="${chave}"]`);
 const salvarAtalho = juntando(250, (valores, linha) =>
   gravarAjustes(valores, linha.querySelector('.salvo'), linha.querySelector('.msg'), preencherAtalhos,
-    (r, pedido) => oferecerDesligar(linha, r.conflito, pedido)));
-// Recusado por conflito: desligar o outro atalho e gravar o que foi pedido, num clique. O de ditar não desliga.
+    (r, pedido) => {
+      // duas linhas mexidas em seguida vão numa gravação só: o aviso fica na que foi recusada
+      const recusada = linhaDoAtalho(r.atalho) || linha;
+      if (recusada !== linha) {
+        linha.querySelector('.msg').textContent = '';
+        recusada.querySelector('.msg').textContent = r.erro;
+      }
+      oferecerDesligar(recusada, r.conflito, pedido);
+    }));
+// Recusado por conflito: desligar o que está no caminho e gravar o que foi pedido, num clique. O de ditar não desliga.
 function oferecerDesligar(linha, conflito, pedido) {
-  const outro = ATALHOS.find(([c]) => c === conflito), msg = linha.querySelector('.msg');
-  if (!outro) return;
-  if (conflito === 'atalho_ditar') { msg.append(' Escolha outras teclas em Alterar.'); return; }
-  msg.append(novoBotao('btn leve', `Desligar o de ${outro[3]} e usar`, () => {
+  const chave = linha.dataset.chave, teclas = pedido[chave], msg = linha.querySelector('.msg');
+  if (!conflito) return;
+  if (conflito === 'atalho_ditar') { sugerirTeclas(linha); return; }
+  // a recusa só diz o primeiro: os outros no caminho saem juntos, senão um desligaria sem o pedido valer
+  const culpados = ATALHOS.filter(([c]) => c === conflito
+    || (c !== chave && teclas && atalhoLigado(c) && conflitam(teclas, aj[c])));
+  msg.append(novoBotao('btn leve', `Desligar ${culpados.map(c => 'o de ' + c[3]).join(' e ')} e usar`, () => {
     msg.textContent = '';
-    const desligados = pedido.atalhos_desligados || atalhosDesligados();
-    mudarAtalho(linha, {...pedido, atalhos_desligados: [...desligados.filter(c => c !== conflito), conflito]});
+    linha.querySelector('.alterar').focus({preventScroll: true});  // o botão focado sumiu
+    const desligar = culpados.map(([c]) => c);
+    // a lista é a de agora: outro atalho pode ter sido desligado com o aviso na tela
+    const ficam = atalhosDesligados().filter(c => c !== chave && !desligar.includes(c));
+    mudarAtalho(linha, {...(teclas && {[chave]: teclas}), atalhos_desligados: [...ficam, ...desligar]});
   }));
 }
 async function iniciarAtalhos() {

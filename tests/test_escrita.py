@@ -120,7 +120,7 @@ class AtalhoTraduzir(unittest.TestCase):
         self.assertEqual(ajustes.normalizar({})["atalho_traduzir"], "shift+win")
         self.assertEqual(ajustes.normalizar({"atalho_traduzir": "ctrl+win+t"})["atalho_traduzir"], "shift+win")
         # o de ditar ocupou o padrão do traduzir: traduzir fica desligado em vez de disparar no lugar do outro
-        self.assertEqual(ajustes.normalizar({"atalho_ditar": "shift+win"})["atalho_traduzir"], "")
+        self.assertIsNone(ajustes.alvos(ajustes.normalizar({"atalho_ditar": "shift+win"}))[2])
 
 
 class Fluxo(unittest.TestCase):

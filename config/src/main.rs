@@ -325,33 +325,47 @@ fn desligados_normalizados(bruto: Option<&Value>) -> Vec<&'static str> {
     ATALHOS.iter().map(|(c, _, _)| *c).filter(|c| *c != ATALHO_FIXO && lista.iter().any(|v| v == c)).collect()
 }
 
-/// Cada atalho ligado é conferido contra os anteriores ligados; inválido ou em conflito volta ao padrão, e "" se até o
-/// padrão conflitar (igual ao Python).
+/// Cada atalho ligado é conferido contra os anteriores ligados; inválido ou em conflito volta ao padrão, e fica
+/// desligado, com as teclas guardadas, se até o padrão conflitar (igual ao Python).
 fn normalizar_atalhos(a: &mut serde_json::Map<String, Value>) {
-    let desligados = desligados_normalizados(a.get("atalhos_desligados"));
+    let mut desligados = desligados_normalizados(a.get("atalhos_desligados"));
     let mut validos: Vec<String> = vec![];
     for (chave, padrao, _) in ATALHOS {
-        let desligado = desligados.contains(&chave);
-        let livre = |t: &String| desligado || !validos.iter().any(|o| atalhos_conflitam(t, o));
-        let t = a.get(chave).and_then(Value::as_str).and_then(validar_atalho).filter(livre)
-            .or_else(|| Some(padrao.to_string()).filter(livre)).unwrap_or_default();
-        if !t.is_empty() && !desligado {
+        let proprio = a.get(chave).and_then(Value::as_str).and_then(validar_atalho).unwrap_or_else(|| padrao.to_string());
+        let livre = |t: &String| !validos.iter().any(|o| atalhos_conflitam(t, o));
+        let t = if desligados.contains(&chave) {
+            proprio
+        } else if let Some(t) = [proprio.clone(), padrao.to_string()].into_iter().find(livre) {
             validos.push(t.clone());
-        }
+            t
+        } else {
+            desligados.push(chave);
+            proprio
+        };
         a.insert(chave.into(), json!(t));
     }
     a.insert("atalhos_desligados".into(), json!(desligados));
 }
 
+/// Atalho recusado: qual foi e, se a causa é outro atalho, qual está no caminho.
+struct Recusa {
+    erro: String,
+    atalho: &'static str,
+    conflito: Option<&'static str>,
+}
+
 /// Aplica em `a` os atalhos e os desligados pedidos. Um atalho ligado não pode repetir nem conter outro ligado: o
-/// recusado fica como estava e a resposta é (erro, chave do atalho no caminho).
-fn aplicar_atalhos(a: &mut serde_json::Map<String, Value>, valores: &serde_json::Map<String, Value>) -> Option<(String, Option<&'static str>)> {
-    let antes = desligados_normalizados(a.get("atalhos_desligados"));
-    let pedidos = valores.get("atalhos_desligados").map_or_else(|| antes.clone(), |v| desligados_normalizados(Some(v)));
+/// recusado fica como estava e a resposta diz o primeiro deles.
+fn aplicar_atalhos(a: &mut serde_json::Map<String, Value>, valores: &serde_json::Map<String, Value>) -> Option<Recusa> {
+    if !valores.contains_key("atalhos_desligados") && !ATALHOS.iter().any(|(c, _, _)| valores.contains_key(*c)) {
+        return None;
+    }
     let mut vigentes = a.clone();
     normalizar_atalhos(&mut vigentes);
+    let antes = desligados_normalizados(vigentes.get("atalhos_desligados"));
+    let pedidos = valores.get("atalhos_desligados").map_or_else(|| antes.clone(), |v| desligados_normalizados(Some(v)));
     let mut desligados = pedidos.clone();
-    let mut erro = None;
+    let mut recusa = None;
     for (chave, _, _) in ATALHOS {
         let religou = antes.contains(&chave) && !pedidos.contains(&chave);
         let novo = valores.get(chave).and_then(Value::as_str);
@@ -360,14 +374,21 @@ fn aplicar_atalhos(a: &mut serde_json::Map<String, Value>, valores: &serde_json:
         }
         let texto = novo.or_else(|| vigentes[chave].as_str()).unwrap_or_default();
         let falha = match validar_atalho(texto) {
-            None => Some(("Atalho inválido: use Ctrl, Alt ou Win com mais uma tecla, e não atalhos do sistema (Alt + Shift, Win + letra, Ctrl + V e parecidos).".to_string(), None)),
+            None => Some(Recusa {
+                erro: "Atalho inválido: use Ctrl, Alt ou Win com mais uma tecla, e não atalhos do sistema (Alt + Shift, Win + letra, Ctrl + V e parecidos).".into(),
+                atalho: chave,
+                conflito: None,
+            }),
             Some(ok) => {
                 let conflito = ATALHOS.iter().filter(|(outra, _, _)| *outra != chave && !pedidos.contains(&chave) && !pedidos.contains(outra))
                     .find_map(|(outra, _, para_que)| {
                         let da_outra = valores.get(*outra).and_then(Value::as_str).and_then(validar_atalho)
                             .or_else(|| vigentes[*outra].as_str().and_then(validar_atalho))?;
-                        atalhos_conflitam(&ok, &da_outra)
-                            .then(|| (format!("Esse atalho se confunde com o de {para_que} ({da_outra})."), Some(*outra)))
+                        atalhos_conflitam(&ok, &da_outra).then(|| Recusa {
+                            erro: format!("Esse atalho se confunde com o de {para_que} ({da_outra})."),
+                            atalho: chave,
+                            conflito: Some(*outra),
+                        })
                     });
                 if conflito.is_none() {
                     a.insert(chave.into(), json!(ok));
@@ -379,13 +400,12 @@ fn aplicar_atalhos(a: &mut serde_json::Map<String, Value>, valores: &serde_json:
             if religou {
                 desligados.push(chave); // não coube: continua desligado
             }
-            erro.get_or_insert(f);
+            recusa.get_or_insert(f);
         }
     }
-    if valores.contains_key("atalhos_desligados") {
-        a.insert("atalhos_desligados".into(), json!(desligados));
-    }
-    erro
+    // o desligado por conflito também fica gravado: não religa sozinho quando o conflito acaba
+    a.insert("atalhos_desligados".into(), json!(desligados));
+    recusa
 }
 const COMANDOS: [&str; 7] = ["nova_linha", "ponto_final", "virgula", "interrogacao", "abre_parenteses", "fecha_parenteses", "enter"];
 
@@ -547,12 +567,12 @@ fn salvar_ajustes(valores: serde_json::Map<String, Value>) -> Value {
         a.insert("modos_apps".into(), Value::Object(modos_apps_normalizados(Some(m))));
     }
     // Atalho recusado não impede gravar o resto (volume, microfone...): grava e devolve o erro.
-    let erro = aplicar_atalhos(&mut a, &valores);
+    let recusa = aplicar_atalhos(&mut a, &valores);
     let texto = serde_json::to_string_pretty(&Value::Object(a)).unwrap_or_default();
     let gravou = gravar_atomico(&pasta().join("ajustes.json"), &texto);
-    match (gravou, erro) {
+    match (gravou, recusa) {
         (false, _) => json!({ "ok": false, "erro": "Não consegui salvar os ajustes." }),
-        (true, Some((e, conflito))) => json!({ "ok": false, "erro": e, "conflito": conflito }),
+        (true, Some(r)) => json!({ "ok": false, "erro": r.erro, "atalho": r.atalho, "conflito": r.conflito }),
         (true, None) => json!({ "ok": true }),
     }
 }
@@ -1197,8 +1217,8 @@ mod testes {
     #[test]
     fn desligar_o_que_esta_no_caminho_e_trocar_na_mesma_gravacao() {
         let mut a = mapa(json!({}));
-        let (_, quem) = aplicar_atalhos(&mut a, &mapa(json!({"atalho_ditar": "shift+win+d"}))).unwrap();
-        assert_eq!((quem, a.contains_key("atalho_ditar")), (Some("atalho_traduzir"), false));
+        let r = aplicar_atalhos(&mut a, &mapa(json!({"atalho_ditar": "shift+win+d"}))).unwrap();
+        assert_eq!((r.atalho, r.conflito, a.contains_key("atalho_ditar")), ("atalho_ditar", Some("atalho_traduzir"), false));
         assert!(aplicar_atalhos(&mut a, &mapa(json!({"atalho_ditar": "shift+win+d", "atalhos_desligados": ["atalho_traduzir"]}))).is_none());
         assert_eq!((a["atalho_ditar"].as_str(), &a["atalhos_desligados"]), (Some("shift+win+d"), &json!(["atalho_traduzir"])));
     }
@@ -1206,11 +1226,25 @@ mod testes {
     #[test]
     fn religar_em_conflito_continua_desligado() {
         let mut a = mapa(json!({"atalho_ditar": "alt+win", "atalho_corrigir": "alt+win+c", "atalhos_desligados": ["atalho_corrigir"]}));
-        let (_, quem) = aplicar_atalhos(&mut a, &mapa(json!({"atalhos_desligados": []}))).unwrap();
-        assert_eq!((quem, &a["atalhos_desligados"]), (Some("atalho_ditar"), &json!(["atalho_corrigir"])));
+        let r = aplicar_atalhos(&mut a, &mapa(json!({"atalhos_desligados": []}))).unwrap();
+        assert_eq!((r.atalho, r.conflito, &a["atalhos_desligados"]), ("atalho_corrigir", Some("atalho_ditar"), &json!(["atalho_corrigir"])));
         // com outra combinação liga na hora
         assert!(aplicar_atalhos(&mut a, &mapa(json!({"atalhos_desligados": [], "atalho_corrigir": "ctrl+alt+c"}))).is_none());
         assert_eq!((a["atalho_corrigir"].as_str(), &a["atalhos_desligados"]), (Some("ctrl+alt+c"), &json!([])));
+    }
+
+    #[test]
+    fn desligado_por_conflito_nao_bloqueia_nem_religa_sozinho() {
+        // traduzir (shift+win) está contido no de ditar: aparece desligado, com as teclas guardadas
+        let mut a = mapa(json!({"atalho_ditar": "ctrl+shift+win"}));
+        assert!(aplicar_atalhos(&mut a, &mapa(json!({"atalho_corrigir": "shift+win+k"}))).is_none());
+        assert!(aplicar_atalhos(&mut a, &mapa(json!({"atalho_ditar": "ctrl+win"}))).is_none());
+        normalizar_atalhos(&mut a);
+        assert_eq!((a["atalho_corrigir"].as_str(), a["atalho_traduzir"].as_str()), (Some("shift+win+k"), Some("shift+win")));
+        assert_eq!(a["atalhos_desligados"], json!(["atalho_traduzir"]));
+        // gravar outro ajuste não mexe nos atalhos
+        let mut b = mapa(json!({}));
+        assert!(aplicar_atalhos(&mut b, &mapa(json!({"volume": 10}))).is_none() && b.is_empty());
     }
 
     /// Pasta temporária própria de cada teste.
