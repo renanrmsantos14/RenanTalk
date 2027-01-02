@@ -1,0 +1,23 @@
+[package]
+name = "renantalk-motor"
+version = "0.1.0"
+edition = "2021"
+description = "Ditado sem internet do app Android: liga o TinyASR ao Kotlin (JNI)"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tinyasr = "=0.2.0" # o modelo é conferido por hash em Offline.kt: mudou a versão, confira os dois juntos
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", default-features = false }
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+# sem panic = "abort": um erro do motor vira exceção no Kotlin em vez de derrubar o serviço de acessibilidade

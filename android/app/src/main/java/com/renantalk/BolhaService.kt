@@ -183,6 +183,7 @@ class BolhaService : AccessibilityService() {
     override fun onDestroy() {
         principal.removeCallbacksAndMessages(null)
         pedido++
+        Offline.parar()
         pendente = null
         fundo.shutdown()
         gravador.fechar()
@@ -634,7 +635,9 @@ class BolhaService : AccessibilityService() {
         aba.definir(IlhaView.Modo.ESCREVENDO)
         vibrar()
         val chave = Cofre(this).ler()
-        val prompt = Vocabulario(this).prompt()
+        val vocabulario = Vocabulario(this)
+        val prompt = vocabulario.prompt()
+        val offline = Offline.pronto(this)
         fundo.execute {
             val t0 = SystemClock.elapsedRealtime()
             val flac = Flac.codificar(pcm) // null em qualquer falha: segue com WAV como antes
@@ -642,13 +645,18 @@ class BolhaService : AccessibilityService() {
             var formato = "wav"
             var tamanho = 0
             val resultado = runCatching {
-                Regras.comTentativas(flac != null, cancelado = { id != pedido }, esperar = { Thread.sleep(PAUSA_MS) }) { comFlac ->
+                Regras.comTentativas(flac != null, cancelado = { id != pedido }, esperar = { Thread.sleep(PAUSA_MS) },
+                    desistir = { offline && Regras.semRede(it) }) { comFlac ->
                     val bytes = if (comFlac) flac!! else Regras.wav(pcm)
                     formato = if (comFlac) "flac" else "wav"
                     tamanho = bytes.size
                     val (nome, mime) = Regras.nomeEMime(comFlac)
-                    Groq.transcrever(chave, bytes, nome, mime, prompt, reanalise != null)
+                    Groq.transcrever(chave, bytes, nome, mime, prompt, reanalise != null,
+                        if (offline) CONEXAO_COM_RESERVA_MS else CONEXAO_MS)
                 }
+            }.recoverCatching { erro ->
+                Regras.reserva(erro, offline) { Offline.transcrever(this, pcm, vocabulario.ler()) { id != pedido } }
+                    .also { formato = "offline" }
             }
             val t2 = SystemClock.elapsedRealtime()
             if (reanalise != null) resultado.onSuccess {
@@ -682,6 +690,7 @@ class BolhaService : AccessibilityService() {
 
     private fun cancelarEnvio() {
         pedido++
+        Offline.parar()
         vibrar()
         voltar()
         contorno.definir(ContornoView.Estado.PARADA)
@@ -707,6 +716,12 @@ class BolhaService : AccessibilityService() {
         abrirIlha()
         mostrarContorno()
         enviar(p.pcm, p.gravarMs, p.takeIf { it.reanalise })
+    }
+
+    /** Prova no emulador, que não tem microfone: dita este áudio no campo em foco, pelo mesmo caminho do reenvio. */
+    private fun ditarAudio(pcm: ByteArray) {
+        pendente = Pendente(pcm, 0, "")
+        reenviar()
     }
 
     /** Fecha já a ilha que ainda estava recolhendo (✓ na tela), para aceitar o próximo toque. */
@@ -794,6 +809,7 @@ class BolhaService : AccessibilityService() {
         @Volatile private var instancia: BolhaService? = null
         /** Só a pedido (tile ou botão; API 24+): o Android tira o RenanTalk das acessibilidades ativas. */
         fun desligarAgora() { instancia?.disableSelf() }
+        internal fun ditarAudio(pcm: ByteArray) { instancia?.ditarAudio(pcm) } // só o APK debug usa
 
         private const val SEGURAR_MS = 350L
         private const val ESPERA_MS = 120L // tempo para decidir entre arrastar a aba e segurar para falar
@@ -801,6 +817,8 @@ class BolhaService : AccessibilityService() {
         private const val REENVIO_MS = 10_000L
         private const val VALIDADE_MS = 5 * 60_000L // do áudio que espera reenvio
         private const val IGNORAR_MS = 600L // começo do "Escrevendo…" em que o toque não cancela
+        private const val CONEXAO_MS = 10_000
+        private const val CONEXAO_COM_RESERVA_MS = 4_000 // com o modelo offline pronto, não vale esperar sinal ruim
         private const val PAUSA_MS = 500L // antes da nova tentativa de envio
         private const val AVISO_SENHA = "Campo de senha: o RenanTalk não dita aqui."
         private const val CANCELAR_DP = 72

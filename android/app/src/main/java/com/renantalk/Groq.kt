@@ -18,7 +18,7 @@ object Groq {
 
     /** audio = bytes do arquivo; nome/mime vêm de Regras.nomeEMime (audio.flac/audio/flac ou audio.wav/audio/wav). */
     fun transcrever(chave: String, audio: ByteArray, nome: String, mime: String, prompt: String,
-                    reanalise: Boolean = false): String {
+                    reanalise: Boolean, conexaoMs: Int): String {
         val limite = UUID.randomUUID().toString().replace("-", "")
         val campos = linkedMapOf("model" to MODELO, "language" to "pt", "temperature" to "0", "response_format" to "verbose_json")
         if (prompt.isNotEmpty()) campos["prompt"] = prompt // contexto (não ordem) para grafar certo os termos
@@ -33,7 +33,7 @@ object Groq {
         val con = (URL(URL_TRANSCRICAO).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 10_000
+            connectTimeout = conexaoMs
             readTimeout = 30_000
             setRequestProperty("Authorization", "Bearer $chave")
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$limite")
