@@ -113,6 +113,35 @@ const palavrasEEscrita = () => na({aba: 'voc'}, async ({pagina, corpos, gravou, 
   await selo('#esc-salvo-apps');
 });
 
+const desligarAtalhos = async () => {
+  await na({aba: 'ata'}, async ({pagina, gravou, selo}) => {
+    passo('Atalhos: desligar, religar com as teclas guardadas e ligar ao escolher outras');
+    const linha = '.atalho[data-chave=atalho_colar]', ligado = () => pagina.isChecked(linha + ' .interruptor');
+    assert.equal(await pagina.locator('.atalho[data-chave=atalho_ditar] .interruptor').count(), 0, 'ditar não desliga');
+    await pagina.click(linha + ' .interruptor');
+    await gravou('salvar_ajustes', {valores: {atalhos_desligados: ['atalho_colar']}});
+    await selo(linha + ' .salvo');
+    assert.equal(await pagina.textContent('#icolar'), '', 'o Início ainda anuncia o atalho desligado');
+    await pagina.click(linha + ' .interruptor');
+    await gravou('salvar_ajustes', {valores: {atalhos_desligados: [], atalho_colar: 'alt+win+v'}}, 2);
+    await pagina.click(linha + ' .interruptor');
+    await gravou('salvar_ajustes', {valores: {atalhos_desligados: ['atalho_colar']}}, 3);
+    await pagina.click(linha + ' .alterar');
+    await pagina.selectOption(linha + ' select', 'h');
+    await gravou('salvar_ajustes', {valores: {atalho_colar: 'alt+win+h', atalhos_desligados: []}}, 4);
+    assert.ok(await ligado(), 'escolher teclas não ligou o atalho');
+  });
+  const recusa = {ok: false, erro: 'Esse atalho se confunde com o de corrigir falando (alt+win+c).', conflito: 'atalho_corrigir'};
+  await na({aba: 'ata'}, async ({pagina, gravou}) => {
+    passo('Atalhos: conflito oferece desligar o outro e usar');
+    const linha = '.atalho[data-chave=atalho_colar]';
+    await pagina.click(linha + ' .alterar');
+    await pagina.selectOption(linha + ' select', 'c');
+    await pagina.click(linha + ' .msg button');
+    await gravou('salvar_ajustes', {valores: {atalho_colar: 'alt+win+c', atalhos_desligados: ['atalho_corrigir']}}, 2);
+  }, {salvar_ajustes: recusa});
+};
+
 const atalhosESom = () => na({aba: 'ata'}, async ({pagina, corpos, gravou, selo}) => {
   passo('Atalhos: várias teclas viram uma gravação');
   const linha = '.atalho[data-chave=atalho_ditar]';
@@ -715,7 +744,7 @@ module.exports = async () => {
     falhas.push(`FALHOU em "${parteAtual.getStore().passo}": ${e.message}`);
   }));
   const partes = [
-    inicioEHistorico, palavrasEEscrita, atalhosESom, restoDosAjustes, recusado, semSobrescrever, escEmCampo,
+    inicioEHistorico, palavrasEEscrita, atalhosESom, desligarAtalhos, restoDosAjustes, recusado, semSobrescrever, escEmCampo,
     confirmacoes, apagarRecusado, ordemEMiniatura, aparenciaLinux, celularCurto, botaoDesabilitado, saidaSumida, backendCaido,
     cargaLenta, gravarEReler, fecharComPendencia, trocaRecusada, copiar, nomesAntigos, modoAntigo,
   ];

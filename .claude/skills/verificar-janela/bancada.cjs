@@ -69,6 +69,7 @@ const DADOS = {
   ajustes: {
     volume: 60, volume_outros: 30, microfone: '', idioma: 'pt',
     atalho_ditar: 'ctrl+win', atalho_colar: 'alt+win+v', atalho_traduzir: 'shift+win', atalho_corrigir: 'alt+win+c',
+    atalhos_desligados: [],
     modo: 'literal', modos_apps: {code: 'literal', olk: 'formal', outlook: 'formal', whatsapp: 'whatsapp'},
     luz: {ligada: true, cor: 'azul', espessura: 'media', posicao: 'embaixo'},
     comandos: {
