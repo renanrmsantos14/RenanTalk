@@ -547,6 +547,10 @@ def parar(sessao_presa: float | None = None, motivo: str = "") -> None:
         finally:
             vezes.sair(vez)
         return
+    # responde já: a espera do fatiador e o VAD crescem com o ditado e pareciam gravação que não parava
+    if not gravando:  # já começou outro ditado: a luz é dele
+        LUZ.definir("proc", tipo_atual == "traduzir")
+    plat.bipe(660, 60)
     # VAD e espera do fatiador fora da thread do teclado: no Windows, o gancho de teclado travado atrasa todas as teclas
     threading.Thread(target=processar, args=(gravado, f, tipo_atual, comecou, soltou, duracao, vez, marcas),
                      daemon=True).start()
@@ -568,15 +572,13 @@ def encaminhar(gravado: bytes, f, tipo_atual: str, comecou: float, soltou: float
         f.fechar()  # espera um corte em andamento; depois disso o fatiador não corta mais
     resto = f.resto(gravado) if f else gravado
     trechos = som.trechos_de_fala(resto)
+    marcas["voz"] = time.time()
     if not (f and f.pedacos) and not som.tem_voz(resto, trechos):
         log("ignorado: sem voz")  # o Whisper inventa texto quando recebe silêncio
         if not gravando and len(vezes) > 1:  # este acabou aqui; a barra volta ao que ainda está na fila
             LUZ.definir("proc")
         nao_ouvi(duracao, audio=gravado, motivo="a detecção não achou voz", tipo_atual=tipo_atual)
         return
-    if not gravando:  # já começou outro ditado: a luz é dele
-        LUZ.definir("proc", tipo_atual == "traduzir")
-    plat.bipe(660, 60)
     if tipo_atual == "corrigir":
         alvo, args = corrigir_falando, (som.aparar(gravado, trechos), comecou, vez)
     else:
@@ -773,11 +775,11 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
 
 
 def linha_tempos(duracao: float, soltou: float, marcas: dict, info: dict) -> str:
-    """`tempos: gravar=4.2s parar_fluxo=20ms whisper=610ms ia=380ms colar=45ms total=1055ms devolver=300ms
+    """`tempos: gravar=4.2s parar_fluxo=20ms voz=90ms whisper=610ms ia=380ms colar=45ms total=1145ms devolver=300ms
     formato=flac bytes=81234`: a espera depois de soltar o atalho, etapa por etapa, para comparar versões pelo log.
     `total` vai até o texto colar; `devolver` (a área de transferência volta ao que era) vem depois e fica de fora."""
     partes, antes = [f"gravar={duracao:.1f}s"], soltou
-    for etapa in ("parar_fluxo", "whisper", "ia", "colar"):
+    for etapa in ("parar_fluxo", "voz", "whisper", "ia", "colar"):
         if etapa in marcas:
             partes.append(f"{etapa}={(marcas[etapa] - antes) * 1000:.0f}ms")
             antes = marcas[etapa]

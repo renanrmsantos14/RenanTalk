@@ -692,7 +692,7 @@ class Desempenho(unittest.TestCase):
         self.assertEqual([c.pedidos for c in Conexao.criadas], [4])
         linha = next(l for l in self.logs if l.startswith("tempos:"))
         etapas = [p.split("=")[0] for p in linha.split()[1:]]
-        self.assertEqual(etapas[:8], ["gravar", "parar_fluxo", "whisper", "ia", "colar", "total", "devolver",
+        self.assertEqual(etapas[:9], ["gravar", "parar_fluxo", "voz", "whisper", "ia", "colar", "total", "devolver",
                                       "formato"])
 
 
