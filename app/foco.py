@@ -42,6 +42,8 @@ def classificar(tipo: int, origem: str, so_leitura: bool | None, edita: bool) ->
         return so_leitura is not True
     if tipo in NUNCA:  # antes do valor: o item do Explorador tem valor (o nome do arquivo) e não recebe texto colado
         return edita
+    if tipo == DOCUMENTO and origem in NAVEGADOR and so_leitura:  # a página: o Chrome diz que toda ela tem TextEdit
+        return False
     if edita or so_leitura is False:  # editor de página, célula de planilha, combo que aceita digitação
         return True
     if tipo in (DOCUMENTO, GRUPO) and origem in NAVEGADOR:  # clicou fora do campo: o foco fica na página
