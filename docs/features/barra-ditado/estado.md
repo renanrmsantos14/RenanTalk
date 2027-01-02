@@ -5,14 +5,14 @@
 - Fora do escopo: barra nova no Linux (a luz atual continua; a detecção nova vale lá também); trocar o serviço de transcrição.
 - Nível: 2 (PC e Android, vários fluxos)
 - Etapa: 5 de 7 Construir
-- Próximo passo: ok do merge da barra no Android (4); depois Ajustes › Som (5), em outra sessão. C2, C4 e C6 ainda sem prova em celular real
+- Próximo passo: ok do merge do selo e do Copiar ([#70](https://github.com/renanrmsantos14/RenanTalk/pull/70)); ok do merge da barra no Android (4); depois Ajustes › Som (5), em outra sessão. C2, C4 e C6 ainda sem prova em celular real
 - Branch e PR: feat/barra-android, [#66](https://github.com/renanrmsantos14/RenanTalk/pull/66). Mergeados: [#65](https://github.com/renanrmsantos14/RenanTalk/pull/65) ("Obrigado" e reserva local, v0.0.62), [#63](https://github.com/renanrmsantos14/RenanTalk/pull/63) (tarefa 3b, v0.0.61), [#64](https://github.com/renanrmsantos14/RenanTalk/pull/64) (CI), [#60](https://github.com/renanrmsantos14/RenanTalk/pull/60) (tarefas 1 e 2, v0.0.58), [#61](https://github.com/renanrmsantos14/RenanTalk/pull/61) (v0.0.59) e [#62](https://github.com/renanrmsantos14/RenanTalk/pull/62) (tarefa 3, v0.0.60)
 - Protótipo: `prototipo-faixas.html`, O. Cheia, com o bloco no tema do Windows (substitui a A. Barras de `prototipo.html`); fonte Manrope
 - Conceito: retorno do sistema · a faixa de áudio anda com a voz e, ao enviar, a gravação inteira fica na barra e se acende da esquerda para a direita, até virar o ✓
 - Direção: faixa de áudio comum, moderna e simples; cena: por cima de qualquer app, no tema do Windows; cor chapada, nunca degradê; assinatura: poucas barras grossas e redondas que viram o ✓. Inventário que continua: cor, posição, liga/desliga, bandeira do inglês, mãos livres
 - Go: 31/12/2026 23:25 por Renan (card)
 - PROD: v0.0.62 publicada em 01/01/2027; a barra nova do PC saiu na v0.0.61
-- Atualizado: 01/01/2027
+- Atualizado: 02/01/2027
 
 ## Decisões
 | Data | Decisão | Por quê | Quem decidiu |
