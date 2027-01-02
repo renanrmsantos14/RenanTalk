@@ -450,7 +450,7 @@ impl Desenho {
             self.icone(cena, 18.0 + ICONE / 2.0, if cena.calmo { 1.0 } else { curva(t / LETRA_S) });
         }
         self.subindo(cena, &texto, (x, 0.0), 14.0, cena.tema.texto, t);
-        let borda = if visivel < larga { 0.0 } else { 1.0 }; // parada, não corta a borda suave do botão
+        let borda = if visivel < larga { -1.0 } else { 1.0 }; // fechando, o botão cortado não pode tocar a curva da ponta
         self.tela.recorte(Some((de - borda, ate + borda)));
         self.desenhar_botoes(cena, t);
         self.tela.recorte(None);
