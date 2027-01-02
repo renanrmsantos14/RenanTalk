@@ -8,8 +8,7 @@ import re
 import subprocess
 import sys
 
-PADRAO = ("Betinhos", "Betinhos Executive Service", "Dataverse", "Power Apps", "Power Automate", "Power BI", "SharePoint",
-          "Microsoft 365", "RD Station", "WebResource", "Planner", "Teams", "WhatsApp")  # Regras.VOCAB_PADRAO
+REGRAS = pathlib.Path(__file__).parents[2] / "android/app/src/main/java/com/renantalk/Regras.kt"
 
 
 def palavras(texto: str) -> list[str]:
@@ -31,6 +30,11 @@ def nomes(frase: str) -> list[str]:
     return re.findall(r"(?<=[\w,] )[A-ZÀ-Ý]\w{3,}", frase)
 
 
+def vocabulario_padrao() -> list[str]:
+    lista = re.search(r"VOCAB_PADRAO = listOf\((.*?)\n    \)", REGRAS.read_text(encoding="utf-8"), re.S)
+    return re.findall(r'"([^"]+)"', lista[1])
+
+
 def main() -> None:
     executavel, pasta, quantas = sys.argv[1], pathlib.Path(sys.argv[2]), int(sys.argv[3])
     wavs = {p.name: p for p in pasta.rglob("*.wav")}
@@ -45,7 +49,7 @@ def main() -> None:
 
     print(f"### Modelo offline em {len(frases)} frases ({total} palavras)\n")
     print("| Vocabulário | Palavras erradas | Nomes próprios certos | Tempo |\n|---|---|---|---|")
-    for rotulo, termos in (("nenhum", ()), ("padrão do app", PADRAO), (f"{len(proprios)} nomes das frases", proprios)):
+    for rotulo, termos in (("nenhum", ()), ("padrão do app", vocabulario_padrao()), (f"{len(proprios)} nomes das frases", proprios)):
         lista = pasta / "termos.txt"
         lista.write_text("\n".join(termos), encoding="utf-8")
         r = subprocess.run([executavel, pasta / "en-es-it-pt.tzf", pasta / "silero_vad.onnx", lista,

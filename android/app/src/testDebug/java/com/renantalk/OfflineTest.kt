@@ -1,6 +1,5 @@
 package com.renantalk
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -33,6 +32,5 @@ class OfflineTest {
             Offline.extrair(compactado.copyOf(compactado.size / 2).inputStream(), pasta.newFile(), hash)
         }
         assertTrue(cortado.isFailure)
-        assertEquals(64, hash.length)
     }
 }

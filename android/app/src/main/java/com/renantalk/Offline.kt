@@ -183,9 +183,9 @@ object Offline {
         val tarefa = linha.submit(Callable {
             folga?.cancel(false)
             try {
-                if (motor == 0L) motor = carregar(app)
                 Motor.parar(false)
                 if (cancelado()) throw CancellationException()
+                if (motor == 0L) motor = carregar(app)
                 Motor.transcrever(motor, pcm, termos.joinToString("\n"))
             } finally {
                 folga = linha.schedule(Runnable { soltar() }, OCIOSO_MIN, TimeUnit.MINUTES)

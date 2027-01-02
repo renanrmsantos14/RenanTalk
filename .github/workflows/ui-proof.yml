@@ -39,9 +39,10 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
 
-      # Versão alta de propósito: o aviso de atualização não pode aparecer sozinho nos prints.
       - name: Motor do ditado sem internet (Rust)
         run: bash android/motor/compilar.sh
+
+      # Versão alta de propósito: o aviso de atualização não pode aparecer sozinho nos prints.
       - name: Compilar (debug)
         working-directory: android
         run: ./gradlew assembleDebug -q -PversaoNome=9999.0.0
