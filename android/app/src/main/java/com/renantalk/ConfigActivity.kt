@@ -4,7 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
@@ -78,6 +78,11 @@ class ConfigActivity : Activity() {
         const val EXTRA_LIGAR_MICROFONE = "ligar_microfone_pc"
         private const val PEDIDO_MICROFONE_PC = 2
         private const val LINHA_ABERTA = "linha_aberta"
+
+        /** Abre a tela já na explicação de como ligar a acessibilidade. */
+        fun explicar(c: Context): Intent = Intent(c, ConfigActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_EXPLICAR, true)
     }
 
     override fun onCreate(estado: Bundle?) {
@@ -148,6 +153,7 @@ class ConfigActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Religar.conferir(this, avisar = false) // o sistema pode ter barrado o aviso da atualização
         atualizarPassos()
         mostrarEscondidos() // a aba pode ter sido escondida num app enquanto esta tela estava fora
         mostrarNaoOuvidos()
@@ -213,7 +219,8 @@ class ConfigActivity : Activity() {
     private fun atualizarPassos() {
         val ligada = acessibilidadeLigada()
         val microfone = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val chave = cofre.ler()
+        val lida = cofre.lerOuNulo()
+        val chave = lida.orEmpty()
 
         val faltam = listOf(microfone, ligada, chave.isNotEmpty()).count { !it }
         leitura.text = when {
@@ -234,9 +241,12 @@ class ConfigActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
         }
         if (!ligada) {
-            passo("Ligar a aba", "Ligar", "Acessibilidade › Apps baixados › RenanTalk") { explicarAcessibilidade() }
+            passo("Ligar a aba", "Ligar",
+                if (Religar.pendente(this)) "O Android desligou a acessibilidade na atualização."
+                else "Acessibilidade › Apps baixados › RenanTalk") { explicarAcessibilidade() }
         }
-        if (chave.isEmpty()) passo("Cadastrar a chave", "Colar a chave") { abrirChave() }
+        if (chave.isEmpty()) passo("Cadastrar a chave", "Colar a chave",
+            if (lida == null) "A chave salva não pôde ser lida." else null) { abrirChave() }
 
         mostrarChave(chave)
         atualizarAcessibilidade(ligada)
@@ -336,11 +346,7 @@ class ConfigActivity : Activity() {
         getSystemService(InputMethodManager::class.java).showSoftInput(campo, 0)
     }
 
-    private fun acessibilidadeLigada(): Boolean {
-        val bolha = ComponentName(this, BolhaService::class.java)
-        return Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-            .split(':').any { ComponentName.unflattenFromString(it) == bolha }
-    }
+    private fun acessibilidadeLigada(): Boolean = Religar.naLista(this)
 
     private fun montarAcessibilidade(linha: Linha) {
         linha.bloco.addView(apoio("Fica ligada até você desligar aqui ou no atalho das configurações rápidas."))
@@ -405,7 +411,7 @@ class ConfigActivity : Activity() {
             avisoChave("Validando na Groq…", R.color.apagado)
             fundo.execute {
                 val erro = Groq.validar(chave)
-                if (erro == null) cofre.salvar(chave)
+                    ?: if (cofre.salvar(chave)) null else "O Android não guardou a chave. Tente de novo."
                 principal.post {
                     botao.isEnabled = true
                     if (erro == null) {
@@ -615,20 +621,22 @@ class ConfigActivity : Activity() {
     }
 
     private fun mostrarMicrofonePc() {
-        val pareado = cofre.lerMicrofone().isNotEmpty()
+        val par = cofre.lerMicrofoneOuNulo()
+        val pareado = !par.isNullOrEmpty()
+        val ilegivel = par == null
         val estado = when {
             !pareado -> MicProtocolo.Estado.NAO_PAREADO
             else -> MicService.estado
         }
         linhaMic.apoio.text = when (estado) {
-            MicProtocolo.Estado.NAO_PAREADO -> "Não pareado"
+            MicProtocolo.Estado.NAO_PAREADO -> if (ilegivel) "Pareamento ilegível. Leia o QR de novo." else "Não pareado"
             MicProtocolo.Estado.DESLIGADO -> "Pareado, desligado"
             MicProtocolo.Estado.CONECTANDO -> "Conectando…"
             MicProtocolo.Estado.CONECTADO -> "Conectado"
             MicProtocolo.Estado.SEM_RESPOSTA -> "PC não responde"
         }
         linhaMic.apoio.setTextColor(
-            getColor(if (estado == MicProtocolo.Estado.SEM_RESPOSTA) R.color.erro else R.color.apagado))
+            getColor(if (ilegivel || estado == MicProtocolo.Estado.SEM_RESPOSTA) R.color.erro else R.color.apagado))
         micSwitch.isChecked = MicService.ligado
         micSwitch.visibility = if (pareado) View.VISIBLE else View.GONE
     }
@@ -713,8 +721,8 @@ class ConfigActivity : Activity() {
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Parear") { _, _ ->
                 MicService.desligar(this) // ligado com o pareamento antigo
-                cofre.salvarMicrofone(uri)
-                concluirPareamento()
+                if (cofre.salvarMicrofone(uri)) concluirPareamento()
+                else Toast.makeText(this, "O Android não guardou o pareamento. Leia o QR de novo.", Toast.LENGTH_LONG).show()
             }
             .show()
     }

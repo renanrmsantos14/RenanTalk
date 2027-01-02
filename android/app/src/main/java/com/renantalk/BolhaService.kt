@@ -128,6 +128,7 @@ class BolhaService : AccessibilityService() {
         ligado = true
         AtalhoActivity.publicar(this)
         instancia = this
+        Religar.ligou(this)
         fundo.execute { NaoOuvidos.limpar(this) } // os 30 dias valem mesmo sem outro "não ouvi"
         TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
     }
@@ -193,6 +194,7 @@ class BolhaService : AccessibilityService() {
         ligado = false
         AtalhoActivity.publicar(this)
         if (instancia === this) instancia = null
+        Religar.parou(applicationContext)
         TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
         super.onDestroy()
     }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -17,37 +18,50 @@ import javax.crypto.spec.GCMParameterSpec
 class Cofre(contexto: Context) {
     private val prefs = contexto.getSharedPreferences("cofre", Context.MODE_PRIVATE)
 
-    fun ler(): String = abrir(CAMPO)
+    fun ler(): String = lerOuNulo().orEmpty()
 
-    fun salvar(chave: String) = guardar(CAMPO, chave)
+    /** null: há chave guardada, mas o aparelho não conseguiu abrir; diferente de nunca ter cadastrado (""). */
+    fun lerOuNulo(): String? = abrir(CAMPO)
+
+    /** false: não ficou guardada. */
+    fun salvar(chave: String): Boolean = guardar(CAMPO, chave)
 
     /** Pareamento do "Microfone do PC": o link lido do QR, que carrega a chave. */
-    fun lerMicrofone(): String = abrir(MICROFONE)
+    fun lerMicrofone(): String = lerMicrofoneOuNulo().orEmpty()
 
-    fun salvarMicrofone(pareamento: String) = guardar(MICROFONE, pareamento)
+    fun lerMicrofoneOuNulo(): String? = abrir(MICROFONE)
 
-    private fun abrir(campo: String): String {
+    fun salvarMicrofone(pareamento: String): Boolean = guardar(MICROFONE, pareamento)
+
+    /** "" quando nada foi guardado; null quando o que está guardado não abre. */
+    private fun abrir(campo: String): String? {
         val salvo = prefs.getString(campo, null) ?: return ""
         return try {
             val bytes = Base64.decode(salvo, Base64.NO_WRAP)
             val cifra = Cipher.getInstance(TRANSFORMACAO)
-            cifra.init(Cipher.DECRYPT_MODE, chaveAes(), GCMParameterSpec(128, bytes, 0, IV))
+            cifra.init(Cipher.DECRYPT_MODE, checkNotNull(chaveGuardada()) { "chave do Keystore perdida" }, GCMParameterSpec(128, bytes, 0, IV))
             String(cifra.doFinal(bytes, IV, bytes.size - IV), Charsets.UTF_8)
         } catch (e: Exception) {
-            "" // chave do Keystore perdida (ex.: restauração): pede a chave Groq de novo
+            Log.w("RenanTalk", "cofre: \"$campo\" não abriu", e)
+            null
         }
     }
 
-    private fun guardar(campo: String, valor: String) {
+    private fun guardar(campo: String, valor: String): Boolean = try {
         val cifra = Cipher.getInstance(TRANSFORMACAO)
-        cifra.init(Cipher.ENCRYPT_MODE, chaveAes())
+        cifra.init(Cipher.ENCRYPT_MODE, chaveGuardada() ?: novaChave())
         val dados = cifra.iv + cifra.doFinal(valor.toByteArray(Charsets.UTF_8))
-        prefs.edit().putString(campo, Base64.encodeToString(dados, Base64.NO_WRAP)).apply()
+        // commit: só diz "salvo" depois de estar no disco
+        prefs.edit().putString(campo, Base64.encodeToString(dados, Base64.NO_WRAP)).commit()
+    } catch (e: Exception) {
+        Log.w("RenanTalk", "cofre: \"$campo\" não foi guardado", e)
+        false
     }
 
-    private fun chaveAes(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as SecretKey?)?.let { return it }
+    private fun chaveGuardada(): SecretKey? =
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(ALIAS, null) as SecretKey?
+
+    private fun novaChave(): SecretKey {
         val gerador = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         gerador.init(
             KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)

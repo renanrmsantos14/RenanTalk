@@ -42,6 +42,17 @@ open class ConfigPrintTest {
         print("tudo-pronto")
     }
 
+    /** O pior caso depois de atualizar: acessibilidade desligada e cofre que não abre. */
+    @Test fun posAtualizacao() {
+        ChaveiroFalso.instalar()
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        Cofre(app).salvar("gsk_teste_print_1234")
+        Cofre(app).salvarMicrofone("renantalk://mic?teste")
+        ChaveiroFalso.esquecer()
+        anotarLigada(app)
+        print("pos-atualizacao")
+    }
+
     private fun print(nome: String) {
         val tela = Robolectric.buildActivity(ConfigActivity::class.java).setup().get()
         val raiz = tela.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)

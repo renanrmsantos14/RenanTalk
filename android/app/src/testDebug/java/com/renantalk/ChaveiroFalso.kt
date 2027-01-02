@@ -30,6 +30,9 @@ object ChaveiroFalso {
         })
     }
 
+    /** O que acontece quando o aparelho perde a chave: o texto cifrado fica, mas nada mais o abre. */
+    fun esquecer() = chaves.clear()
+
     class Gerador : KeyGeneratorSpi() {
         override fun engineInit(aleatorio: SecureRandom?) = Unit
         override fun engineInit(spec: AlgorithmParameterSpec?, aleatorio: SecureRandom?) = Unit

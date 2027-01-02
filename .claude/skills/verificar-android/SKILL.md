@@ -5,7 +5,7 @@ description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, 
 # Verificar Android (bolha do ditado)
 
 ## Cobre
-- `android/app/src/main/java/com/renantalk/`: `BolhaService.kt`, `IlhaView.kt`, `Barras.kt` (contas das barras, repetidas de `barra/src/contas.rs`), `ContornoView.kt`, `Gravador.kt`, `Regras.kt`.
+- `android/app/src/main/java/com/renantalk/`: `BolhaService.kt`, `IlhaView.kt`, `Barras.kt` (contas das barras, repetidas de `barra/src/contas.rs`), `ContornoView.kt`, `Gravador.kt`, `Regras.kt`, `Religar.kt` (acessibilidade depois de atualizar).
 - Microfone do celular: `MicService.kt`, `MicProtocolo.kt`, `ConfigActivity.kt` (pareamento e interruptor), `AtalhoActivity.kt` (atalhos de segurar o ícone), `Cofre.kt`, `AndroidManifest.xml`.
 - Tela do app: `ConfigActivity.kt` e `Pecas.kt` (peças do visual Console), `res/values/cores.xml` e `tema.xml`, `res/font/`.
 - Prova sem aparelho: `android/app/src/testDebug/` (prints pela JVM), `tools/ui-proof/` e `.github/workflows/ui-proof.yml` (emulador).
@@ -52,6 +52,16 @@ Lógica no CI (`RegrasTest.kt`): silêncio por tempo de voz (200 ms) e nova tent
 `Atualizador.kt` lê a versão do endereço para onde `releases/latest` redireciona, sem a API do GitHub (60 consultas por hora para a rede inteira). Lógica no CI: `RegrasTest.versaoDoRelease`.
 1. Tela do app → Atualização → "Procurar atualização": "Você já está na mais recente" ou "Nova versão disponível: vX".
 2. Com a cota da rede esgotada (`curl -s https://api.github.com/rate_limit` mostra `core` com `remaining` 0), o passo 1 tem que dar o mesmo resultado.
+
+## Atualizar não perde nada (aparelho)
+`Religar.kt` + `Cofre.kt`. Parta da versão anterior já com chave, pareamento, ajustes e acessibilidade ligada; atualize pelo botão do app.
+1. Antes e depois, compare: chave cadastrada, "Microfone do PC" pareado, vocabulário e apps escondidos. "Pareado, desligado" não é perda: o interruptor do microfone não volta ligado sozinho.
+2. Antes e depois: `adb shell settings get secure enabled_accessibility_services` e `adb shell dumpsys package com.renantalk | grep -E "firstInstallTime|lastUpdateTime"` (o primeiro não pode mudar; se mudou, foi reinstalação e os dados somem mesmo).
+3. Religar sozinho: uma vez por instalação, `adb shell pm grant com.renantalk android.permission.WRITE_SECURE_SETTINGS` (no HyperOS pode exigir "Depuração USB (configurações de segurança)"). Depois de atualizar, `com.renantalk` continua na lista e os outros serviços também.
+4. Sem a permissão (`pm revoke`) e com o serviço fora da lista depois de atualizar: notificação "A aba do RenanTalk desligou", que abre o app; sem permissão de notificação, só a dica no passo "Ligar a aba".
+5. Desligar à mão nas configurações, esperar 5 s e atualizar → não religa nem avisa.
+6. Só vale da versão que traz `Religar` para a seguinte: o serviço precisa ter conectado uma vez nela.
+7. Se cair sem atualizar: Segurança → início automático ligado e bateria sem restrição (o HyperOS força a parada e tira o serviço da lista).
 
 ## Microfone do celular (com o PC na mesma rede)
 Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lógica de pacote: `MicProtocoloTest.kt` no CI, com o vetor `docs/features/microfone-pc/vetor.txt` também lido por `tests/test_microfone.py`.
