@@ -1,5 +1,5 @@
-//! A janela da barra: em camadas (transparência por pixel), sempre por cima e sem nunca receber o foco. Só aceita clique no
-//! "Não ouvi sua voz", por causa do botão Reanalisar, e mesmo ali o campo em uso continua ativo para receber o texto.
+//! A janela da barra: em camadas (transparência por pixel), sempre por cima e sem nunca receber o foco. Só aceita clique nos
+//! estados com botão (`Estado::acoes`), e mesmo ali o campo em uso continua ativo para receber o texto.
 //!
 //! Escondida, fica parada esperando mensagem: não gasta processador.
 use std::io::{BufRead, Write};
@@ -18,8 +18,8 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use crate::contas::{curva, mola, tamanho, tema};
-use crate::desenho::{Cena, Desenho, SOMBRA};
+use crate::contas::{curva, entre, mola, tamanho, tema, voar, voo, ALTURA, LARGURA_MAX};
+use crate::desenho::{alvo, Cena, Desenho, SOMBRA};
 use crate::gdip::Fontes;
 use crate::pedido::{ler, Aviso, Estado, Pedido};
 
@@ -38,7 +38,7 @@ fn prazo(aviso: &Aviso) -> f64 {
         Estado::Colado => 1.5,
         Estado::Erro => 3.5,
         Estado::NaoOuvi | Estado::SemCampo if aviso.botao => 8.0,
-        Estado::NaoOuvi | Estado::SemCampo => 4.0,
+        Estado::NaoOuvi | Estado::SemCampo | Estado::Recado => 4.0,
         _ => f64::INFINITY,
     }
 }
@@ -67,6 +67,8 @@ struct Janela {
     pausa: f64, // tempo com o ponteiro no botão: adia o prazo sem parar a animação
     nascida: f64,
     saindo: Option<f64>,
+    indo: bool, // a caminho do ícone na bandeja
+    icone: (i32, i32), // interrompida, a barra volta pelo mesmo caminho
     anterior: f64,
     para: f64,
     veloc: f64,
@@ -102,6 +104,8 @@ pub fn rodar() {
         pausa: 0.0,
         nascida: 0.0,
         saindo: None,
+        indo: false,
+        icone: (0, 0),
         anterior: 0.0,
         para: 0.0,
         veloc: 0.0,
@@ -178,9 +182,11 @@ impl Janela {
 
     /// A animação do estado acabou e ele só espera o prazo ou o clique.
     fn assentada(&self, agora: f64) -> bool {
-        prazo(&self.cena.aviso).is_finite()
+        !matches!(self.estado(), Estado::Gravando | Estado::Escrevendo)
             && agora - self.t0 > 1.2
             && self.saindo.is_none()
+            && !self.indo
+            && self.cena.voo == 0.0
             && (self.cena.larga - self.para).abs() < 0.05
     }
 
@@ -191,13 +197,15 @@ impl Janela {
             PEDIDO => self.receber(*Box::from_raw(m.lParam as *mut Pedido)),
             WM_LBUTTONDOWN => self.cena.apertado = self.no_botao(),
             WM_LBUTTONUP => {
-                let clicou = std::mem::take(&mut self.cena.apertado) && self.no_botao();
-                if clicou && self.saindo.is_none() {
-                    let pedido: &[u8] = if self.estado() == Estado::SemCampo { b"copiar\n" } else { b"reanalisar\n" };
+                // vale o botão em que o clique começou e terminou
+                let clicado = self.cena.apertado.take().filter(|b| self.no_botao() == Some(*b));
+                if let (Some(i), None) = (clicado, self.saindo) {
+                    let pedido = self.estado().acoes()[i].saida();
+                    self.cena.escolhido = Some(i);
                     self.clicavel(false); // um clique só
                     self.pausa = self.agora() - self.t0; // o prazo recomeça: a barra espera a resposta do ditado
                     let mut saida = std::io::stdout();
-                    let _ = saida.write_all(pedido).and_then(|_| saida.flush());
+                    let _ = saida.write_all(pedido.as_bytes()).and_then(|_| saida.flush());
                 }
             }
             _ => {
@@ -208,14 +216,12 @@ impl Janela {
         true
     }
 
-    fn no_botao(&self) -> bool {
-        let Some(d) = self.desenho.as_ref().filter(|_| self.cena.aviso.botao) else { return false };
+    fn no_botao(&self) -> Option<usize> {
+        let d = self.desenho.as_ref().filter(|_| self.cena.aviso.botao)?;
         let mut p = POINT { x: 0, y: 0 };
         // SAFETY: ponteiro local.
         unsafe { GetCursorPos(&mut p) };
-        let (x, y) = ((p.x - self.x) as f64, (p.y - self.y) as f64);
-        let [x0, y0, x1, y1] = d.area_botao;
-        (x0..x1).contains(&x) && (y0..y1).contains(&y)
+        alvo(&d.botoes, (p.x - self.x) as f64, (p.y - self.y) as f64)
     }
 
     /// Sem botão o clique atravessa a barra.
@@ -237,6 +243,15 @@ impl Janela {
             Pedido::Sumir => {
                 self.saindo.get_or_insert(agora); // some com o que estava mostrando
             }
+            Pedido::Ir(..) if self.estado() == Estado::Parada => {} // escondida: nada a levar
+            Pedido::Ir(..) if self.cena.calmo => {
+                self.saindo.get_or_insert(agora);
+            }
+            Pedido::Ir(x, y) => {
+                (self.indo, self.icone) = (true, (x, y));
+                self.anterior = agora; // parada, a barra quase não desenha: o caminho começa neste quadro
+                self.clicavel(false);
+            }
             Pedido::Mostrar(aviso) => self.mostrar(aviso, agora),
         }
     }
@@ -253,6 +268,7 @@ impl Janela {
         }
         let Some(desenho) = &mut self.desenho else { return };
         self.para = desenho.largura(&aviso);
+        desenho.botoes.clear(); // o clique não pode cair no botão do aviso anterior
         if aparecendo {
             (self.nascida, self.anterior, self.veloc) = (agora, agora, 0.0);
             self.cena.larga = self.para * 0.8;
@@ -260,8 +276,8 @@ impl Janela {
         let botao = aviso.botao;
         self.cena.sem_faixa = self.estado() != Estado::Escrevendo;
         self.cena.aviso = aviso;
-        self.cena.apertado = false;
-        (self.t0, self.pausa, self.saindo) = (agora, 0.0, None);
+        (self.cena.apertado, self.cena.escolhido) = (None, None);
+        (self.t0, self.pausa, self.saindo, self.indo) = (agora, 0.0, None, false);
         self.clicavel(botao);
     }
 
@@ -280,6 +296,7 @@ impl Janela {
         let k = escala * tamanho(&aviso.tamanho);
         let atual = self.desenho.take().filter(|d| d.k == k);
         let d = self.desenho.insert(atual.unwrap_or_else(|| Desenho::novo(k, self.fontes)));
+        d.maximo = ((area.right - area.left) as f64 / k - 2.0 * DISTANCIA).clamp(ALTURA, LARGURA_MAX);
         self.x = (area.left + area.right - d.w) / 2;
         let fora = ((DISTANCIA - SOMBRA) * k).round() as i32;
         self.y = if aviso.topo { area.top + fora } else { area.bottom - d.h - fora };
@@ -289,9 +306,10 @@ impl Janela {
         let dt = agora - self.anterior;
         self.anterior = agora;
         self.cena.sobre = self.no_botao();
-        self.cena.apertado &= self.cena.sobre;
-        NO_BOTAO.store(self.cena.sobre, Relaxed);
-        if self.cena.sobre {
+        self.cena.apertado = self.cena.apertado.filter(|b| self.cena.sobre == Some(*b));
+        NO_BOTAO.store(self.cena.sobre.is_some(), Relaxed);
+        self.cena.voo = if self.cena.calmo { 0.0 } else { voar(self.cena.voo, self.indo, dt) };
+        if self.cena.sobre.is_some() {
             self.pausa += dt; // com o ponteiro no botão, espera o clique
         } else if agora - self.t0 - self.pausa > prazo(&self.cena.aviso) {
             self.saindo.get_or_insert(agora);
@@ -299,8 +317,9 @@ impl Janela {
         let calmo = self.cena.calmo;
         let chega = if calmo { 1.0 } else { curva((agora - self.nascida) / ENTRADA_S) };
         let fica = self.saindo.map_or(1.0, |s| if calmo { 0.0 } else { 1.0 - (agora - s) / SAIDA_S });
-        if fica <= 0.0 {
+        if fica <= 0.0 || self.cena.voo >= 1.0 {
             self.clicavel(false);
+            (self.cena.voo, self.indo) = (0.0, false);
             self.cena.aviso = Aviso::default();
             return;
         }
@@ -309,11 +328,16 @@ impl Janela {
         let Some(d) = &mut self.desenho else { return };
         d.quadro(&mut self.cena, t, agora);
         let sobe = ((1.0 - chega) * SOBE * d.k).round() as i32;
-        let onde = POINT { x: self.x, y: self.y + if self.cena.aviso.topo { -sobe } else { sobe } };
+        let v = voo(self.cena.voo, self.cena.larga);
+        let caminho = |de: i32, lado: i32, ate: i32| entre(de as f64, (ate - lado / 2) as f64, v.anda).round() as i32;
+        let onde = POINT {
+            x: caminho(self.x, d.w, self.icone.0),
+            y: caminho(self.y + if self.cena.aviso.topo { -sobe } else { sobe }, d.h, self.icone.1),
+        };
         let mistura = BLENDFUNCTION {
             BlendOp: 0,
             BlendFlags: 0,
-            SourceConstantAlpha: (255.0 * (chega * fica).clamp(0.0, 1.0)).round() as u8,
+            SourceConstantAlpha: (255.0 * (chega * fica * v.alfa).clamp(0.0, 1.0)).round() as u8,
             AlphaFormat: 1,
         };
         // SAFETY: ponteiros locais; `dc` tem o bitmap de w x h selecionado.

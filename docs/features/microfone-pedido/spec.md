@@ -7,19 +7,19 @@
 ## Cenários de aceite
 | ID | Cenário (ação → resultado) | Estado | Prova |
 |---|---|---|---|
-| C1 | Ligar "Microfone do PC" no celular → a barra pergunta no PC em até 2 s, sem tirar o foco do campo em uso | pendente | — |
+| C1 | Ligar "Microfone do PC" no celular → a barra pergunta no PC em até 2 s, sem tirar o foco do campo em uso | em andamento | MesaCelularTest |
 | C2 | Permitir no PC → a voz chega ao CABLE Output e a barra encolhe até o ícone, que ganha a bolinha | pendente | — |
-| C3 | Botão direito no ícone do PC → "Usar microfone do celular" → o celular pergunta por cima do app aberto | pendente | — |
-| C4 | Permitir no celular → o microfone liga e a voz chega ao PC | pendente | — |
-| C5 | Celular bloqueado → o pedido do PC vira notificação com Permitir e Recusar | pendente | — |
-| C6 | Recusar, cancelar ou 30 s sem resposta → nada liga, o pedido some nos dois e quem pediu é avisado | pendente | — |
-| C7 | Parar em um lado → o outro desliga em até 2 s e as duas marcas somem | pendente | — |
-| C8 | Em uso no PC → bolinha no ícone, "Celular ao vivo" na dica e "Parar microfone do celular" no menu | pendente | — |
-| C9 | Em uso no celular → notificação fixa com Parar, ícone na barra de status e bolinha no ícone (se a tela inicial mostrar) | pendente | — |
-| C10 | Celular fora do Wi-Fi ou sem acessibilidade → em 5 s o PC diz "Celular não encontrado" | pendente | — |
-| C11 | Pacote com chave errada, repetido ou resposta a pedido que não existe → ignorado | pendente | — |
-| C12 | Áudio de sessão não permitida (app antigo do celular) → não toca; o PC pergunta antes | pendente | — |
-| C13 | Sem VB-CABLE → o PC avisa o que falta e o celular não fica transmitindo | pendente | — |
+| C3 | Botão direito no ícone do PC → "Usar microfone do celular" → o celular pergunta por cima do app aberto | em andamento | PedidoTest e prints/celular-pergunta-* |
+| C4 | Permitir no celular → o microfone liga e a voz chega ao PC | em andamento | MesaCelularTest |
+| C5 | Celular bloqueado → o pedido do PC vira notificação com Permitir e Recusar | em andamento | PedidoTest |
+| C6 | Recusar, cancelar ou 30 s sem resposta → nada liga, o pedido some nos dois e quem pediu é avisado | em andamento | tests/test_controle.py; MesaCelularTest |
+| C7 | Parar em um lado → o outro desliga em até 2 s e as duas marcas somem | em andamento | tests/test_controle.py; MesaCelularTest |
+| C8 | Em uso no PC → bolinha no ícone, "Celular ao vivo" na dica e "Parar microfone do celular" no menu | em andamento | tests/test_controle.py |
+| C9 | Em uso no celular → notificação fixa com Parar, ícone na barra de status e bolinha no ícone (se a tela inicial mostrar) | em andamento | PedidoTest e prints/celular-em-uso-* |
+| C10 | Celular fora do Wi-Fi ou sem acessibilidade → em 5 s o PC diz "Celular não encontrado" | em andamento | tests/test_controle.py |
+| C11 | Pacote com chave errada, repetido ou resposta a pedido que não existe → ignorado | em andamento | tests/test_controle.py; ControleTest e MesaCelularTest |
+| C12 | Áudio de sessão não permitida (app antigo do celular) → não toca; o PC pergunta antes | em andamento | tests/test_controle.py |
+| C13 | Sem VB-CABLE → o PC avisa o que falta e o celular não fica transmitindo | em andamento | tests/test_controle.py; MesaCelularTest e prints/celular-sem-cabo-* |
 
 ## Protocolo de controle
 - Mesmo UDP do áudio no PC (47800); no celular, porta 47801, aberta pelo serviço da bolha.

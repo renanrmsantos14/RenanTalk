@@ -79,3 +79,11 @@ description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, 
 - Frase inventada ("Obrigado.", "Tchau."): `test_lote3.py` cobre voz no trecho, confiança, reanálise e sem VAD. Com a Groq simulada devolvendo "Obrigado." para ruído, nada é colado; com fala real de "obrigado", cola.
 - Sem cota: `rede.post` simulado com `HTTPError` 429. `retry-after` de até 8 s espera e repete; acima disso cola o texto do TinyASR (modelo em `%APPDATA%\RenanTalk\modelos`; a 1ª carga leva de 7 a 25 s). Só português; "Tchau" sozinho pode sair vazio.
 - Com áudio real (só numa máquina com chave): pausa de 5 s no meio não come palavra; ruído sem fala não vira "Obrigado.".
+
+## Pedido de microfone entre PC e celular (Windows)
+- Sem celular: `py -3 -m unittest tests.test_controle tests.test_barra` (celular simulado por UDP em 127.0.0.1, vetor comum com o Android, regras, vez na barra).
+- Na tela, com o VB-CABLE: ligar no celular → a barra pergunta e o campo em uso não perde o foco; Permitir → a barra encolhe até o ícone, que ganha a bolinha e a dica "Celular ao vivo"; botão direito → "Parar microfone do celular" → o celular desliga.
+- Botão direito → "Usar microfone do celular": sem pareamento ou com o app antigo no celular, abre Ajustes › Celular; com o celular fora da rede, "Celular não encontrado" em 5 s.
+- Pedido no meio de um ditado: só aparece depois que o ditado sai da barra.
+- Barra de tarefas que se oculta sozinha: o ícone fica fora da tela e a barra encolhe para baixo da borda; a bolinha só se vê ao mostrar a barra de tarefas.
+- Ícone novo: `py -3 assets/gerar_icone_vivo.py` depois de `gerar_icones.py`.

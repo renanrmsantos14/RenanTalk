@@ -27,6 +27,7 @@ class WNDCLASSW(ctypes.Structure):
 
 WM_TRAY = 0x8000 + 1
 ITEM_LOG, ITEM_ATUALIZAR, ITEM_SAIR, ITEM_VOCAB, ITEM_INICIO, ITEM_COLAR, ITEM_REANALISAR = 2, 3, 4, 5, 6, 7, 8
+ITEM_CELULAR = 20  # e os seguintes, na ordem de `celular()`
 
 s32 = ctypes.windll.shell32
 
@@ -40,6 +41,10 @@ class NOTIFYICONDATAW(ctypes.Structure):
                 ("hIcon", W.HICON), ("szTip", W.WCHAR * 128), ("dwState", W.DWORD), ("dwStateMask", W.DWORD),
                 ("szInfo", W.WCHAR * 256), ("uVersion", W.UINT), ("szInfoTitle", W.WCHAR * 64), ("dwInfoFlags", W.DWORD),
                 ("guidItem", GUID), ("hBalloonIcon", W.HICON)]
+
+
+class NOTIFYICONIDENTIFIER(ctypes.Structure):
+    _fields_ = [("cbSize", W.DWORD), ("hWnd", W.HWND), ("uID", W.UINT), ("guidItem", GUID)]
 
 
 class MENUITEMINFOW(ctypes.Structure):
@@ -67,6 +72,7 @@ u32.SetMenuItemInfoW.argtypes = [W.HMENU, W.UINT, W.BOOL, ctypes.POINTER(MENUITE
 u32.SetMenuDefaultItem.argtypes = [W.HMENU, W.UINT, W.UINT]
 u32.GetMenuItemCount.argtypes = [W.HMENU]
 s32.Shell_NotifyIconW.argtypes = [W.DWORD, ctypes.POINTER(NOTIFYICONDATAW)]
+s32.Shell_NotifyIconGetRect.argtypes = [ctypes.POINTER(NOTIFYICONIDENTIFIER), ctypes.POINTER(W.RECT)]
 u32.LoadImageW.argtypes = [W.HINSTANCE, W.LPCWSTR, W.UINT, ctypes.c_int, ctypes.c_int, W.UINT]
 u32.LoadImageW.restype = W.HANDLE
 u32.CreatePopupMenu.restype = W.HMENU
@@ -90,6 +96,8 @@ class Bandeja:
         self.ao_sair = ao_sair
         self.ao_atualizar = ao_atualizar
         self.versao = versao
+        self.celular = lambda: ("", [])  # (linha de estado, [(texto do item, ação)]), trocado por celular.py
+        self.vivo = False  # o microfone do celular está em uso: bolinha no ícone
         self._bitmaps: dict[str, int] = {}
         threading.Thread(target=self._loop, daemon=True).start()
 
@@ -99,8 +107,9 @@ class Bandeja:
         d.hWnd, d.uID = self.hwnd, 1
         d.uFlags = 0x1 | 0x2 | 0x4  # MESSAGE | ICON | TIP
         d.uCallbackMessage = WM_TRAY
-        d.hIcon = self.hicon
-        d.szTip = f"{NOME} v{self.versao.split(' ')[0]} · segure Ctrl+Win para ditar"
+        d.hIcon = self.hicon_vivo if self.vivo else self.hicon
+        d.szTip = (f"{NOME} · Celular ao vivo" if self.vivo
+                   else f"{NOME} v{self.versao.split(' ')[0]} · segure Ctrl+Win para ditar")
         return d
 
     def notificar(self, texto: str) -> None:
@@ -115,6 +124,20 @@ class Bandeja:
 
     def _adicionar(self) -> None:
         s32.Shell_NotifyIconW(0, ctypes.byref(self._dados()))  # NIM_ADD
+
+    def marcar(self, vivo: bool) -> None:
+        """Bolinha e dica de que a voz do celular está chegando."""
+        if vivo != self.vivo:
+            self.vivo = vivo
+            s32.Shell_NotifyIconW(1, ctypes.byref(self._dados()))  # NIM_MODIFY
+
+    def centro(self) -> tuple[int, int] | None:
+        """Meio do ícone na tela (ou da seta dos ocultos, se ele estiver lá); None se o Windows não disser."""
+        quem = NOTIFYICONIDENTIFIER(cbSize=ctypes.sizeof(NOTIFYICONIDENTIFIER), hWnd=self.hwnd, uID=1)
+        r = W.RECT()
+        if s32.Shell_NotifyIconGetRect(ctypes.byref(quem), ctypes.byref(r)) != 0 or r.right <= r.left:
+            return None
+        return (r.left + r.right) // 2, (r.top + r.bottom) // 2
 
     def remover(self) -> None:
         s32.Shell_NotifyIconW(2, ctypes.byref(self._dados()))  # NIM_DELETE
@@ -146,6 +169,13 @@ class Bandeja:
         self._item(m, 0, f"{NOME}   ·   v{self.versao.split(' ')[0]}", "marca")
         self._item(m, 0, "Segure Ctrl + Win para ditar", flags=0x1)  # MF_GRAYED
         u32.AppendMenuW(m, 0x800, 0, None)  # separador
+        estado, acoes = self.celular()
+        if estado:
+            self._item(m, 0, estado, flags=0x1)
+        for i, (texto, _) in enumerate(acoes):
+            self._item(m, ITEM_CELULAR + i, texto)
+        if acoes:
+            u32.AppendMenuW(m, 0x800, 0, None)
         self._item(m, ITEM_VOCAB, "Configurações…", "menu-config")
         self._item(m, ITEM_COLAR, "Colar último ditado")
         self._item(m, ITEM_REANALISAR, "Reanalisar último áudio")
@@ -163,6 +193,8 @@ class Bandeja:
         u32.DestroyMenu(m)
         if item == ITEM_VOCAB:  # listar os microfones pode demorar: fora do laço de mensagens da bandeja
             threading.Thread(target=self.abrir_configuracoes, daemon=True).start()
+        elif item >= ITEM_CELULAR:
+            threading.Thread(target=acoes[item - ITEM_CELULAR][1], daemon=True).start()
         elif item == ITEM_COLAR and self.ao_colar:
             self.ao_colar()  # o foco ainda volta do menu para a janela anterior: o ditado.pyw espera um instante
         elif item == ITEM_REANALISAR and self.ao_reanalisar:
@@ -201,6 +233,8 @@ class Bandeja:
         self.hwnd = u32.CreateWindowExW(0, "RenanTalkBandeja", NOME, 0, 0, 0, 0, 0, None, None, inst, None)
         tam = u32.GetSystemMetrics(49)  # SM_CXSMICON
         self.hicon = u32.LoadImageW(None, ICONE, 1, tam, tam, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+        self.hicon_vivo = (u32.LoadImageW(None, os.path.join(ICONES, "renantalk-vivo.ico"), 1, tam, tam, 0x10)
+                           or self.hicon)
         self._adicionar()
         msg = W.MSG()
         while u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:

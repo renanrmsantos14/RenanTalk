@@ -130,6 +130,11 @@ class Conversa(unittest.TestCase):
         b.definir("nada", texto="Não ouvi sua voz", botao=True)
         b.definir("erro", texto="Sem\tinternet\nagora")
         b.audio(0.5)  # fora da gravação o volume não interessa
+        b.livre_em = 0  # o aviso do ditado já saiu da barra
+        b.celular("recado", "O pedido foi recusado")
+        b.celular("pergunta", "Usar o microfone do celular?")
+        b.celular("espera", "Confirme no celular")
+        b.encolher_para((1820, 1056))
         b.definir("done")
         linhas = self.barras[0].linhas
         self.esperar(lambda: linhas[-1:] == ["some\n"])

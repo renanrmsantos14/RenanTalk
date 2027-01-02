@@ -8,6 +8,7 @@ import os
 import queue
 import subprocess
 import threading
+import time
 
 import ajustes
 from comum import log
@@ -17,12 +18,20 @@ LUGARES = (os.path.join(APP, "renantalk-barra.exe"),
            os.path.join(os.path.dirname(APP), "barra", "target", "release", "renantalk-barra.exe"))  # rodando do repositório
 
 
+# quanto cada aviso do ditado fica na barra (prazo() em barra/src/janela.rs): o pedido de microfone espera ele sair
+PRAZOS = {"colado": 1.5, "erro": 3.5, "copiar": 8.0, "nada": 8.0}
+
+
 class Luz:
     def __init__(self) -> None:
         self.ao_reanalisar = lambda: None  # o ditado troca pela reanálise do último áudio
         self.ao_copiar = lambda: None  # e pela cópia do ditado que não tinha campo
         self.pedidos: queue.SimpleQueue = queue.SimpleQueue()
         self.processo: subprocess.Popen | None = None
+        self.ao_pedido = lambda resposta: None  # "permitir", "recusar" ou "cancelar" (celular.py)
+        self.do_celular: tuple | None = None  # pergunta, espera ou recado que deve estar na barra
+        self.trava_celular = threading.Lock()
+        self.livre_em = 0.0  # monotonic em que o ditado larga a barra
         self.faltando = False
         self.gravando = False  # só a gravação usa o volume
         threading.Thread(target=self._enviar, daemon=True).start()
@@ -33,11 +42,56 @@ class Luz:
         cfg = ajustes.ler()["luz"]
         ligada = cfg["ligada"] and estado != "done"
         self.gravando = ligada and estado == "rec"
-        if not ligada:  # desligada: o bipe e o resto do ditado seguem normais
-            self.pedidos.put(("some",))
-            return
-        self.pedidos.put(("estado", estado, int(ingles), int(botao), cfg["cor"], cfg["espessura"], cfg["posicao"],
-                          ajustes.nome_curto(microfone), texto))
+        # desligada, a barra some e o bipe e o resto do ditado seguem normais
+        linha = ("some",) if not ligada else (
+            "estado", estado, int(ingles), int(botao), cfg["cor"], cfg["espessura"], cfg["posicao"],
+            ajustes.nome_curto(microfone), texto)
+        with self.trava_celular:  # junto com o prazo: uma pergunta não entra entre os dois
+            self.livre_em = time.monotonic() + (float("inf") if estado in ("rec", "proc") else PRAZOS.get(estado, 0.0))
+            self.pedidos.put(linha)
+            if self.do_celular:
+                self._agendar()
+
+    def celular(self, estado: str, texto: str = "") -> None:
+        """pergunta, espera ou recado do microfone do celular; "" tira da barra. Aparece mesmo com a barra do ditado desligada:
+        sem ela não haveria onde responder. Com um ditado na barra, espera a vez."""
+        with self.trava_celular:
+            tinha, self.do_celular = self.do_celular, (estado, texto) if estado else None
+            livre = time.monotonic() >= self.livre_em
+            if estado and livre:
+                self._por_celular()
+            elif estado:
+                self._agendar()
+            elif tinha and livre:
+                self.pedidos.put(("some",))
+
+    def encolher_para(self, ponto: tuple[int, int] | None) -> None:
+        """Aceito: a barra anda até o ícone da bandeja e vira a bolinha dele."""
+        with self.trava_celular:
+            tinha, self.do_celular = self.do_celular, None
+            if tinha and time.monotonic() >= self.livre_em:
+                self.pedidos.put(("vai", *ponto) if ponto else ("some",))
+
+    def _por_celular(self) -> None:
+        cfg = ajustes.ler()["luz"]
+        estado, texto = self.do_celular
+        self.pedidos.put(("estado", estado, 0, 0, cfg["cor"], cfg["espessura"], cfg["posicao"],
+                          ajustes.nome_curto(""), texto))
+        if estado == "recado":  # some sozinho; não volta depois do próximo ditado
+            self.do_celular = None
+
+    def _agendar(self) -> None:
+        """Volta quando o ditado largar a barra; gravando ou escrevendo, quem agenda é o próximo estado dele."""
+        falta = self.livre_em - time.monotonic()
+        if falta != float("inf"):
+            t = threading.Timer(max(0.0, falta) + 0.3, self._devolver)
+            t.daemon = True
+            t.start()
+
+    def _devolver(self) -> None:
+        with self.trava_celular:
+            if self.do_celular and time.monotonic() >= self.livre_em:
+                self._por_celular()
 
     def audio(self, v: float) -> None:
         if self.gravando:
@@ -100,6 +154,8 @@ class Luz:
                 self.ao_reanalisar()
             elif linha == "copiar":
                 self.ao_copiar()
+            elif linha in ("permitir", "recusar", "cancelar"):
+                self.ao_pedido(linha)
             elif linha:  # erro do programa; ele nunca escreve o texto ditado
                 log(f"barra: {linha[:300]}")
         log(f"barra: fechou ({processo.wait()})")

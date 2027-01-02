@@ -29,7 +29,7 @@ No Linux, no lugar da barra há uma linha de luz na borda da tela, que acende em
 A voz do celular (app Android do RenanTalk) chega ao PC como um microfone, pelo Wi-Fi local, cifrada.
 
 1. Instale o [VB-CABLE](https://vb-audio.com/Cable/) como administrador e reinicie o PC.
-2. Em **Configurações… → Ajustes → Celular**, marque "Usar o celular como microfone" (desligado por padrão; desligado, nenhuma porta fica aberta).
+2. Em **Configurações… → Ajustes → Celular**, marque "Usar o celular como microfone" (desligado por padrão; desligado, nenhuma porta fica aberta). Depois de parear, ligue pelo celular ou pelo botão direito no ícone do PC: o outro lado sempre pergunta antes, e a bolinha verde no ícone mostra que a voz está chegando.
 3. No RenanTalk do celular, abra **Microfone do PC**, toque em **Ler QR do PC** e confirme **Parear**. Se o Windows perguntar, permita o Python na rede privada (porta 47800/UDP).
 4. No celular, ligue o interruptor da linha **Microfone do PC**. No programa que vai ouvir, escolha o microfone **CABLE Output**.
 
