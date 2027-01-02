@@ -7,10 +7,14 @@ use windows_sys::Win32::Graphics::Gdi::{
 
 use crate::contas::*;
 use crate::gdip::{Fontes, Peso, Tela};
-use crate::pedido::{Aviso, Estado};
+use crate::pedido::{Acao, Aviso, Estado};
 use Peso::{Forte, Medio};
 
 pub const SOMBRA: f64 = 22.0; // px em volta da barra para a sombra
+const ICONE: f64 = 18.0; // microfone da pergunta
+const DENTRO: f64 = 7.0; // da ponta da barra até o botão
+const ENTRE_BOTOES: f64 = 8.0;
+const ATE_BOTAO: f64 = 14.0; // do texto até o botão
 const SEM_VOZ: &str = "Não ouço sua voz";
 
 /// O que está sendo mostrado.
@@ -20,8 +24,10 @@ pub struct Cena {
     pub larga: f64,
     pub voz: Option<bool>, // None = ainda não deu para saber
     pub volume: f64,
-    pub sobre: bool,
-    pub apertado: bool,
+    pub sobre: Option<usize>, // o botão com o ponteiro em cima
+    pub apertado: Option<usize>,
+    pub escolhido: Option<usize>, // já clicado: o outro botão apaga até a resposta do ditado
+    pub voo: f64, // quanto já andou até o ícone da bandeja, de 0 a 1
     tema: Tema,
     gravacao: Gravacao,
     relogio: Relogio,
@@ -37,8 +43,10 @@ impl Cena {
             larga: 0.0,
             voz: None,
             volume: 0.0,
-            sobre: false,
-            apertado: false,
+            sobre: None,
+            apertado: None,
+            escolhido: None,
+            voo: 0.0,
             tema: tema("", false),
             gravacao: Gravacao::default(),
             relogio: Relogio::default(),
@@ -57,8 +65,14 @@ impl Cena {
     }
 }
 
-fn rotulo(estado: Estado) -> &'static str {
-    if estado == Estado::SemCampo { "Copiar" } else { "Reanalisar" }
+/// Em qual botão está o ponto.
+pub fn alvo(botoes: &[[f64; 4]], x: f64, y: f64) -> Option<usize> {
+    botoes.iter().position(|[x0, y0, x1, y1]| (*x0..*x1).contains(&x) && (*y0..*y1).contains(&y))
+}
+
+/// Onde começa o texto da pergunta (depois do microfone) e da espera.
+fn antes_do_texto(estado: Estado) -> f64 {
+    if estado == Estado::Pergunta { 18.0 + ICONE + 10.0 } else { 20.0 }
 }
 
 /// O bitmap do Windows em que a Tela desenha.
@@ -85,10 +99,11 @@ pub struct Desenho {
     pub h: i32,
     pub k: f64,
     corpo: Vec<u32>,
-    corpo_de: Option<(i64, u32, u32)>,
+    corpo_de: Option<(i64, i64, u32, u32)>,
     bandeira: (usize, usize, Vec<[f32; 4]>),
     casas: (f64, f64), // largura de um dígito do tempo (igual para todos: não treme) e dos dois-pontos
-    pub area_botao: [f64; 4], // em px da janela
+    pub botoes: Vec<[f64; 4]>, // em px da janela, na ordem de Estado::acoes
+    pub maximo: f64, // largura que cabe no monitor; vale para os pedidos de microfone
 }
 
 impl Desenho {
@@ -123,7 +138,8 @@ impl Desenho {
                 corpo_de: None,
                 bandeira: bandeira(k),
                 casas,
-                area_botao: [0.0; 4],
+                botoes: vec![],
+                maximo: LARGURA_MAX,
             }
         }
     }
@@ -157,20 +173,47 @@ impl Desenho {
             Estado::Colado => LARGURA_COLADO.max(texto + SELO_TEXTO + 2.0 * 26.0),
             Estado::Erro => (texto + 2.0 * 24.0).clamp(200.0, LARGURA_MAX),
             Estado::NaoOuvi | Estado::SemCampo => {
-                20.0 + texto + if aviso.botao { 14.0 + self.largura_botao(aviso.estado) + 7.0 } else { 20.0 }
+                20.0 + texto + if aviso.botao { ATE_BOTAO + self.largura_botoes(aviso.estado) + DENTRO } else { 20.0 }
             }
+            Estado::Pergunta | Estado::Espera => {
+                let resto = ATE_BOTAO + self.largura_botoes(aviso.estado) + DENTRO;
+                (antes_do_texto(aviso.estado) + texto + resto).min(self.maximo)
+            }
+            Estado::Recado => (texto + 2.0 * 20.0).max(LARGURA_COLADO).min(self.maximo),
             Estado::Gravando | Estado::Parada => LARGURA + extra,
         }
     }
 
-    fn largura_botao(&mut self, estado: Estado) -> f64 {
-        self.medir(rotulo(estado), Forte, 13.0) + 26.0
+    fn largura_botao(&mut self, acao: Acao) -> f64 {
+        self.medir(acao.rotulo(), Forte, 13.0) + 26.0
+    }
+
+    fn largura_botoes(&mut self, estado: Estado) -> f64 {
+        let acoes = estado.acoes();
+        acoes.iter().map(|a| self.largura_botao(*a)).sum::<f64>() + ENTRE_BOTOES * acoes.len().saturating_sub(1) as f64
     }
 
     /// Um quadro: `t` conta do começo do estado, `agora` é o relógio do programa.
     pub fn quadro(&mut self, cena: &mut Cena, t: f64, agora: f64) {
         let tema = cena.tema;
-        self.corpo(cena.larga, tema.fundo, if cena.aviso.estado == Estado::Erro { tema.erro } else { tema.fio });
+        let fio = if cena.aviso.estado == Estado::Erro { tema.erro } else { tema.fio };
+        let v = voo(cena.voo, cena.larga);
+        self.corpo(v.larga, v.escala, mistura(tema.fundo, tema.certo, v.verde), mistura(fio, tema.certo, v.verde));
+        if v.conteudo <= 0.0 {
+            return;
+        }
+        let k = self.k;
+        self.k = k * v.escala; // o conteúdo encolhe junto com a cápsula enquanto apaga
+        self.tela.forca = v.conteudo;
+        self.conteudo(cena, v.larga, t, agora);
+        self.tela.forca = 1.0;
+        self.k = k;
+        self.tela.terminar();
+    }
+
+    /// `visivel` é a largura da cápsula na tela: menor que a do conteúdo quando ela se fecha a caminho do ícone.
+    fn conteudo(&mut self, cena: &mut Cena, visivel: f64, t: f64, agora: f64) {
+        let tema = cena.tema;
         match cena.aviso.estado {
             Estado::Gravando => self.gravando(cena, t, agora),
             Estado::Escrevendo => {
@@ -188,17 +231,17 @@ impl Desenho {
                 let texto = self.caber(&cena.aviso.texto, 14.0, LARGURA_MAX - 40.0); // pela largura final
                 self.centrado(cena, &texto, t);
             }
+            Estado::Pergunta | Estado::Espera | Estado::Recado => self.microfone(cena, visivel, t),
             Estado::Parada => {}
         }
-        self.tela.terminar();
     }
 
     /// Cápsula de cor chapada, com fio de 1 px e sombra.
-    fn corpo(&mut self, larga: f64, fundo: u32, fio: u32) {
-        let chave = ((larga * 4.0).round() as i64, fundo, fio);
+    fn corpo(&mut self, larga: f64, escala: f64, fundo: u32, fio: u32) {
+        let chave = ((larga * 4.0).round() as i64, (escala * 1000.0).round() as i64, fundo, fio);
         if self.corpo_de != Some(chave) {
             self.corpo_de = Some(chave);
-            let (w, h, k) = (self.w as usize, self.h as usize, self.k as f32);
+            let (w, h, k) = (self.w as usize, self.h as usize, (self.k * escala) as f32);
             let r = ALTURA as f32 * k / 2.0;
             let meia = larga as f32 * k / 2.0 - r;
             let canal = |cor: u32, d: u32| (cor >> d & 255) as f32;
@@ -278,7 +321,7 @@ impl Desenho {
         let inicio = (cena.larga - SELO_TEXTO - self.medir(&cena.aviso.texto, Medio, 14.0)) / 2.0;
         let centro = entre(cena.larga / 2.0, inicio + SELO, s.abre);
         if s.abre > 0.0 {
-            self.tela.recorte(Some(self.x(cena.larga, centro + SELO + 1.0)));
+            self.tela.recorte(Some((self.x(cena.larga, centro + SELO + 1.0), self.w as f64)));
             let x = entre(inicio, inicio + SELO_TEXTO, s.abre);
             self.escrever(cena.larga, &cena.aviso.texto, x, Medio, 14.0, tema.texto, s.abre, 0.0);
             self.tela.recorte(None);
@@ -358,23 +401,71 @@ impl Desenho {
             return self.centrado(cena, texto, t);
         }
         self.subindo(cena, texto, (20.0, 0.0), 14.0, tema.texto, t);
-        let largo = self.largura_botao(cena.aviso.estado);
-        let (x, meio) = (cena.larga - 7.0 - largo, self.h as f64 / 2.0);
+        self.desenhar_botoes(cena, t);
+    }
+
+    /// Os botões do estado, encostados na direita. Cada um guarda onde está, para o clique.
+    fn desenhar_botoes(&mut self, cena: &Cena, t: f64) {
+        let (tema, estado, meio) = (cena.tema, cena.aviso.estado, self.h as f64 / 2.0);
         let p = if cena.calmo { 1.0 } else { curva((t - 0.16) / 0.4) };
-        let alto = 32.0 * (0.85 + 0.15 * p) * if cena.apertado { 0.96 } else { 1.0 };
-        let realce = if cena.apertado {
-            0.3
-        } else if cena.sobre {
-            0.14
-        } else {
-            0.0
-        };
-        let (de, ate) = (self.x(cena.larga, x + 16.0), self.x(cena.larga, x + largo - 16.0));
-        let grossura = alto * self.k;
-        self.tela.linha((de, meio), (ate, meio), grossura, mistura(tema.voz, tema.texto, realce), p);
-        self.escrever(cena.larga, rotulo(cena.aviso.estado), x + 13.0, Forte, 13.0, tema.sobre, p, 0.0);
-        let meia = 16.0 * self.k;
-        self.area_botao = [de - meia, meio - meia, ate + meia, meio + meia];
+        let mut x = cena.larga - DENTRO - self.largura_botoes(estado);
+        self.botoes.clear();
+        for (i, acao) in estado.acoes().iter().enumerate() {
+            let largo = self.largura_botao(*acao);
+            let apertado = cena.apertado == Some(i);
+            let alto = 32.0 * (0.85 + 0.15 * p) * if apertado { 0.96 } else { 1.0 };
+            let realce = if apertado {
+                0.3
+            } else if cena.sobre == Some(i) {
+                0.14
+            } else {
+                0.0
+            };
+            let (cor, letra) = if acao.neutra() { (tema.neutro, tema.texto) } else { (tema.voz, tema.sobre) };
+            let alfa = if cena.escolhido.is_some_and(|e| e != i) { 0.4 * p } else { p };
+            let (de, ate) = (self.x(cena.larga, x + 16.0), self.x(cena.larga, x + largo - 16.0));
+            self.tela.linha((de, meio), (ate, meio), alto * self.k, mistura(cor, tema.texto, realce), alfa);
+            self.escrever(cena.larga, acao.rotulo(), x + 13.0, Forte, 13.0, letra, alfa, 0.0);
+            let meia = 16.0 * self.k;
+            self.botoes.push([de - meia, meio - meia, ate + meia, meio + meia]);
+            x += largo + ENTRE_BOTOES;
+        }
+    }
+
+    /// Pergunta, espera e recado do microfone do celular. Nada passa da cápsula, nem com ela ainda abrindo.
+    fn microfone(&mut self, cena: &Cena, visivel: f64, t: f64) {
+        let (estado, larga) = (cena.aviso.estado, cena.larga);
+        let recado = estado == Estado::Recado;
+        let esq = antes_do_texto(estado);
+        let resto = if recado { 20.0 } else { ATE_BOTAO + self.largura_botoes(estado) + DENTRO };
+        // o corte com reticências é pela largura final, para não mudar enquanto a barra abre
+        let cabe = self.largura(&cena.aviso) - esq - resto + 0.1;
+        let texto = self.caber(&cena.aviso.texto, 14.0, cabe);
+        let x = if recado { ((larga - self.medir(&texto, Medio, 14.0)) / 2.0).max(esq) } else { esq };
+        let folga = (larga - visivel) / 2.0;
+        let (de, ate) = (self.x(larga, folga + DENTRO), self.x(larga, larga - folga - DENTRO));
+        let fim = self.x(larga, larga - resto + ATE_BOTAO / 2.0);
+        self.tela.recorte(Some((de, ate.min(fim))));
+        if estado == Estado::Pergunta {
+            self.icone(cena, 18.0 + ICONE / 2.0, if cena.calmo { 1.0 } else { curva(t / LETRA_S) });
+        }
+        self.subindo(cena, &texto, (x, 0.0), 14.0, cena.tema.texto, t);
+        let borda = if visivel < larga { -1.0 } else { 1.0 }; // fechando, o botão cortado não pode tocar a curva da ponta
+        self.tela.recorte(Some((de - borda, ate + borda)));
+        self.desenhar_botoes(cena, t);
+        self.tela.recorte(None);
+    }
+
+    /// O microfone do protótipo: desenho de 24 x 24 reduzido a ICONE, na cor da voz.
+    fn icone(&self, cena: &Cena, x: f64, alfa: f64) {
+        let (k, tema) = (ICONE / 24.0 * self.k, cena.tema);
+        let (x, y) = (self.x(cena.larga, x), self.h as f64 / 2.0);
+        let ponto = |dy: f64| (x, y + dy * k);
+        for (grossura, cor) in [(8.2, tema.voz), (3.8, tema.fundo)] {
+            self.tela.linha(ponto(-6.0), ponto(-1.0), grossura * k, cor, alfa); // cápsula vazada
+        }
+        self.tela.arco(ponto(-1.0), 7.0 * k, 2.2 * k, tema.voz, alfa);
+        self.tela.linha(ponto(6.0), ponto(9.0), 2.2 * k, tema.voz, alfa);
     }
 }
 
@@ -443,6 +534,9 @@ mod testes {
                 (Estado::Colado, "Colado", false),
                 (Estado::SemCampo, "Nenhum campo de texto", true),
                 (Estado::NaoOuvi, "Não ouvi sua voz", true),
+                (Estado::Pergunta, "Usar o microfone do celular?", true),
+                (Estado::Espera, "Confirme no celular", true),
+                (Estado::Recado, "O pedido foi recusado", false),
                 (Estado::Erro, "Sem internet: o áudio ficou guardado e dá para reanalisar pelo menu do ícone", false),
             ];
             for (estado, texto, botao) in casos {
@@ -474,7 +568,7 @@ mod testes {
             assert_eq!(da_cor(&mut d, c.tema.voz) > 800, botao);
             assert!(da_cor(&mut d, c.tema.fundo) > 3000, "bloco no tema do Windows, claro: {claro}");
         }
-        let [x0, y0, x1, y1] = d.area_botao;
+        let [x0, y0, x1, y1] = d.botoes[0];
         assert!(x1 - x0 > 60.0 && y1 - y0 == 32.0);
     }
 
@@ -502,5 +596,93 @@ mod testes {
             d.quadro(&mut c, q as f64 / 60.0, q as f64 / 60.0);
         }
         assert!(da_cor(&mut d, c.tema.aviso) > 20 && da_cor(&mut d, c.tema.voz) == 0);
+    }
+
+    const PERGUNTA: &str = "Usar o microfone do celular?";
+
+    /// Colunas do desenho com algum pixel desta cor.
+    fn colunas(d: &mut Desenho, rgb: u32) -> Vec<usize> {
+        let w = d.w as usize;
+        let mut c: Vec<_> = d.pixels().iter().enumerate().filter(|(_, p)| **p == 0xFF000000 | rgb).map(|(i, _)| i % w).collect();
+        c.sort_unstable();
+        c.dedup();
+        c
+    }
+
+    #[test]
+    fn pergunta_tem_dois_botoes_cada_um_com_o_seu_alvo() {
+        for k in [0.85, 1.0, 2.5] {
+            let mut d = Desenho::novo(k, Fontes::carregar());
+            let mut c = cena(Estado::Pergunta, PERGUNTA, true, false);
+            c.larga = d.largura(&c.aviso);
+            assert!(c.larga < LARGURA_MAX, "a pergunta do protótipo cabe inteira: {}", c.larga);
+            d.quadro(&mut c, 2.0, 2.0);
+            let [recusar, permitir] = d.botoes[..] else { panic!("{:?}", d.botoes) };
+            let meio = |b: [f64; 4]| ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+            for (i, b) in [recusar, permitir].into_iter().enumerate() {
+                assert_eq!(alvo(&d.botoes, meio(b).0, meio(b).1), Some(i));
+                assert!(b[2] - b[0] >= 44.0 * k && b[3] - b[1] >= 31.9 * k, "{b:?}");
+            }
+            assert!(permitir[0] - recusar[2] > 7.9 * k);
+            assert_eq!(alvo(&d.botoes, (recusar[2] + permitir[0]) / 2.0, meio(recusar).1), None, "o vão não é de ninguém");
+            assert_eq!(alvo(&d.botoes, recusar[0] - 5.0, meio(recusar).1), None, "o texto não é botão");
+        }
+    }
+
+    #[test]
+    fn so_o_botao_apertado_muda() {
+        let mut d = Desenho::novo(1.0, Fontes::carregar());
+        for (apertado, neutro, voz) in [(None, true, true), (Some(0), false, true), (Some(1), true, false)] {
+            let mut c = cena(Estado::Pergunta, PERGUNTA, true, false);
+            c.larga = d.largura(&c.aviso);
+            c.apertado = apertado;
+            d.quadro(&mut c, 2.0, 2.0);
+            let tema = c.tema;
+            let cheios = (da_cor(&mut d, tema.neutro) > 800, da_cor(&mut d, tema.voz) > 800);
+            assert_eq!(cheios, (neutro, voz), "{apertado:?}");
+        }
+    }
+
+    #[test]
+    fn texto_longo_fica_na_pilula_e_na_tela() {
+        let longo = "Usar o microfone do Galaxy S24 Ultra de Maria Fernanda de Albuquerque Cavalcanti agora?";
+        for maximo in [LARGURA_MAX, 300.0] {
+            for estado in [Estado::Pergunta, Estado::Espera, Estado::Recado] {
+                let mut d = Desenho::novo(1.0, Fontes::carregar());
+                d.maximo = maximo;
+                let mut c = cena(estado, longo, !estado.acoes().is_empty(), false);
+                let cheia = d.largura(&c.aviso);
+                assert_eq!(cheia, maximo);
+                // abrindo (mais estreita que o texto), no lugar e indo embora
+                for (larga, voo) in [(cheia * 0.6, 0.0), (cheia, 0.0), (cheia, 0.15)] {
+                    (c.larga, c.voo) = (larga, voo);
+                    d.quadro(&mut c, 3.0, 3.0);
+                    let corpo = d.corpo.clone();
+                    let fora = d.pixels().iter().zip(&corpo).filter(|(p, c)| *c >> 24 < 255 && p != c).count();
+                    assert_eq!(fora, 0, "{estado:?} com {larga} e voo {voo}");
+                }
+                (c.larga, c.voo) = (cheia, 0.0);
+                d.quadro(&mut c, 3.0, 3.0);
+                if let Some(b) = d.botoes.first().copied() {
+                    let texto = colunas(&mut d, c.tema.texto);
+                    assert!(!texto.iter().any(|x| (b[0] - 7.0..b[0]).contains(&(*x as f64))), "{estado:?}: encosta no botão");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_caminho_do_icone_a_barra_vira_a_bolinha_verde() {
+        let mut d = Desenho::novo(1.0, Fontes::carregar());
+        let mut c = cena(Estado::Pergunta, PERGUNTA, true, false);
+        c.larga = d.largura(&c.aviso);
+        c.voo = 1.0;
+        d.quadro(&mut c, 2.0, 2.0);
+        let (verde, meio) = (colunas(&mut d, c.tema.certo), d.w as usize / 2);
+        assert!((9..=12).contains(&verde.len()) && verde.contains(&meio), "{verde:?}");
+        assert_eq!(da_cor(&mut d, c.tema.texto), 0);
+        c.voo = 0.0;
+        d.quadro(&mut c, 2.0, 2.0);
+        assert!(d.k == 1.0 && da_cor(&mut d, c.tema.texto) > 50, "o aviso seguinte volta inteiro");
     }
 }

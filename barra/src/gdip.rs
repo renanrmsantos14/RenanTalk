@@ -4,7 +4,8 @@ use std::ptr::null_mut;
 
 use windows_sys::Win32::Graphics::GdiPlus::{
     GdipCloneStringFormat, GdipCreateBitmapFromScan0, GdipCreateFont, GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush,
-    GdipDeleteFont, GdipDeleteGraphics, GdipDeletePen, GdipDeleteStringFormat, GdipDisposeImage, GdipDrawLine, GdipDrawString,
+    GdipDeleteFont, GdipDeleteGraphics, GdipDeletePen, GdipDeleteStringFormat, GdipDisposeImage, GdipDrawArc, GdipDrawLine,
+    GdipDrawString,
     GdipFlush, GdipGetFontCollectionFamilyList, GdipGetImageGraphicsContext, GdipMeasureString, GdipNewPrivateFontCollection,
     GdipPrivateAddMemoryFont, GdipResetClip, GdipSetClipRect, GdipSetPenColor, GdipSetPenLineCap197819, GdipSetPenWidth,
     GdipSetPixelOffsetMode, GdipSetSmoothingMode, GdipSetSolidFillColor, GdipSetStringFormatFlags, GdipSetTextRenderingHint,
@@ -68,6 +69,7 @@ pub struct Tela {
     familias: Fontes,
     fontes: HashMap<(Peso, u32), *mut GpFont>,
     medidas: HashMap<(String, Peso, u32), (f64, f64)>,
+    pub forca: f64, // opacidade de tudo o que se escreve e risca
 }
 
 fn argb(rgb: u32, alfa: f64) -> u32 {
@@ -91,7 +93,7 @@ impl Tela {
         conferir("formato", GdipStringFormatGetGenericTypographic(&mut generico));
         conferir("formato", GdipCloneStringFormat(generico, &mut formato));
         GdipSetStringFormatFlags(formato, 0x800 | 0x1000 | 0x4000); // conta espaço no fim, sem quebra nem corte
-        Tela { img, g, pincel, caneta, formato, familias, fontes: HashMap::new(), medidas: HashMap::new() }
+        Tela { img, g, pincel, caneta, formato, familias, fontes: HashMap::new(), medidas: HashMap::new(), forca: 1.0 }
     }
 
     /// Garante na memória tudo o que foi desenhado.
@@ -165,17 +167,18 @@ impl Tela {
         let area = RectF { X: x as f32, Y: (meio - h / 2.0) as f32, Width: 9999.0, Height: h as f32 + 4.0 };
         // SAFETY: como em `medir`.
         unsafe {
-            GdipSetSolidFillColor(self.pincel, argb(rgb, alfa));
+            GdipSetSolidFillColor(self.pincel, argb(rgb, alfa * self.forca));
             GdipDrawString(self.g, largo.as_ptr(), largo.len() as i32, fonte, &area, self.formato, self.pincel.cast());
         }
     }
 
-    /// Daqui em diante só desenha à direita de `x`; None volta ao normal.
-    pub fn recorte(&self, x: Option<f64>) {
+    /// Daqui em diante só desenha entre as duas posições; None volta ao normal.
+    pub fn recorte(&self, faixa: Option<(f64, f64)>) {
         // SAFETY: `g` é válido enquanto a Tela existe.
         unsafe {
-            match x {
-                Some(x) => GdipSetClipRect(self.g, x as f32, 0.0, 9999.0, 9999.0, 0), // 0 = troca o recorte
+            match faixa {
+                // 0 = troca o recorte
+                Some((de, ate)) => GdipSetClipRect(self.g, de as f32, 0.0, (ate - de).max(0.0) as f32, 9999.0, 0),
                 None => GdipResetClip(self.g),
             };
         }
@@ -184,9 +187,20 @@ impl Tela {
     pub fn linha(&self, de: (f64, f64), ate: (f64, f64), grossura: f64, rgb: u32, alfa: f64) {
         // SAFETY: `caneta` e `g` são válidos enquanto a Tela existe.
         unsafe {
-            GdipSetPenColor(self.caneta, argb(rgb, alfa));
+            GdipSetPenColor(self.caneta, argb(rgb, alfa * self.forca));
             GdipSetPenWidth(self.caneta, grossura as f32);
             GdipDrawLine(self.g, self.caneta, de.0 as f32, de.1 as f32, ate.0 as f32, ate.1 as f32);
+        }
+    }
+
+    /// Meia-volta aberta para cima.
+    pub fn arco(&self, centro: (f64, f64), raio: f64, grossura: f64, rgb: u32, alfa: f64) {
+        let (x, y, lado) = ((centro.0 - raio) as f32, (centro.1 - raio) as f32, (2.0 * raio) as f32);
+        // SAFETY: como em `linha`.
+        unsafe {
+            GdipSetPenColor(self.caneta, argb(rgb, alfa * self.forca));
+            GdipSetPenWidth(self.caneta, grossura as f32);
+            GdipDrawArc(self.g, self.caneta, x, y, lado, lado, 0.0, 180.0);
         }
     }
 }

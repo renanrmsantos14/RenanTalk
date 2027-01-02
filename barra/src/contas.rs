@@ -22,6 +22,9 @@ const POR_SEGUNDO: f64 = 10.0; // barras novas por segundo
 const QUANTAS: usize = 24; // barras que mostram a gravação no envio e que se juntam no selo
 const ACENDE_S: f64 = 1.25; // a luz percorre a gravação nesse tempo
 const VOLTA_S: f64 = 1.5; // e recomeça depois de uma pausa
+const VAI_S: f64 = 0.42; // da barra até o ícone na bandeja
+const VOLTA_DO_VOO_S: f64 = 0.22; // um aviso novo no meio do caminho traz a barra de volta
+const BOLINHA: f64 = 11.0; // a bolinha de "ao vivo" do ícone
 pub const LETRA_S: f64 = 0.34;
 pub const ENTRE_LETRAS_S: f64 = 0.016;
 const DIGITO_S: f64 = 0.42;
@@ -38,6 +41,7 @@ pub struct Tema {
     pub aviso: u32,
     pub erro: u32,
     pub sobre: u32, // texto em cima da cor da voz
+    pub neutro: u32, // botão que não é a ação principal
     pub voz: u32,   // as barras e o botão, na cor escolhida nos ajustes
 }
 
@@ -54,6 +58,7 @@ pub fn tema(cor: &str, claro: bool) -> Tema {
             aviso: 0x8A5C00,
             erro: 0xB42318,
             sobre: 0xFFFFFF,
+            neutro: 0xECEEF1,
             voz: no_claro,
         };
     }
@@ -67,6 +72,7 @@ pub fn tema(cor: &str, claro: bool) -> Tema {
         aviso: 0xF5B94A,
         erro: 0xFF5A66,
         sobre: 0x05101F,
+        neutro: 0x1F2126,
         voz: no_escuro,
     }
 }
@@ -151,6 +157,35 @@ impl Selo {
         }
         pontos
     }
+}
+
+/// A barra a caminho do ícone: o conteúdo apaga, a cápsula fecha em círculo e o círculo encolhe até a bolinha verde.
+pub struct Voo {
+    pub anda: f64, // de 0 (no lugar) a 1 (no ícone)
+    pub escala: f64,
+    pub larga: f64,
+    pub conteudo: f64, // opacidade do texto e dos botões
+    pub verde: f64,
+    pub alfa: f64,
+}
+
+pub fn voo(p: f64, larga: f64) -> Voo {
+    let p = p.clamp(0.0, 1.0);
+    let anda = suave(p.powf(0.73)); // perto de cubic-bezier(.5, 0, .2, 1)
+    Voo {
+        anda,
+        escala: entre(1.0, BOLINHA / ALTURA, anda),
+        larga: entre(larga, ALTURA.min(larga), suave(p / 0.6)),
+        conteudo: 1.0 - (p / 0.3).min(1.0),
+        verde: suave((p - 0.35) / 0.4),
+        alfa: 1.0 - ((p - 0.85) / 0.15).max(0.0),
+    }
+}
+
+/// O quanto do caminho já foi feito, um quadro depois. Interrompido, volta de onde estava.
+pub fn voar(p: f64, indo: bool, dt: f64) -> f64 {
+    let dt = dt.clamp(0.0, 0.05);
+    (if indo { p + dt / VAI_S } else { p - dt / VOLTA_DO_VOO_S }).clamp(0.0, 1.0)
 }
 
 /// Volume (1 é voz normal, 2,3 é alta) em altura de barra, de 0 a 1. A curva deixa folga acima da voz
@@ -393,11 +428,35 @@ mod testes {
         for claro in [false, true] {
             for cor in ["azul", "verde", "roxo", "ambar"] {
                 let t = tema(cor, claro);
-                for (a, b) in [(t.texto, t.fundo), (t.apagado, t.fundo), (t.aviso, t.fundo), (t.sobre, t.voz)] {
+                for (a, b) in [(t.texto, t.fundo), (t.apagado, t.fundo), (t.aviso, t.fundo), (t.sobre, t.voz), (t.texto, t.neutro)] {
                     assert!(contraste(a, b) >= 4.5, "{cor}, claro {claro}: {a:06X} sobre {b:06X}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn voo_sai_da_barra_e_termina_na_bolinha() {
+        let (v, f) = (voo(0.0, 400.0), voo(1.0, 400.0));
+        assert_eq!((v.anda, v.escala, v.larga, v.conteudo, v.verde, v.alfa), (0.0, 1.0, 400.0, 1.0, 0.0, 1.0));
+        assert!((f.larga * f.escala - BOLINHA).abs() < 1e-9 && f.anda == 1.0 && f.verde == 1.0 && f.alfa < 1e-9);
+        let quadros: Vec<_> = (0..=42).map(|q| voo(q as f64 / 42.0, 400.0)).collect();
+        assert!(quadros.windows(2).all(|q| q[1].anda >= q[0].anda && q[1].larga <= q[0].larga && q[1].escala <= q[0].escala));
+        assert!(quadros.iter().all(|q| q.conteudo == 0.0 || q.verde == 0.0), "o texto some antes de a cor mudar");
+    }
+
+    #[test]
+    fn voo_dura_420_ms_e_volta_de_onde_parou() {
+        let (mut p, mut quadros) = (0.0, 0);
+        while p < 1.0 {
+            p = voar(p, true, 0.01);
+            quadros += 1;
+        }
+        assert!((42..=43).contains(&quadros), "{quadros}");
+        let meio = voar(0.5, false, 0.01);
+        assert!(meio < 0.5 && meio > 0.4, "sem salto: {meio}");
+        assert_eq!(voar(0.01, false, 0.05), 0.0);
+        assert!(voar(0.0, true, 9.0) < 0.2, "quadro atrasado não pula o caminho");
     }
 
     #[test]
