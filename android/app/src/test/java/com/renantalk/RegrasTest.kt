@@ -149,6 +149,14 @@ class RegrasTest {
         assertFalse(Regras.versaoMaior("0.0.7", "0.0.8"))
     }
 
+    @Test fun versaoDoRelease() {
+        val base = "https://github.com/renanrmsantos14/RenanTalk/releases"
+        assertEquals("0.0.63", Regras.versaoDoRelease("$base/tag/v0.0.63"))
+        assertEquals(null, Regras.versaoDoRelease("$base/latest"))
+        assertEquals(null, Regras.versaoDoRelease(base)) // repositório sem release
+        assertEquals(null, Regras.versaoDoRelease("$base/tag/v0.0.63-beta"))
+    }
+
     @Test fun inserirNoCursor() {
         assertEquals("oi" to 2, Regras.inserir("", -1, -1, "oi"))
         assertEquals("Olá mundo" to 9, Regras.inserir("Olá", 3, 3, "mundo"))

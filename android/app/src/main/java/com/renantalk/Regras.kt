@@ -209,6 +209,9 @@ object Regras {
         "--$limite\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$nome\"\r\n" +
             "Content-Type: $mime\r\n\r\n"
 
+    /** Versão no endereço para onde releases/latest redireciona (".../releases/tag/v0.0.12"); null se for outro. */
+    fun versaoDoRelease(url: String): String? = Regex("/releases/tag/v(\\d+\\.\\d+\\.\\d+)$").find(url)?.groupValues?.get(1)
+
     /** "0.0.12" > "0.0.9"; aceita prefixo "v". */
     fun versaoMaior(nova: String, atual: String): Boolean {
         fun partes(v: String) = v.removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
