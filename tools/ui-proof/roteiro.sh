@@ -21,7 +21,7 @@ RECEM=("Faltam 3 passos." "Permitir o microfone" "Permitir" "Ligar a aba" "Ligar
 SEM_CHAVE=("Falta a chave." "Microfone: ok" "Aba: ok" "Chave: falta" "Colar a chave")
 COLAR_CHAVE=("Cole a chave (gsk_…)" "Validar e salvar")
 PRONTO=("Pronto." "Microfone: ok" "Aba: ok" "Chave: ok" "Fale aqui…" "Ditar"
-        "…${CHAVE_FALSA: -4}" "Ligada" "v9999.0.0")
+        "…${CHAVE_FALSA: -4}" "Ligada")
 # linhas que abrem ali mesmo: o primeiro texto é o nome da linha (o roteiro toca nele), o resto aparece com ela aberta
 ACESSIBILIDADE=("Acessibilidade" "Desligar agora")
 CHAVE=("Chave Groq" "Cole a chave (gsk_…)" "Validar e salvar")
@@ -71,6 +71,7 @@ confere() {
 }
 
 topo() { local i; for i in 1 2 3 4 5; do adb shell input swipe 1060 700 1060 2000 100; done; sleep 1.5; }
+fim()  { local i; for i in 1 2 3; do adb shell input swipe 1060 1700 1060 500 100; done; sleep 1.5; }
 
 teclado_aberto() { [[ $(adb shell dumpsys input_method) == *"mInputShown=true"* ]]; }
 fechar_teclado() { if teclado_aberto; then adb shell input keyevent KEYCODE_BACK; sleep 1.5; fi; }
@@ -135,6 +136,7 @@ tela_inteira() {
   print "09-vocabulario-2-termos"
   confere "${VOCAB_CHEIO[@]}"
   linha "10-microfone-nao-pareado" "${MIC_SEM_PC[@]}"
+  fim # a última linha fica abaixo da dobra
   linha "11-atualizacao" "${ATUALIZACAO[@]}"
   linha "11a-apps-sem-aba-vazio" "${ESCONDIDOS_VAZIO[@]}"
   prova --es esconder com.android.settings
@@ -146,7 +148,7 @@ offline() {
   local i ouvido
   linha "11c-offline-nao-baixado" "${OFFLINE_SEM[@]}"
   toque "Baixar (34 MB)" 0
-  print "11d-offline-baixando" 0
+  print "11d-offline-baixando" 0.4
   for i in $(seq 30); do alvo "Apagar (39 MB)" >/dev/null && break; sleep 2; done
   confere "${OFFLINE_COM[@]}"
   print "11e-offline-pronto"

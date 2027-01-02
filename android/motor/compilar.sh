@@ -14,7 +14,7 @@ compilar() { # abi, alvo do Rust, prefixo do clang, flags a mais
   var=$(echo "$alvo" | tr 'a-z-' 'A-Z_')
   rustup target add "$alvo"
   env "CARGO_TARGET_${var}_LINKER=$bin/$clang$api-clang" RUSTFLAGS="$paginas ${4:-}" \
-    cargo build --release --lib --target "$alvo"
+    cargo build --release --locked --lib --target "$alvo"
   mkdir -p "$saida/$abi"
   cp "target/$alvo/release/librenantalk_motor.so" "$saida/$abi/"
 }

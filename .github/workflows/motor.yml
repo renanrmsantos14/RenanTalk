@@ -3,6 +3,7 @@ name: Motor offline
 # Ditado sem internet do Android (android/motor): testes em Rust e medição de acerto e velocidade em 150 frases reais
 # em português (FLEURS, Google, CC BY 4.0), sem vocabulário, com os termos padrão do app e com os nomes próprios das
 # frases. O resultado sai no resumo da execução. A velocidade é a do runner, não a de um celular.
+# Falha se as palavras erradas passarem do teto em medir.py.
 on:
   pull_request:
     branches: [main]
@@ -18,14 +19,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Travar versões
-        working-directory: android/motor
-        run: |
-          [ -f Cargo.lock ] || cargo generate-lockfile
-          echo "LOCK<<FIM"; cat Cargo.lock; echo FIM
       - name: Testes do motor
         working-directory: android/motor
-        run: cargo test --release
+        run: cargo test --release --locked
       - name: Baixar modelo e frases
         run: |
           mkdir -p /tmp/m && cd /tmp/m
@@ -37,5 +33,5 @@ jobs:
       - name: Medir
         run: |
           set -o pipefail
-          (cd android/motor && cargo build --release --example medir)
+          (cd android/motor && cargo build --release --locked --example medir)
           python3 tools/medir-offline/medir.py android/motor/target/release/examples/medir /tmp/m 150 | tee -a "$GITHUB_STEP_SUMMARY"

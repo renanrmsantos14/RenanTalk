@@ -10,6 +10,8 @@ import sys
 
 REGRAS = pathlib.Path(__file__).parents[2] / "android/app/src/main/java/com/renantalk/Regras.kt"
 
+TETO = 0.07  # palavras erradas; em 02/01/2027 deu 5,8% sem vocabulário e 5,1% com os nomes das frases
+
 
 def palavras(texto: str) -> list[str]:
     return re.findall(r"\w+", texto.lower())
@@ -67,6 +69,8 @@ def main() -> None:
                 certos += nome in ouvido
         tempo = r.stderr.strip().replace("\n", "; ")
         print(f"| {rotulo} | {errou / total:.1%} | {certos} de {ha} | {tempo} |", flush=True)
+        if errou / total > TETO:
+            sys.exit(f"Palavras erradas acima do teto de {TETO:.0%}")
 
 
 if __name__ == "__main__":
