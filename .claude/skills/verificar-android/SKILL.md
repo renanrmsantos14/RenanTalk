@@ -6,6 +6,7 @@ description: "Verifica o app Android do RenanTalk no aparelho (bolha do ditado, 
 
 ## Cobre
 - `android/app/src/main/java/com/renantalk/`: `BolhaService.kt`, `IlhaView.kt`, `Barras.kt` (contas das barras, repetidas de `barra/src/contas.rs`), `ContornoView.kt`, `Gravador.kt`, `Regras.kt`.
+- Pedido de microfone: `Pedidos.kt` (orquestra), `MesaCelular.kt` (estados), `Controle.kt` (pacotes), `Canal.kt` e `EscutaPc.kt` (rede), `PerguntaPc.kt`, `CartaoPedido.kt` e `PedidoActivity.kt` (tela).
 - Microfone do celular: `MicService.kt`, `MicProtocolo.kt`, `ConfigActivity.kt` (pareamento e interruptor), `AtalhoActivity.kt` (atalhos de segurar o ícone), `Cofre.kt`, `AndroidManifest.xml`.
 - Tela do app: `ConfigActivity.kt` e `Pecas.kt` (peças do visual Console), `res/values/cores.xml` e `tema.xml`, `res/font/`.
 - Prova sem aparelho: `android/app/src/testDebug/` (prints pela JVM), `tools/ui-proof/` e `.github/workflows/ui-proof.yml` (emulador).
@@ -56,7 +57,7 @@ Lógica no CI (`RegrasTest.kt`): silêncio por tempo de voz (200 ms) e nova tent
 ## Microfone do celular (com o PC na mesma rede)
 Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lógica de pacote: `MicProtocoloTest.kt` no CI, com o vetor `docs/features/microfone-pc/vetor.txt` também lido por `tests/test_microfone.py`.
 1. Ler o QR com a câmera → o app abre pareado, com a linha "Microfone do PC" aberta e o interruptor à direita dela.
-2. Ligar o interruptor e falar → notificação "Microfone do PC ligado"; a janela do PC diz "Recebendo áudio" e a barra de `CABLE Output` se mexe nas configurações de som.
+2. Ligar o interruptor, permitir no PC e falar → notificação "Microfone do PC ligado"; a janela do PC diz "Recebendo áudio" e a barra de `CABLE Output` se mexe nas configurações de som.
    Falar baixo a ~30 cm e depois perto: o volume em `CABLE Output` fica parecido nos dois, sem picotar nem som metálico.
    Números sem celular: `python3 -m unittest tests.test_microfone` (`VozTratada` mede volume e ruído; `test_fila_*`, a rede).
 3. Apagar a tela por 1 min → o áudio continua.
@@ -64,6 +65,21 @@ Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lóg
 5. "Parar" na notificação → o PC volta a "Aguardando o celular".
 6. "Novo código" no PC → o celular antigo para de chegar; ler o QR novo volta a funcionar.
 7. Desligar e ligar o RenanTalk do PC no meio do envio → o áudio volta sem parear de novo.
+
+## Pedido de microfone entre PC e celular
+Lógica no CI: `ControleTest` (vetor `vetor-controle.txt`, o mesmo do PC, e UDP local), `MesaCelularTest` (aceitar, recusar, cancelar, expirar, repetido, os dois juntos, PC antigo, PC que não confirma a voz) e `PedidoTest` (bloqueado, ditando, tela apagada ou janela recusada = notificação; PEDIR repetido não desvia a resposta; notificação negada; sem permissão dada o serviço não abre o microfone). Prints: `pedido-*`, `tela-microfone-em-uso` e `tela-sem-notificacao`.
+No aparelho, com o PC na versão que tem pedidos:
+1. Interruptor "Microfone do PC" → cartão "Aguardando o PC" e a pergunta no PC em até 2 s. Permitir lá → o cartão encolhe para o alto, à direita, e a voz chega. Repetir com a acessibilidade desligada.
+2. Mesmo passo com Recusar no PC, com Cancelar no celular, apertando Início e sem responder por 30 s → nada liga e os dois lados avisam.
+3. No PC, "Usar microfone do celular" com outro app aberto e o teclado na tela → cartão por cima, teclado continua. Permitir → liga. Se em 1,5 s nada abrir (MIUI sem "abrir janelas em segundo plano"), a pergunta vira notificação: Permitir nela.
+4. Celular bloqueado, recém-apagado e depois de 30 min parado → vibra e mostra a notificação com Recusar e Permitir; Recusar não pede desbloqueio. Parado há muito tempo, o PC pode dizer "Celular não encontrado": anote.
+5. Pedido do PC no meio de um ditado → notificação sem som nem vibração, a gravação segue; Permitir nela manda o ditado e passa o microfone.
+6. Parar no PC e, depois, na notificação → o outro lado desliga em até 2 s.
+7. Trocar de Wi-Fi e pedir pelo PC → chega sem abrir o app. Em uso: bolinha no ícone (se a tela inicial mostra) e microfone na barra de status.
+8. Bateria: `adb shell dumpsys batterystats com.renantalk` depois de uma noite com a bolha ligada não pode mostrar wakelock `renantalk:pedido`.
+9. Cartão aberto e botão de energia → o cartão some e a notificação aparece no bloqueio.
+10. Em uso, fechar o RenanTalk do PC → em 60 s o celular desliga e avisa. Desligar o Wi-Fi por 20 s → a voz volta sozinha.
+11. Negar as notificações do app → a tela mostra "Permitir notificações"; o botão abre a permissão e, ao voltar, o passo some.
 
 ## Esconder a aba num app
 Lista em `SharedPreferences("bolha")`, chave `escondidos` (pacotes). Regra em `Regras.bolhaAparece`/`podeEsconder`/`sobreAlvo` (`RegrasTest`).
@@ -86,7 +102,7 @@ Lista em `SharedPreferences("bolha")`, chave `escondidos` (pacotes). Regra em `R
 ## Atalhos de segurar o ícone
 Aparecem depois de abrir o app uma vez na versão nova (são registrados na abertura).
 1. Segurar o ícone do RenanTalk → menu com "Mic PC · on/off" e "Acessib. · on/off", cada um com ícone próprio: círculo azul quando ligado, cinza riscado quando desligado. O estado tem que bater com o real (bolha e notificação do microfone).
-2. "Mic PC · off" com PC pareado e microfone permitido → aviso "Ligando o microfone do PC…", notificação "Microfone do PC ligado" e o PC passa a "Recebendo áudio", sem abrir a tela do app.
+2. "Mic PC · off" com PC pareado e microfone permitido → cartão "Aguardando o PC"; permitido no PC, notificação "Microfone do PC ligado" e o PC passa a "Recebendo áudio", sem abrir a tela do app.
 3. Segurar o ícone de novo → agora "Mic PC · on" em azul. Tocar → aviso "Microfone do PC desligado", a notificação some e o menu volta a "Mic PC · off".
 4. Sem PC pareado (ou sem permissão de microfone) → abre o app com a linha "Microfone do PC" aberta e pede o QR (ou o interruptor, que pede a permissão). Intent externo com o extra `ligar_microfone_pc` também só abre a linha, sem ligar.
 5. "Acessib. · on" com a bolha ligada → a bolha some, o RenanTalk aparece desligado em Configurações > Acessibilidade e o menu passa a "Acessib. · off"; com ela já desligada → só o aviso "já está desligada".

@@ -7,26 +7,28 @@
 ## Cenários de aceite
 | ID | Cenário (ação → resultado) | Estado | Prova |
 |---|---|---|---|
-| C1 | Ligar "Microfone do PC" no celular → a barra pergunta no PC em até 2 s, sem tirar o foco do campo em uso | pendente | — |
+| C1 | Ligar "Microfone do PC" no celular → a barra pergunta no PC em até 2 s, sem tirar o foco do campo em uso | em andamento | MesaCelularTest |
 | C2 | Permitir no PC → a voz chega ao CABLE Output e a barra encolhe até o ícone, que ganha a bolinha | pendente | — |
-| C3 | Botão direito no ícone do PC → "Usar microfone do celular" → o celular pergunta por cima do app aberto | pendente | — |
-| C4 | Permitir no celular → o microfone liga e a voz chega ao PC | pendente | — |
-| C5 | Celular bloqueado → o pedido do PC vira notificação com Permitir e Recusar | pendente | — |
-| C6 | Recusar, cancelar ou 30 s sem resposta → nada liga, o pedido some nos dois e quem pediu é avisado | em andamento | tests/test_controle.py |
-| C7 | Parar em um lado → o outro desliga em até 2 s e as duas marcas somem | em andamento | tests/test_controle.py |
+| C3 | Botão direito no ícone do PC → "Usar microfone do celular" → o celular pergunta por cima do app aberto | em andamento | PedidoTest e prints/celular-pergunta-* |
+| C4 | Permitir no celular → o microfone liga e a voz chega ao PC | em andamento | MesaCelularTest |
+| C5 | Celular bloqueado → o pedido do PC vira notificação com Permitir e Recusar; apagar a tela com o cartão aberto também | em andamento | PedidoTest e prints/celular-pergunta-notificacao-* |
+| C6 | Recusar, cancelar ou 30 s sem resposta → nada liga, o pedido some nos dois e quem pediu é avisado | em andamento | tests/test_controle.py; MesaCelularTest |
+| C7 | Parar em um lado → o outro desliga em até 2 s e as duas marcas somem | em andamento | tests/test_controle.py; MesaCelularTest |
 | C8 | Em uso no PC → bolinha no ícone, "Celular ao vivo" na dica e "Parar microfone do celular" no menu | em andamento | tests/test_controle.py |
-| C9 | Em uso no celular → notificação fixa com Parar, ícone na barra de status e bolinha no ícone (se a tela inicial mostrar) | pendente | — |
+| C9 | Em uso no celular → notificação fixa com Parar, ícone na barra de status e bolinha no ícone (se a tela inicial mostrar) | em andamento | PedidoTest e prints/celular-em-uso-* |
 | C10 | Celular fora do Wi-Fi ou sem acessibilidade → em 5 s o PC diz "Celular não encontrado" | em andamento | tests/test_controle.py |
-| C11 | Pacote com chave errada, repetido ou resposta a pedido que não existe → ignorado | em andamento | tests/test_controle.py |
+| C11 | Pacote com chave errada, repetido ou resposta a pedido que não existe → ignorado | em andamento | tests/test_controle.py; ControleTest e MesaCelularTest |
 | C12 | Áudio de sessão não permitida (app antigo do celular) → não toca; o PC pergunta antes | em andamento | tests/test_controle.py |
-| C13 | Sem VB-CABLE → o PC avisa o que falta e o celular não fica transmitindo | em andamento | tests/test_controle.py |
+| C13 | Sem VB-CABLE → o PC avisa o que falta e o celular não fica transmitindo | em andamento | tests/test_controle.py; MesaCelularTest e prints/celular-sem-cabo-* |
+| C14 | Permitido e o PC não confirma a voz em 10 s, ou ligado e 60 s seguidos sem confirmação → o celular desliga o microfone e avisa; queda curta de Wi-Fi não derruba | em andamento | MesaCelularTest |
+| C15 | PC pareado e notificação negada no celular → a tela do app avisa e leva à permissão | em andamento | PedidoTest |
 
 ## Protocolo de controle
 - Mesmo UDP do áudio no PC (47800); no celular, porta 47801, aberta pelo serviço da bolha.
 - `"RTMC"` | nonce aleatório 12 | AES-256-GCM(mensagem) + tag 16. AAD = `RTMC`. Chave própria: HMAC-SHA256(chave do QR, `renantalk-controle`), para nunca dividir nonce com o áudio.
 - Mensagem: tipo u8 | origem u8 (0 PC, 1 celular) | id do pedido 16 | sessão u32 BE | nome UTF-8 (até 32 bytes).
 - Tipos: 1 OI, 2 PEDIR, 3 RECEBIDO, 4 ACEITAR, 5 RECUSAR, 6 CANCELAR, 7 PARAR.
-- PEDIR repete a cada 1 s até RECEBIDO; vale 30 s. Resposta só vale para o id pendente; id já visto não abre outro pedido.
+- PEDIR repete a cada 1 s até RECEBIDO; vale 30 s. Resposta só vale para o id pendente; id já visto não abre outro pedido nem muda o endereço da resposta; o celular guarda os últimos 64 em disco.
 - A sessão de áudio liberada é a que veio em PEDIR (celular) ou ACEITAR (celular). PARAR repete 3 vezes.
 - OI: o celular manda ao ligar o serviço, ao acender a tela e ao trocar de rede; o PC guarda o endereço.
 
@@ -39,7 +41,7 @@
 - Janela de configurações (`microfone_estado.json`, `config/src/main.rs`, `app/ui/index.html`): mantém os campos; "aguardando" continua valendo.
 - Atalho "Mic PC" do ícone do Android: passa a pedir, como o interruptor (C1).
 - Barra do ditado: o pedido não pode cobrir uma gravação; espera o ditado acabar.
-- App antigo do celular com PC novo: C12. PC antigo com app novo do celular: sem RECEBIDO em 3 s, transmite como hoje.
+- App antigo do celular com PC novo: C12. PC antigo com app novo do celular: sem RECEBIDO em 3 s, transmite como hoje, sem o prazo de 10 s (o PC pode estar perguntando ao ouvir a voz).
 
 ## Irreversível
 Nada.

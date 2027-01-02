@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Avisa o PC onde o celular está quando o Wi-Fi muda. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Para mostrar o nome dos apps em "Apps sem a aba" (Android 11+ esconde os outros apps). -->
     <queries>
@@ -51,6 +53,19 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Pedido de microfone: cartão por cima do que estiver aberto -->
+        <activity
+            android:name=".PedidoActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Pedido" />
+
+        <receiver
+            android:name=".RecusarPedido"
+            android:exported="false" />
 
         <service
             android:name=".MicService"

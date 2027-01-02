@@ -120,6 +120,8 @@ class BolhaService : AccessibilityService() {
     private var ofertaNaTela = false
     private var noite = 0 // UI_MODE_NIGHT_* com que as janelas foram montadas
     private var temaMudou = false
+    private var escuta: EscutaPc? = null // pedidos de microfone do PC
+    private var pergunta: PerguntaPc? = null
 
     override fun onServiceConnected() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -128,6 +130,10 @@ class BolhaService : AccessibilityService() {
         ligado = true
         AtalhoActivity.publicar(this)
         instancia = this
+        pergunta?.fechar()
+        escuta?.fechar()
+        pergunta = PerguntaPc(this) { fase == Fase.GRAVANDO }
+        escuta = EscutaPc(this).apply { iniciar() }
         fundo.execute { NaoOuvidos.limpar(this) } // os 30 dias valem mesmo sem outro "não ouvi"
         TileService.requestListeningState(this, ComponentName(this, AcessibilidadeTile::class.java))
     }
@@ -187,6 +193,9 @@ class BolhaService : AccessibilityService() {
         pendente = null
         fundo.shutdown()
         gravador.fechar()
+        if (Pedidos.perguntando) Pedidos.parar() // sem o serviço não há mais onde responder
+        escuta?.fechar()
+        pergunta?.fechar()
         esconderAba()
         esconderLegenda()
         esconderContorno()
@@ -809,6 +818,16 @@ class BolhaService : AccessibilityService() {
         @Volatile private var instancia: BolhaService? = null
         /** Só a pedido (tile ou botão; API 24+): o Android tira o RenanTalk das acessibilidades ativas. */
         fun desligarAgora() { instancia?.disableSelf() }
+
+        // ---------- pedidos de microfone do PC (chamados por Pedidos, na thread principal) ----------
+        fun perguntar(nome: String) { instancia?.pergunta?.mostrar(nome) }
+        /** true se o desfecho apareceu no próprio cartão. */
+        fun acabouPergunta(evento: MesaCelular.Evento) = instancia?.pergunta?.acabou(evento) ?: false
+        /** PC novo: ouve com a chave dele e conta onde o celular está. */
+        fun pareou() { instancia?.escuta?.abrir(denovo = true) }
+        /** O microfone vai para o PC: o que já foi ditado segue para o texto. */
+        fun terminarDitado() { instancia?.run { if (fase == Fase.GRAVANDO) parar() } }
+
         internal fun ditarAudio(pcm: ByteArray) { instancia?.ditarAudio(pcm) } // só o APK debug usa
 
         private const val SEGURAR_MS = 350L

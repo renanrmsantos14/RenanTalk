@@ -11,6 +11,11 @@
         <item name="android:alertDialogTheme">@style/Dialogo</item>
     </style>
 
+    <!-- Cartão do pedido de microfone: fundo transparente, e quem anima é o cartão. -->
+    <style name="Pedido" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <style name="Dialogo" parent="BaseDialogo">
         <item name="android:colorAccent">@color/azul</item>
         <item name="android:colorBackground">@color/superficie</item>
