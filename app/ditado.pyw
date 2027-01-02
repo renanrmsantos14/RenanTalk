@@ -120,6 +120,7 @@ class NaoOuvido:
 
 
 pendente: Pendente | None = None  # só o último que falhou
+para_copiar = ""  # ditado sem campo de texto, à espera do botão Copiar da barra
 nao_ouvido: NaoOuvido | None = None
 reenviando = False
 reiniciando = False  # a versão nova vai abrir: não começa outro ditado
@@ -252,10 +253,15 @@ def avisar(motivo: str, detalhe: str = "", sempre: bool = False, chave: str = ""
         log(f"notificação falhou ({type(e).__name__})")
 
 
+def barra_livre() -> bool:
+    """Nenhum outro ditado gravando nem na fila: a barra e o bipe ainda são deste."""
+    return not gravando and len(vezes) <= 1
+
+
 def luz_pronta(texto: str = "") -> None:
     """Terminou: diz o que fez (`texto`) ou só some, a não ser que outro ditado esteja gravando ou na fila (a barra já é
     dele)."""
-    if not gravando and len(vezes) <= 1:
+    if barra_livre():
         LUZ.definir("colado" if texto else "done", texto=texto)
 
 
@@ -282,7 +288,7 @@ def nao_ouvi(duracao: float, reenvio: bool = False, audio: bytes = b"", motivo: 
         registro = nao_ouvidos.guardar(audio, microfone=nome, duracao_s=round(duracao, 1), motivo=motivo, tipo=tipo_atual)
         if tipo_atual != "corrigir":
             nao_ouvido = NaoOuvido(audio, duracao, tipo_atual == "traduzir", registro)
-    if not gravando and len(vezes) <= 1:  # senão a barra e o bipe são do outro ditado
+    if barra_livre():  # senão a barra e o bipe são do outro ditado
         falhar("sem voz: nada para colar", "Não achei fala no áudio" if reenvio else "Não ouvi sua voz", "nada",
                botao=bool(audio) and tipo_atual != "corrigir")
     if reenvio:
@@ -396,8 +402,13 @@ def esquecer() -> None:
 
 
 def colar(texto: str, app: str, enter: bool = False) -> corrigir.Trecho:
-    """Cola (e manda Enter, se pedido) e guarda o trecho para corrigir falando."""
+    """Cola (e manda Enter, se pedido) e guarda o trecho para corrigir falando. Sem campo de texto com o foco não manda
+    tecla nenhuma: quem chama oferece a cópia."""
     global ultimo
+    # antes de teclar(): a leitura pode demorar, e entre a espera do atalho solto e o Ctrl+V não pode caber outro ditado
+    if LUZ.oferece_copia() and plat.campo_de_texto() is False:
+        ultimo = None
+        return corrigir.Trecho(texto, app, time.time(), colou=False, sem_campo=True)
     colado_em = 0.0
 
     def acao() -> bool:
@@ -414,6 +425,33 @@ def colar(texto: str, app: str, enter: bool = False) -> corrigir.Trecho:
     trecho = corrigir.Trecho(texto, app, time.time(), colou=bool(colou), colado_em=colado_em)
     ultimo = trecho if colou else None  # não colou: Shift+← apagaria texto do usuário
     return trecho
+
+
+def oferecer_copia(texto: str) -> None:
+    """Nenhum campo de texto com o foco: a barra oferece Copiar, a não ser que já seja de outro ditado."""
+    global para_copiar
+    log("não colou: nenhum campo de texto com o foco")
+    if barra_livre():
+        para_copiar = texto.strip()
+        LUZ.definir("copiar", texto="Nenhum campo de texto", botao=True)
+    else:
+        avisar("Um ditado não foi colado: nenhum campo de texto", "O texto está no Histórico do RenanTalk.", sempre=True)
+    plat.bipe(300, 150)
+
+
+def copiar_oferecido() -> None:
+    """O clique em Copiar: o ditado vai para a área de transferência e a barra fecha."""
+    global para_copiar
+    texto, para_copiar = para_copiar, ""
+    if not texto:
+        return
+    with trava_teclas:  # uma colagem em andamento devolveria a área de transferência antiga por cima
+        copiou = plat.copiar(texto)
+    if copiou:
+        log("copiado pela barra")
+        luz_pronta("Copiado")
+    else:
+        falhar("copiar: área de transferência ocupada por outro app", "Não consegui copiar")
 
 
 def esperar_livre() -> bool:
@@ -755,7 +793,9 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
                 teclar(plat.enter)
             if modo != pedido and pedido in escrita.INSTRUCOES:  # a IA falhou: bipe grave
                 plat.bipe(300, 150)
-        if colado and not colado.colou:
+        if colado and colado.sem_campo:
+            oferecer_copia(final)
+        elif colado and not colado.colou:
             falhar("não colou: teclas do atalho apertadas ou área de transferência ocupada", "Não consegui colar")
             avisar("Não consegui colar o ditado", "Use “Colar último ditado” para colar de novo.")
         elif not texto:  # o Whisper não achou fala, ou só devolveu a frase que inventa no silêncio
@@ -928,6 +968,8 @@ def colar_ultimo(atraso: float = 0.0) -> None:
             if trecho.colou:
                 log(f"colar último: colado em {(trecho.colado_em or time.time()) - inicio:.2f}s")
                 luz_pronta("Colado")
+            elif trecho.sem_campo:
+                oferecer_copia(itens[0]["texto"])
             else:
                 falhar("colar último: não colou", "Não consegui colar")
         except Exception as e:  # noqa: BLE001 - nunca derruba o app; o motivo vai ao log
@@ -1025,6 +1067,7 @@ if __name__ == "__main__":
     bandeja = plat.Bandeja(ao_sair=sair, ao_atualizar=atualizar, versao=versao,
                            ao_colar=lambda: colar_ultimo(0.35),
                            ao_reanalisar=lambda: reanalisar(0.35))  # pelo menu: espera o foco voltar
+    LUZ.ao_copiar = lambda: threading.Thread(target=copiar_oferecido, daemon=True).start()  # não prende a leitura da barra
     LUZ.ao_reanalisar = reanalisar  # o botão da barra não tira o foco do campo: não precisa esperar
     if not ler_chave():
         bandeja.abrir_configuracoes("key")

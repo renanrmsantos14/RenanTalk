@@ -14,6 +14,7 @@ pub enum Estado {
     Gravando,
     Escrevendo,
     Colado,
+    SemCampo,
     NaoOuvi,
     Erro,
 }
@@ -50,6 +51,7 @@ pub fn ler(linha: &str) -> Option<Pedido> {
                 "rec" => Estado::Gravando,
                 "proc" => Estado::Escrevendo,
                 "colado" => Estado::Colado,
+                "copiar" => Estado::SemCampo,
                 "nada" => Estado::NaoOuvi,
                 "erro" => Estado::Erro,
                 _ => return None,

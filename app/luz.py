@@ -1,4 +1,4 @@
-"""Barra do ditado no Windows: as barras da voz, o tempo, o envio, "Colado", "Não ouvi sua voz" e os erros.
+"""Barra do ditado no Windows: as barras da voz, o tempo, o envio, "Colado", "Nenhum campo de texto", "Não ouvi sua voz" e os erros.
 
 Quem desenha é o renantalk-barra.exe (Rust, pasta barra/), num processo próprio: a animação não para quando o Python está
 ocupado. Aqui fica só a conversa com ele, uma linha por pedido (formato em barra/src/pedido.rs). Sem o programa, ou com ele
@@ -20,6 +20,7 @@ LUGARES = (os.path.join(APP, "renantalk-barra.exe"),
 class Luz:
     def __init__(self) -> None:
         self.ao_reanalisar = lambda: None  # o ditado troca pela reanálise do último áudio
+        self.ao_copiar = lambda: None  # e pela cópia do ditado que não tinha campo
         self.pedidos: queue.SimpleQueue = queue.SimpleQueue()
         self.processo: subprocess.Popen | None = None
         self.faltando = False
@@ -28,7 +29,7 @@ class Luz:
 
     # API usada pelo ditado; nada aqui espera o outro processo (audio roda na thread do microfone)
     def definir(self, estado: str, ingles: bool = False, texto: str = "", microfone: str = "", botao: bool = False) -> None:
-        """rec, proc, colado, nada (não ouviu voz), erro ou done (some sem dizer nada)."""
+        """rec, proc, colado, copiar (sem campo de texto), nada (não ouviu voz), erro ou done (some sem dizer nada)."""
         cfg = ajustes.ler()["luz"]
         ligada = cfg["ligada"] and estado != "done"
         self.gravando = ligada and estado == "rec"
@@ -41,6 +42,10 @@ class Luz:
     def audio(self, v: float) -> None:
         if self.gravando:
             self.pedidos.put(("volume", f"{v:.3f}"))
+
+    def oferece_copia(self) -> bool:
+        """A barra vai aparecer, com o botão Copiar? Sem ela o ditado cola mesmo sem campo."""
+        return ajustes.ler()["luz"]["ligada"] and not self.faltando
 
     def avisa_silencio(self) -> bool:
         """A gravação está na barra, que pode dizer "Não ouço sua voz"?"""
@@ -93,6 +98,8 @@ class Luz:
             linha = linha.decode("utf-8", "replace").strip()
             if linha == "reanalisar":
                 self.ao_reanalisar()
+            elif linha == "copiar":
+                self.ao_copiar()
             elif linha:  # erro do programa; ele nunca escreve o texto ditado
                 log(f"barra: {linha[:300]}")
         log(f"barra: fechou ({processo.wait()})")

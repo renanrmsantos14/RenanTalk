@@ -11,7 +11,6 @@ use crate::pedido::{Aviso, Estado};
 use Peso::{Forte, Medio};
 
 pub const SOMBRA: f64 = 22.0; // px em volta da barra para a sombra
-const BOTAO: &str = "Reanalisar";
 const SEM_VOZ: &str = "Não ouço sua voz";
 
 /// O que está sendo mostrado.
@@ -26,6 +25,7 @@ pub struct Cena {
     tema: Tema,
     gravacao: Gravacao,
     relogio: Relogio,
+    pub sem_faixa: bool, // não havia barras na tela ("Copiado", colar último): o selo nasce sozinho
     calada: Option<f64>, // desde quando mostra "Não ouço sua voz"
 }
 
@@ -42,6 +42,7 @@ impl Cena {
             tema: tema("", false),
             gravacao: Gravacao::default(),
             relogio: Relogio::default(),
+            sem_faixa: false,
             calada: None,
         }
     }
@@ -54,6 +55,10 @@ impl Cena {
         self.volume = 0.0;
         self.calada = None;
     }
+}
+
+fn rotulo(estado: Estado) -> &'static str {
+    if estado == Estado::SemCampo { "Copiar" } else { "Reanalisar" }
 }
 
 /// O bitmap do Windows em que a Tela desenha.
@@ -149,15 +154,17 @@ impl Desenho {
         let texto = self.medir(&aviso.texto, Medio, 14.0);
         match aviso.estado {
             Estado::Escrevendo => LARGURA_PROC + extra,
-            Estado::Colado => LARGURA_COLADO.max(texto + 24.0 + 2.0 * 28.0),
+            Estado::Colado => LARGURA_COLADO.max(texto + SELO_TEXTO + 2.0 * 26.0),
             Estado::Erro => (texto + 2.0 * 24.0).clamp(200.0, LARGURA_MAX),
-            Estado::NaoOuvi => 20.0 + texto + if aviso.botao { 14.0 + self.largura_botao() + 7.0 } else { 20.0 },
+            Estado::NaoOuvi | Estado::SemCampo => {
+                20.0 + texto + if aviso.botao { 14.0 + self.largura_botao(aviso.estado) + 7.0 } else { 20.0 }
+            }
             Estado::Gravando | Estado::Parada => LARGURA + extra,
         }
     }
 
-    fn largura_botao(&mut self) -> f64 {
-        self.medir(BOTAO, Forte, 13.0) + 26.0
+    fn largura_botao(&mut self, estado: Estado) -> f64 {
+        self.medir(rotulo(estado), Forte, 13.0) + 26.0
     }
 
     /// Um quadro: `t` conta do começo do estado, `agora` é o relógio do programa.
@@ -171,11 +178,12 @@ impl Desenho {
                 self.barras(cena, &cena.gravacao.escrevendo(t, centro, &tema, cena.calmo));
             }
             Estado::Colado => {
-                let x = (cena.larga - 24.0 - self.medir(&cena.aviso.texto, Medio, 14.0)) / 2.0; // ✓ e texto, juntos no meio
-                self.barras(cena, &cena.gravacao.virando_certo(t, cena.larga / 2.0, x + 7.0, &tema, cena.calmo));
-                self.subindo(cena, &cena.aviso.texto, (x + 24.0, 0.0), 14.0, tema.texto, t - 0.22);
+                if !cena.sem_faixa {
+                    self.barras(cena, &cena.gravacao.juntando(t, cena.larga / 2.0, &tema, cena.calmo));
+                }
+                self.selo(cena, t);
             }
-            Estado::NaoOuvi => self.nao_ouvi(cena, t),
+            Estado::NaoOuvi | Estado::SemCampo => self.com_botao(cena, t),
             Estado::Erro => {
                 let texto = self.caber(&cena.aviso.texto, 14.0, LARGURA_MAX - 40.0); // pela largura final
                 self.centrado(cena, &texto, t);
@@ -263,6 +271,28 @@ impl Desenho {
         }
     }
 
+    /// O selo verde nasce no meio, risca o ✓ e abre espaço: o texto sai de trás dele. Os dois ficam centrados na barra.
+    fn selo(&mut self, cena: &Cena, t: f64) {
+        let (tema, k, meio) = (cena.tema, self.k, self.h as f64 / 2.0);
+        let s = selo(t, cena.calmo);
+        let inicio = (cena.larga - SELO_TEXTO - self.medir(&cena.aviso.texto, Medio, 14.0)) / 2.0;
+        let centro = entre(cena.larga / 2.0, inicio + SELO, s.abre);
+        if s.abre > 0.0 {
+            self.tela.recorte(Some(self.x(cena.larga, centro + SELO + 1.0)));
+            let x = entre(inicio, inicio + SELO_TEXTO, s.abre);
+            self.escrever(cena.larga, &cena.aviso.texto, x, Medio, 14.0, tema.texto, s.abre, 0.0);
+            self.tela.recorte(None);
+        }
+        if s.raio > 0.0 {
+            let x = self.x(cena.larga, centro);
+            self.tela.linha((x, meio), (x, meio + 0.01), 2.0 * s.raio * k, tema.certo, 1.0);
+            let na_tela = |(dx, dy): (f64, f64)| (x + dx * k, meio + dy * k);
+            for par in s.certo().windows(2) {
+                self.tela.linha(na_tela(par[0]), na_tela(par[1]), CERTO_TRACO * k, tema.fundo, 1.0);
+            }
+        }
+    }
+
     /// Desenha a bandeira do inglês e devolve o espaço que ela tomou.
     fn inicio(&mut self, cena: &Cena, t: f64) -> f64 {
         if !cena.aviso.ingles {
@@ -322,13 +352,13 @@ impl Desenho {
         cena.larga - x
     }
 
-    fn nao_ouvi(&mut self, cena: &Cena, t: f64) {
+    fn com_botao(&mut self, cena: &Cena, t: f64) {
         let (texto, tema) = (&cena.aviso.texto, cena.tema);
         if !cena.aviso.botao {
             return self.centrado(cena, texto, t);
         }
         self.subindo(cena, texto, (20.0, 0.0), 14.0, tema.texto, t);
-        let largo = self.largura_botao();
+        let largo = self.largura_botao(cena.aviso.estado);
         let (x, meio) = (cena.larga - 7.0 - largo, self.h as f64 / 2.0);
         let p = if cena.calmo { 1.0 } else { curva((t - 0.16) / 0.4) };
         let alto = 32.0 * (0.85 + 0.15 * p) * if cena.apertado { 0.96 } else { 1.0 };
@@ -342,7 +372,7 @@ impl Desenho {
         let (de, ate) = (self.x(cena.larga, x + 16.0), self.x(cena.larga, x + largo - 16.0));
         let grossura = alto * self.k;
         self.tela.linha((de, meio), (ate, meio), grossura, mistura(tema.voz, tema.texto, realce), p);
-        self.escrever(cena.larga, BOTAO, x + 13.0, Forte, 13.0, tema.sobre, p, 0.0);
+        self.escrever(cena.larga, rotulo(cena.aviso.estado), x + 13.0, Forte, 13.0, tema.sobre, p, 0.0);
         let meia = 16.0 * self.k;
         self.area_botao = [de - meia, meio - meia, ate + meia, meio + meia];
     }
@@ -411,6 +441,7 @@ mod testes {
                 (Estado::Gravando, "", false),
                 (Estado::Escrevendo, "", false),
                 (Estado::Colado, "Colado", false),
+                (Estado::SemCampo, "Nenhum campo de texto", true),
                 (Estado::NaoOuvi, "Não ouvi sua voz", true),
                 (Estado::Erro, "Sem internet: o áudio ficou guardado e dá para reanalisar pelo menu do ícone", false),
             ];
@@ -445,6 +476,20 @@ mod testes {
         }
         let [x0, y0, x1, y1] = d.area_botao;
         assert!(x1 - x0 > 60.0 && y1 - y0 == 32.0);
+    }
+
+    #[test]
+    fn copiado_nasce_sem_as_barras_da_gravacao() {
+        let mut d = Desenho::novo(1.0, Fontes::carregar());
+        for sem_faixa in [false, true] {
+            let mut c = cena(Estado::Colado, "Copiado", false, false);
+            c.larga = d.largura(&c.aviso);
+            c.sem_faixa = sem_faixa;
+            d.quadro(&mut c, 0.05, 0.05);
+            assert_eq!(da_cor(&mut d, c.tema.voz) > 0, !sem_faixa);
+            d.quadro(&mut c, 1.0, 1.0);
+            assert!(da_cor(&mut d, c.tema.certo) > 200 && da_cor(&mut d, c.tema.voz) == 0, "selo cheio, sem barra");
+        }
     }
 
     #[test]

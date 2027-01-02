@@ -438,6 +438,7 @@ class Ditado(unittest.TestCase):
         feito = d.threading.Event()
         com_fim = lambda *a, **k: feito.set() or True  # plat.colar devolve True quando cola
         with mock.patch.object(d.historico, "listar", return_value=itens), \
+                mock.patch.object(d.plat, "campo_de_texto", return_value=None), \
                 mock.patch.object(d.plat, "colar", side_effect=com_fim) as colar, \
                 mock.patch.object(d.plat, "bipe", side_effect=com_fim) as bipe:
             d.colar_ultimo(0.01)

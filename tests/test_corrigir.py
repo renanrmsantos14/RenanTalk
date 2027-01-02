@@ -142,6 +142,7 @@ class Fluxo(unittest.TestCase):
         patches = [
             mock.patch.object(d, "LUZ"), mock.patch.object(d.plat, "bipe"),
             mock.patch.object(d.plat, "app_ativo", side_effect=lambda: self.app),
+            mock.patch.object(d.plat, "campo_de_texto", return_value=None),
             mock.patch.object(d.plat, "colar", side_effect=lambda t: self.campo.append(("colar", t)) or True),
             mock.patch.object(d.plat, "substituir", side_effect=lambda n, t: self.campo.append(("substituir", n, t)) or True),
             mock.patch.object(d.plat, "modificador_apertado", side_effect=lambda: self.apertado()),

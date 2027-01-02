@@ -1,17 +1,24 @@
 package com.renantalk
 
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.pow
 
 /**
  * As contas das barras da voz, sem nada de tela. Mesmas medidas e mesmo movimento da barra do PC (barra/src/contas.rs):
- * mudou lá, muda aqui. Posições e tamanhos em dp, tempos em segundos, y a partir do meio da cápsula.
+ * mudou lá, muda aqui. Posições e tamanhos em dp, tempos em segundos.
  */
 object Barras {
     const val PASSO = 8f // de uma barra à outra
     const val BARRA = 5f // largura; no silêncio a barra é uma bolinha desse tamanho
     const val ALTA = 30f // barra com o volume no máximo (32 numa barra de 46 no PC; aqui a cápsula tem 44)
-    private const val CERTO_TRACO = 2.6f // grossura do ✓
-    const val QUANTAS = 24 // barras que mostram a gravação no envio e que formam o ✓
+    const val SELO = 11f // raio do selo verde
+    const val CERTO_TRACO = 2.6f // grossura do ✓
+    private const val PONTO = 6f // as barras se juntam num ponto desse tamanho
+    const val JUNTA_S = 0.22f
+    const val NASCE_S = 0.16f // o selo nasce um pouco antes de as barras chegarem
+    private const val DESCE = 0.35f // parte do risco do ✓ que é o traço curto
+    const val QUANTAS = 24 // barras que mostram a gravação no envio e que se juntam no selo
     const val ACENDE_S = 1.25f // a luz percorre a gravação nesse tempo
     private const val VOLTA_S = 1.5f // e recomeça depois de uma pausa
     private const val POR_SEGUNDO = 10 // barras novas por segundo
@@ -20,7 +27,7 @@ object Barras {
 
     /** Recebe cada barra pronta para desenhar. */
     fun interface Pincel {
-        fun barra(x: Float, y: Float, largo: Float, altura: Float, cor: Int)
+        fun barra(x: Float, largo: Float, altura: Float, cor: Int)
     }
 
     /** RMS das amostras em altura de barra, de 0 a 1. A voz normal fica perto de 0,7: sobra folga para as sílabas. */
@@ -37,6 +44,27 @@ object Barras {
     fun mistura(a: Int, b: Int, p: Float): Int {
         fun canal(d: Int) = entre((a shr d and 255).toFloat(), (b shr d and 255).toFloat(), p).toInt() shl d
         return 0xFF000000.toInt() or canal(16) or canal(8) or canal(0)
+    }
+
+    /** Raio do selo do ✓, [t] s depois do envio: nasce do ponto das barras, passa um pouco do tamanho e volta. */
+    fun raioDoSelo(t: Float, parado: Boolean): Float {
+        if (parado) return SELO
+        val n = t - NASCE_S
+        return if (n < 0) 0f else entre(PONTO / 2, SELO, 1 - exp(-15 * n) * cos(17 * n))
+    }
+
+    /** De 0 (selo no meio da cápsula) a 1 (selo no lugar, com "Colado" ao lado). */
+    fun abreDoSelo(t: Float, parado: Boolean): Float = if (parado) 1f else curva((t - 0.3f) / 0.32f)
+
+    /** Risca o ✓ em volta do centro do selo: recebe as pontas de cada traço. */
+    fun riscarCerto(t: Float, parado: Boolean, traco: (Float, Float, Float, Float) -> Unit) {
+        val p = if (parado) 1f else suave((t - 0.26f) / 0.2f)
+        if (p <= 0) return
+        val d = minOf(p / DESCE, 1f)
+        traco(-5f, 0f, entre(-5f, -1.4f, d), entre(0f, 3.6f, d))
+        if (p <= DESCE) return
+        val s = (p - DESCE) / (1 - DESCE)
+        traco(-1.4f, 3.6f, entre(-1.4f, 5f, s), entre(3.6f, -3.6f, s))
     }
 
     private fun altura(v: Float) = maxOf(ALTA * v, BARRA)
@@ -64,7 +92,7 @@ object Barras {
         fun correndo(esq: Float, dir: Float, cor: Int, pincel: Pincel) {
             for (i in 0 until ((dir - esq) / PASSO).toInt()) {
                 val v = barras.getOrElse(barras.size - 1 - i) { 0f }
-                pincel.barra(dir - BARRA / 2 - i * PASSO, 0f, BARRA, altura(v), cor)
+                pincel.barra(dir - BARRA / 2 - i * PASSO, BARRA, altura(v), cor)
             }
         }
 
@@ -73,23 +101,17 @@ object Barras {
             val luz = (if (parado) 0.5f else suave(t % VOLTA_S / ACENDE_S)) * QUANTAS
             inteira().forEachIndexed { i, v ->
                 val cresce = if (parado) 1f else curva((t - posicao(i) * 0.12f) / 0.3f)
-                pincel.barra(noMeio(i, centro), 0f, BARRA, entre(BARRA, altura(v), cresce),
+                pincel.barra(noMeio(i, centro), BARRA, entre(BARRA, altura(v), cresce),
                     mistura(porVir, voz, (luz - i).coerceIn(0f, 1f)))
             }
         }
 
-        /** As barras saem do lugar e se juntam no ✓, em volta de [doCerto]. */
-        fun virandoCerto(t: Float, centro: Float, doCerto: Float, voz: Int, certo: Int, parado: Boolean, pincel: Pincel) {
+        /** As barras correm para o meio e viram um ponto, de onde nasce o selo. Nada depois que chegaram. */
+        fun juntando(t: Float, centro: Float, voz: Int, parado: Boolean, pincel: Pincel) {
+            val p = suave(t / JUNTA_S)
+            if (parado || p >= 1) return
             inteira().forEachIndexed { i, v ->
-                val u = posicao(i)
-                val p = if (parado) 1f else suave((t - u * 0.12f) / 0.38f)
-                // o ✓ tem dois traços: desce 7,1 e sobe 13,5
-                val d = u * 20.6f
-                val desce = d / 7.1f; val sobe = (d - 7.1f) / 13.5f
-                val dx = if (d < 7.1f) entre(-7f, -2f, desce) else entre(-2f, 7f, sobe)
-                val dy = if (d < 7.1f) entre(0.5f, 5.5f, desce) else entre(5.5f, -4.5f, sobe)
-                pincel.barra(entre(noMeio(i, centro), doCerto + dx, p), dy * p, entre(BARRA, CERTO_TRACO, p),
-                    entre(altura(v), CERTO_TRACO, p), mistura(voz, certo, p))
+                pincel.barra(entre(noMeio(i, centro), centro, p), entre(BARRA, PONTO, p), entre(altura(v), PONTO, p), voz)
             }
         }
 

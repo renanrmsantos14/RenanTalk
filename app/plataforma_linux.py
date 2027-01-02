@@ -347,10 +347,18 @@ def _superficie(rgba) -> "cairo.ImageSurface":
 ERRO = ((254 / 255, 202 / 255, 202 / 255), (248 / 255, 113 / 255, 113 / 255), (220 / 255, 38 / 255, 38 / 255))
 
 
+def campo_de_texto() -> None:
+    """No Linux não há leitura do foco: o ditado cola sempre."""
+
+
 class Luz:
     """Mesma linha de luz do Windows: nasce no centro, forte no meio, apaga nas pontas.
 
     Cor, espessura, posição (embaixo/topo) e liga/desliga vêm de ajustes.json, lidos a cada ditado."""
+
+    def oferece_copia(self) -> bool:
+        """A linha de luz não tem botão: o ditado cola sempre."""
+        return False
 
     def __init__(self) -> None:
         self.estado, self.t0, self.alvo, self.nivel, self.timer = "idle", time.time(), 0.0, 0.0, None

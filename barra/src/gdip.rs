@@ -6,8 +6,8 @@ use windows_sys::Win32::Graphics::GdiPlus::{
     GdipCloneStringFormat, GdipCreateBitmapFromScan0, GdipCreateFont, GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush,
     GdipDeleteFont, GdipDeleteGraphics, GdipDeletePen, GdipDeleteStringFormat, GdipDisposeImage, GdipDrawLine, GdipDrawString,
     GdipFlush, GdipGetFontCollectionFamilyList, GdipGetImageGraphicsContext, GdipMeasureString, GdipNewPrivateFontCollection,
-    GdipPrivateAddMemoryFont, GdipSetPenColor, GdipSetPenLineCap197819, GdipSetPenWidth, GdipSetPixelOffsetMode,
-    GdipSetSmoothingMode, GdipSetSolidFillColor, GdipSetStringFormatFlags, GdipSetTextRenderingHint,
+    GdipPrivateAddMemoryFont, GdipResetClip, GdipSetClipRect, GdipSetPenColor, GdipSetPenLineCap197819, GdipSetPenWidth,
+    GdipSetPixelOffsetMode, GdipSetSmoothingMode, GdipSetSolidFillColor, GdipSetStringFormatFlags, GdipSetTextRenderingHint,
     GdipStringFormatGetGenericTypographic, GdiplusStartup, GdiplusStartupInput, GpBitmap, GpFont, GpFontFamily, GpGraphics,
     GpPen, GpSolidFill, GpStringFormat, RectF,
 };
@@ -167,6 +167,17 @@ impl Tela {
         unsafe {
             GdipSetSolidFillColor(self.pincel, argb(rgb, alfa));
             GdipDrawString(self.g, largo.as_ptr(), largo.len() as i32, fonte, &area, self.formato, self.pincel.cast());
+        }
+    }
+
+    /// Daqui em diante só desenha à direita de `x`; None volta ao normal.
+    pub fn recorte(&self, x: Option<f64>) {
+        // SAFETY: `g` é válido enquanto a Tela existe.
+        unsafe {
+            match x {
+                Some(x) => GdipSetClipRect(self.g, x as f32, 0.0, 9999.0, 9999.0, 0), // 0 = troca o recorte
+                None => GdipResetClip(self.g),
+            };
         }
     }
 
