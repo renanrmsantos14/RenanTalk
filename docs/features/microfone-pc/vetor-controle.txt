@@ -1,0 +1,10 @@
+# Vetor fixo dos pedidos (protocolo.md, "Controle"). Valores em hexadecimal, menos tipo, origem, sessao e nome.
+chave_qr=000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+chave_controle=689e057785ee4e62f53b79cbafbbf52c1532706bf5d8b12ac8447144875f8236
+nonce=000102030405060708090a0b
+tipo=2
+origem=1
+ident=101112131415161718191a1b1c1d1e1f
+sessao=1800000000
+nome=Celular do João
+pacote=52544d43000102030405060708090a0ba6fe1d640dee0de19aa9abdef6299c991a5bd30f9b0c4fdfedf9e3419d335d168d7728acc19e459082f242d4a4539b66e1dc810478aa

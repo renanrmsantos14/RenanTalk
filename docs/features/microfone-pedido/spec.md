@@ -43,3 +43,11 @@
 
 ## Irreversível
 Nada.
+
+## Barra do PC (`barra/`): o que o ditado manda e ouve
+Os pedidos de microfone usam a linha `estado` que já existe (mesmos 9 campos), com três nomes novos; o texto vem pronto do ditado:
+- `pergunta`: ícone de microfone, texto, botões "Recusar" (neutro) e "Permitir" (cor da barra). Fica até o próximo pedido.
+- `espera`: texto e botão "Cancelar" (neutro). Fica até o próximo pedido.
+- `recado`: só o texto, neutro, 4 s.
+- Linha nova `vai <x> <y>` (pixels da tela, centro do ícone na bandeja): a barra visível encolhe e anda até o ponto em ~420 ms, depois some. Sem animação no Windows: some.
+- Clique escreve na saída `permitir`, `recusar` ou `cancelar`, uma vez por pergunta.

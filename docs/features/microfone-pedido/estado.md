@@ -4,15 +4,15 @@
 - Pronto quando: no PC e no celular do Renan, o pedido aparece nos dois sentidos, a voz chega e os dois ícones mostram o uso
 - Fora do escopo: internet, USB, Linux, trocar o desenho do ícone do Android
 - Nível: 2 (app Android, PC e protocolo)
-- Etapa: 4 de 7 Go
-- Próximo passo: card do Go · com você
+- Etapa: 5 de 7 Construir
+- Próximo passo: tarefas 1, 2 e 4 · sozinho
 - Branch e PR: t3/microfone-celular-remoto · ainda não
-- Protótipo: docs/features/microfone-pedido/prototipo.html (aguarda escolha)
+- Protótipo: docs/features/microfone-pedido/prototipo.html (aprovado)
 - Conceito: Transforma, não troca · o pedido nasce no outro aparelho e, aceito, encolhe até virar a bolinha do ícone
 - Direção: âncoras, a barra do ditado e a ilha do próprio app; cena, trabalhando em outro programa; cor contida, verde só para "ao vivo"; uma pergunta e dois botões; assinatura, a barra que vira bolinha
-- Go: pendente
+- Go: 02/01/2027 15:01 por Renan (clique no card)
 - PROD: ainda não
-- Atualizado: 02/01/2027 14:59
+- Atualizado: 02/01/2027 15:01
 
 ## Decisões
 | Data | Decisão | Por quê | Quem decidiu |
