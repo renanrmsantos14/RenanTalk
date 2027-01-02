@@ -23,6 +23,8 @@ class Modo(unittest.TestCase):
         self.assertEqual(escrita.modo_para("OUTLOOK", a), "formal")
         self.assertEqual(escrita.modo_para("WhatsApp.Root", a), "whatsapp")
         self.assertEqual(escrita.modo_para("code", a), "literal")
+        self.assertEqual(escrita.modo_para("Code - Insiders", a), "literal")
+        self.assertEqual(escrita.modo_para("RenanCode (Beta)", a), "revisado")  # "code" no fim da palavra não é o VS Code
         self.assertEqual(escrita.modo_para("firefox", a), "revisado")
         self.assertEqual(escrita.modo_para("", a), "revisado")
         self.assertEqual(escrita.modo_para("olk", a), "formal")  # Outlook novo
