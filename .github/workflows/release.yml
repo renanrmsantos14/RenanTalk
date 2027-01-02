@@ -241,7 +241,14 @@ jobs:
           ./gradlew --no-daemon testReleaseUnitTest assembleRelease \
             -PversaoNome="${{ needs.versao.outputs.versao }}" -PversaoData="${{ needs.versao.outputs.data }}"
           rm -f "$RUNNER_TEMP/renantalk.jks"
-          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n1)/apksigner" verify app/build/outputs/apk/release/app-release.apk
+          # Certificado diferente não atualiza por cima: o celular teria de desinstalar e perderia chave, pareamento e ajustes.
+          esperado=8c5590e20fa4d8068be6ed3be530e8ce0a1e5317d120eb612e7b90f238e42326
+          certs="$("$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk)"
+          if ! grep -qi "certificate SHA-256 digest: $esperado" <<<"$certs"; then
+            echo "::error::APK assinado com outro certificado; quem já tem o app não conseguiria atualizar."
+            echo "$certs"
+            exit 1
+          fi
           cp app/build/outputs/apk/release/app-release.apk ../RenanTalk.apk
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
