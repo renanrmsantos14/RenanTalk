@@ -237,6 +237,12 @@ class ConfigActivity : Activity() {
             passo("Ligar a aba", "Ligar", "Acessibilidade › Apps baixados › RenanTalk") { explicarAcessibilidade() }
         }
         if (chave.isEmpty()) passo("Cadastrar a chave", "Colar a chave") { abrirChave() }
+        // não entra na conta do "Pronto.": o ditado funciona sem ela
+        if (cofre.lerMicrofone().isNotEmpty() && !PerguntaPc.avisosLigados(this)) {
+            passo("Permitir notificações", "Permitir", "Sem elas, o pedido do PC não aparece com o celular bloqueado") {
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            }
+        }
 
         mostrarChave(chave)
         atualizarAcessibilidade(ligada)
@@ -728,6 +734,7 @@ class ConfigActivity : Activity() {
         Toast.makeText(this, "PC pareado.", Toast.LENGTH_SHORT).show()
         BolhaService.pareou()
         mostrarMicrofonePc()
+        atualizarPassos()
         abrirNoTopo(linhaMic)
     }
 

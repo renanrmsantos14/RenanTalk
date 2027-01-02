@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.media.AudioAttributes
 import android.os.Handler
@@ -34,6 +35,14 @@ class PerguntaPc(private val servico: Context, private val ditando: () -> Boolea
     private var notificada = false
     private val tirarCartao = Runnable { tirar() }
     private val naoAbriu = Runnable { if (Pedidos.perguntando) { tirar(); notificar(Pedidos.nomeDoPc) } }
+    /** Apagar a tela bloqueia o celular: o cartão ficaria respondível por cima do bloqueio. */
+    private val telaApagou = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (!perguntando) return // é só o desfecho, que some sozinho
+            tirar()
+            notificar(Pedidos.nomeDoPc)
+        }
+    }
     private val acordado = servico.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "renantalk:pedido").apply { setReferenceCounted(false) }
 
@@ -104,8 +113,9 @@ class PerguntaPc(private val servico: Context, private val ditando: () -> Boolea
                 return true
             }
         })
-        if (runCatching { janelas.addView(c, p) }.isFailure) return
+        if (runCatching { janelas.addView(c, p) }.isFailure) return notificar(nome)
         cartao = c
+        servico.registerReceiver(telaApagou, IntentFilter(Intent.ACTION_SCREEN_OFF))
         perguntando = true
         vista = false
         c.entrar()
@@ -129,6 +139,7 @@ class PerguntaPc(private val servico: Context, private val ditando: () -> Boolea
         principal.removeCallbacks(tirarCartao)
         cartao = null
         perguntando = false
+        servico.unregisterReceiver(telaApagou)
         runCatching { janelas.removeView(qual) }
     }
 
@@ -164,6 +175,11 @@ class PerguntaPc(private val servico: Context, private val ditando: () -> Boolea
             enableVibration(false)
             setShowBadge(false) // a bolinha no ícone quer dizer "em uso"
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+
+        /** Falso = o pedido do PC não aparece com o celular bloqueado nem durante um ditado. */
+        fun avisosLigados(c: Context): Boolean = c.getSystemService(NotificationManager::class.java).run {
+            areNotificationsEnabled() && getNotificationChannel(CANAL)?.importance != NotificationManager.IMPORTANCE_NONE
         }
 
         private fun intentPermitir(c: Context) = Intent(c, AtalhoActivity::class.java)

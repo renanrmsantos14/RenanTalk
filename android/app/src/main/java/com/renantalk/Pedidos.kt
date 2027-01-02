@@ -16,6 +16,7 @@ import android.widget.Toast
 import com.renantalk.MesaCelular.Evento
 import com.renantalk.MesaCelular.Fase
 import java.net.SocketAddress
+import java.util.Base64
 import java.util.concurrent.Executors
 
 /**
@@ -33,7 +34,7 @@ object Pedidos {
 
     private var par: MicProtocolo.Pareamento? = null // o PC do pedido em curso
     private var canal: Canal? = null // do pedido que saiu daqui: funciona sem a acessibilidade
-    private var resposta: Pair<Canal, SocketAddress>? = null // de onde veio o último PEDIR do PC
+    private var resposta: Pair<Canal, SocketAddress>? = null // de onde veio o último PEDIR novo do PC
 
     /** A tela "Aguardando o PC", enquanto está na frente: ela mostra o desfecho, no lugar do aviso solto. */
     var tela: ((Evento) -> Unit)? = null
@@ -44,7 +45,14 @@ object Pedidos {
     val emUso get() = aguardando || mesa.liberada
     val nomeDoPc get() = mesa.nome
 
-    private fun iniciar(contexto: Context) { app = contexto.applicationContext }
+    private fun iniciar(contexto: Context) {
+        app = contexto.applicationContext
+        // um PEDIR antigo, repetido na rede, não pode perguntar de novo depois de o processo morrer
+        if (mesa.vistos.isEmpty()) mesa.lembrar(prefs.getString(VISTOS, "").orEmpty().split(',').filter { it.isNotEmpty() }
+            .mapNotNull { runCatching { Base64.getDecoder().decode(it) }.getOrNull() })
+    }
+
+    private val prefs get() = app.getSharedPreferences("microfone", Context.MODE_PRIVATE)
 
     fun naRede(acao: () -> Unit) { rede.execute { runCatching(acao).onFailure { Log.w("RenanTalk", "pedidos do PC: rede", it) } } }
 
@@ -86,11 +94,13 @@ object Pedidos {
 
     /** Mensagem do PC, de qualquer socket e thread. */
     fun chegou(de: Canal, m: Controle.Mensagem, endereco: SocketAddress) { principal.post {
-        if (m.tipo == Controle.PEDIR) {
+        val novo = m.tipo == Controle.PEDIR && mesa.novo(m.ident)
+        if (novo) { // repetido, e talvez de outro endereço, não desvia as respostas
             resposta = de to endereco
             if (mesa.fase == Fase.LIVRE) par = de.par
         }
         mexer { receber(m) }
+        if (novo) prefs.edit().putString(VISTOS, mesa.vistos.joinToString(",", transform = Base64.getEncoder()::encodeToString)).apply()
     } }
 
     /** Mensagem que chegou junto com as confirmações do áudio: só PARAR e RECUSAR fazem sentido ali. */
@@ -116,13 +126,12 @@ object Pedidos {
     private fun mexer(acao: MesaCelular.() -> Unit) {
         mesa.acao()
         principal.removeCallbacks(tique)
-        if (mesa.contando) principal.postDelayed(tique, TIQUE_MS)
+        mesa.proximoPasso?.let { principal.postDelayed(tique, it) }
         if (mesa.fase == Fase.LIVRE || mesa.fase == Fase.LIGADO) { canal?.close(); canal = null }
     }
 
     /** Gravada antes de usar: a sessão nunca pode voltar, mesmo se o app morrer (o nonce do áudio sai dela). */
     private fun novaSessao(): Long {
-        val prefs = app.getSharedPreferences("microfone", Context.MODE_PRIVATE)
         val nova = MicProtocolo.novaSessao(System.currentTimeMillis() / 1000, prefs.getLong("sessao", 0))
         check(prefs.edit().putLong("sessao", nova).commit()) { "sessão não salva" }
         return nova
@@ -182,11 +191,12 @@ object Pedidos {
         Evento.CANCELADO -> "Pedido cancelado no PC" to DESLIGADO
         Evento.EXPIROU -> "Pedido sem resposta" to DESLIGADO
         Evento.DESLIGADO -> "Microfone desligado pelo PC" to DESLIGADO
+        Evento.SEM_PC -> "Microfone desligado: o PC não responde" to "Confira o Wi-Fi e ligue de novo"
         else -> null
     }
 
     private fun avisar(texto: String) = Toast.makeText(app, texto, Toast.LENGTH_LONG).show()
 
     private const val DESLIGADO = "O microfone continua desligado"
-    private const val TIQUE_MS = 250L
+    private const val VISTOS = "vistos" // ids dos pedidos do PC, em Base64
 }

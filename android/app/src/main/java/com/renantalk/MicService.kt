@@ -163,7 +163,7 @@ class MicService : Service() {
                 if (Controle.ehControle(pacote.data, pacote.length)) { // o PC mandou parar
                     Controle.abrir(chaveControle, pacote.data, pacote.length)?.let(Pedidos::chegouPeloAudio)
                 } else if (MicProtocolo.confirmacao(e.par.chave, e.sessao, pacote.data, pacote.length) != null) {
-                    if (ultima == 0L) principal.post { Pedidos.confirmada(e.sessao) }
+                    principal.post { Pedidos.confirmada(e.sessao) } // no máximo 1 por segundo
                     ultima = SystemClock.elapsedRealtime()
                     if (e.destino == null) e.destino = InetSocketAddress(pacote.address, pacote.port)
                 }

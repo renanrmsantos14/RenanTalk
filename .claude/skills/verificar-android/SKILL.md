@@ -67,7 +67,7 @@ Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lóg
 7. Desligar e ligar o RenanTalk do PC no meio do envio → o áudio volta sem parear de novo.
 
 ## Pedido de microfone entre PC e celular
-Lógica no CI: `ControleTest` (vetor `vetor-controle.txt`, o mesmo do PC, e UDP local), `MesaCelularTest` (aceitar, recusar, cancelar, expirar, repetido, os dois juntos, PC antigo) e `PedidoTest` (bloqueado ou ditando = notificação; sem permissão dada o serviço não abre o microfone). Prints: `pedido-*` e `tela-microfone-em-uso`.
+Lógica no CI: `ControleTest` (vetor `vetor-controle.txt`, o mesmo do PC, e UDP local), `MesaCelularTest` (aceitar, recusar, cancelar, expirar, repetido, os dois juntos, PC antigo, PC que não confirma a voz) e `PedidoTest` (bloqueado, ditando, tela apagada ou janela recusada = notificação; PEDIR repetido não desvia a resposta; notificação negada; sem permissão dada o serviço não abre o microfone). Prints: `pedido-*`, `tela-microfone-em-uso` e `tela-sem-notificacao`.
 No aparelho, com o PC na versão que tem pedidos:
 1. Interruptor "Microfone do PC" → cartão "Aguardando o PC" e a pergunta no PC em até 2 s. Permitir lá → o cartão encolhe para o alto, à direita, e a voz chega. Repetir com a acessibilidade desligada.
 2. Mesmo passo com Recusar no PC, com Cancelar no celular, apertando Início e sem responder por 30 s → nada liga e os dois lados avisam.
@@ -77,6 +77,9 @@ No aparelho, com o PC na versão que tem pedidos:
 6. Parar no PC e, depois, na notificação → o outro lado desliga em até 2 s.
 7. Trocar de Wi-Fi e pedir pelo PC → chega sem abrir o app. Em uso: bolinha no ícone (se a tela inicial mostra) e microfone na barra de status.
 8. Bateria: `adb shell dumpsys batterystats com.renantalk` depois de uma noite com a bolha ligada não pode mostrar wakelock `renantalk:pedido`.
+9. Cartão aberto e botão de energia → o cartão some e a notificação aparece no bloqueio.
+10. Em uso, fechar o RenanTalk do PC → em 60 s o celular desliga e avisa. Desligar o Wi-Fi por 20 s → a voz volta sozinha.
+11. Negar as notificações do app → a tela mostra "Permitir notificações"; o botão abre a permissão e, ao voltar, o passo some.
 
 ## Esconder a aba num app
 Lista em `SharedPreferences("bolha")`, chave `escondidos` (pacotes). Regra em `Regras.bolhaAparece`/`podeEsconder`/`sobreAlvo` (`RegrasTest`).

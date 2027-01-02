@@ -28,6 +28,8 @@ class MesaCelular(
         /** O PC confirmou que a voz chegou. */
         LIGADO,
         RECUSADO, SEM_CABO, CANCELADO, EXPIROU,
+        /** Liberado, mas o PC não confirma a voz: o microfone não fica aberto para ninguém. */
+        SEM_PC,
         /** O PC desligou. */
         DESLIGADO,
         /** Este lado cancelou, recusou ou parou: não há o que avisar. */
@@ -44,13 +46,25 @@ class MesaCelular(
     private var inicio = 0L
     private var ultimoEnvio = 0L
     private var recebido = false // PEDINDO: o PC viu. PERGUNTANDO: a pergunta está na tela
+    private var comSim = false // LIGANDO: o outro lado permitiu (falso = PC antigo, que não conhece pedidos)
     private var aceitando = false // repetir o ACEITAR até a voz chegar
-    private val vistos = ArrayDeque<ByteArray>()
+    private var ultimaConfirmacao = 0L
+    private val lembrados = ArrayDeque<ByteArray>()
 
     /** O microfone pode estar aberto nesta fase. */
     val liberada get() = fase == Fase.LIGANDO || fase == Fase.LIGADO
-    /** Há prazo ou repetição correndo: chamar [passo] algumas vezes por segundo. Falso = nenhum relógio. */
-    val contando get() = fase == Fase.PEDINDO || fase == Fase.PERGUNTANDO || aceitando
+    /** Em quantos ms chamar [passo]; null = nenhum relógio. Ligado, cada confirmação do PC empurra o prazo. */
+    val proximoPasso: Long? get() = when {
+        fase == Fase.PEDINDO || fase == Fase.PERGUNTANDO || (fase == Fase.LIGANDO && comSim) -> TIQUE_MS
+        fase == Fase.LIGADO -> (ultimaConfirmacao + VOLTA_MS - relogio()).coerceAtLeast(0)
+        else -> null
+    }
+
+    /** Os últimos pedidos conhecidos, do mais velho ao mais novo: guardar em disco e devolver em [lembrar]. */
+    val vistos: List<ByteArray> get() = lembrados
+    /** Falso = PEDIR repetido: não abre pergunta nem muda para onde vão as respostas. */
+    fun novo(id: ByteArray) = lembrados.none { it.contentEquals(id) }
+    fun lembrar(ids: List<ByteArray>) = ids.forEach(::visto)
 
     // ---------- o que a pessoa faz no celular ----------
 
@@ -69,7 +83,7 @@ class MesaCelular(
         this.sessao = sessao
         aceitando = true
         mandar(Controle.ACEITAR)
-        liberar()
+        liberar(comSim = true)
     }
 
     /** Recusa a pergunta, cancela o pedido ou desliga a voz, conforme a fase. */
@@ -80,8 +94,7 @@ class MesaCelular(
             Fase.PERGUNTANDO -> Controle.RECUSAR
             Fase.LIGANDO, Fase.LIGADO -> Controle.PARAR
         }
-        repeat(3) { mandar(tipo) } // o aviso pode se perder no Wi-Fi
-        fim(Evento.ENCERREI)
+        avisarFim(tipo, Evento.ENCERREI)
     }
 
     /** A pergunta apareceu de fato: só agora o PC pode dizer "Confirme no celular". */
@@ -99,7 +112,7 @@ class MesaCelular(
         when (m.tipo) {
             Controle.PEDIR -> pedido(m, desteId)
             Controle.RECEBIDO -> if (desteId && fase == Fase.PEDINDO) recebido = true
-            Controle.ACEITAR -> if (desteId && fase == Fase.PEDINDO) liberar()
+            Controle.ACEITAR -> if (desteId && fase == Fase.PEDINDO) liberar(comSim = true)
             // sem o id: o PC perguntou ao ouvir a voz (pedido que se perdeu) e a resposta foi não
             Controle.RECUSAR -> if ((desteId && fase == Fase.PEDINDO) || (liberada && destaVoz))
                 fim(if (m.nome == Controle.SEM_CABO) Evento.SEM_CABO else Evento.RECUSADO)
@@ -114,8 +127,11 @@ class MesaCelular(
                 if (recebido) mandar(Controle.RECEBIDO) else mostrar(Evento.PERGUNTA, nome)
             desteId && aceitando -> mandar(Controle.ACEITAR)
             // a voz já está indo (o PC reiniciou e pediu): quem está aqui já permitiu, então responde com a sessão em uso
-            liberada -> enviar(Controle.ACEITAR, m.ident, sessao, "")
-            vistos.any { it.contentEquals(m.ident) } -> Unit
+            liberada -> {
+                if (novo(m.ident)) visto(m.ident)
+                enviar(Controle.ACEITAR, m.ident, sessao, "")
+            }
+            !novo(m.ident) -> Unit
             // os dois pediram juntos: vale o deste celular, e o PC aceita sem perguntar
             fase == Fase.PEDINDO -> visto(m.ident)
             else -> {
@@ -125,8 +141,9 @@ class MesaCelular(
         }
     }
 
-    /** Chegou a primeira confirmação do áudio (`RTMA`). */
+    /** Chegou uma confirmação do áudio (`RTMA`, até 1 por segundo). */
     fun confirmada() {
+        ultimaConfirmacao = relogio()
         if (fase != Fase.LIGANDO) return
         fase = Fase.LIGADO
         aceitando = false
@@ -139,11 +156,12 @@ class MesaCelular(
         val espera = agora - inicio
         val desdeEnvio = agora - ultimoEnvio
         when {
-            fase == Fase.PEDINDO && !recebido && espera >= PC_ANTIGO_MS -> liberar() // transmite como antes dos pedidos
+            fase == Fase.PEDINDO && !recebido && espera >= PC_ANTIGO_MS -> liberar(comSim = false) // transmite como antes dos pedidos
             fase == Fase.PEDINDO && espera >= VALE_MS -> { mandar(Controle.CANCELAR); fim(Evento.EXPIROU) }
             fase == Fase.PEDINDO && !recebido && desdeEnvio >= REPETE_MS -> mandar(Controle.PEDIR)
             fase == Fase.PERGUNTANDO && espera >= VALE_MS -> { mandar(Controle.RECUSAR); fim(Evento.EXPIROU) }
-            aceitando && espera >= VALE_MS -> aceitando = false // PC sumiu: a tela já diz "PC não responde"
+            fase == Fase.LIGANDO && comSim && espera >= COMECAR_MS -> avisarFim(Controle.PARAR, Evento.SEM_PC)
+            fase == Fase.LIGADO && agora - ultimaConfirmacao >= VOLTA_MS -> avisarFim(Controle.PARAR, Evento.SEM_PC)
             aceitando && desdeEnvio >= ACEITA_MS -> mandar(Controle.ACEITAR)
         }
     }
@@ -162,8 +180,8 @@ class MesaCelular(
     }
 
     private fun visto(id: ByteArray) {
-        vistos.addLast(id)
-        if (vistos.size > VISTOS) vistos.removeFirst()
+        lembrados.addLast(id)
+        if (lembrados.size > VISTOS) lembrados.removeFirst()
     }
 
     private fun mandar(tipo: Int) {
@@ -171,10 +189,17 @@ class MesaCelular(
         enviar(tipo, ident, sessao, "")
     }
 
-    private fun liberar() {
+    private fun liberar(comSim: Boolean) {
         fase = Fase.LIGANDO
+        this.comSim = comSim
         inicio = relogio()
         mostrar(Evento.ABRIR, nome)
+    }
+
+    /** O aviso vai 3 vezes: pode se perder no Wi-Fi. */
+    private fun avisarFim(tipo: Int, evento: Evento) {
+        repeat(3) { mandar(tipo) }
+        fim(evento)
     }
 
     private fun fim(evento: Evento) {
@@ -189,6 +214,11 @@ class MesaCelular(
         const val ACEITA_MS = 500L
         const val PC_ANTIGO_MS = 3000L
         const val VALE_MS = 30_000L
+        /** Do sim até a primeira confirmação. */
+        const val COMECAR_MS = 10_000L
+        /** Ligado e sem confirmação: o mesmo prazo em que o PC esquece a permissão (`VOLTA_S` de `app/controle.py`). */
+        const val VOLTA_MS = 60_000L
+        private const val TIQUE_MS = 250L
         private const val VISTOS = 64
     }
 }

@@ -68,7 +68,7 @@ description: "Verifica o app da bandeja do RenanTalk desktop (Python): atalhos, 
 - Ditado real (microfone + Groq): Xvfb não tem áudio. Provar numa máquina com microfone e chave.
 - Corrigir falando no Windows: `keybd_event` com Shift+← (KEYEVENTF_EXTENDEDKEY), espera dos modificadores por `GetAsyncKeyState`, se Win+Alt+C não colide com atalho do sistema/Copilot, e se o Ctrl+V do próprio app chega ao hook depois de `teclando=False` (apagaria o trecho). Word, Outlook, navegador e WhatsApp: Shift+← por caractere em cada um.
 - Atalho preso no Windows: ditar, Win+L segurando o atalho, desbloquear → log "encerrado", nada colado e "Colar último ditado" transcreve.
-- Windows (`keyboard` + Casador, `winsound`, bandeja Win32, abaixar outros sons via pycaw): delegar ao notebook `Betinhos-Renan`.
+- Windows (`keyboard` + Casador, `winsound`, bandeja Win32, abaixar outros sons via pycaw): delegar ao notebook `PC-DO-ESCRITORIO`.
 
 ## Evidências
 - `.verificacao/<data>-<branch>/` (prints e o trecho do `ditado.log`).

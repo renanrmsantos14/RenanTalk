@@ -1,6 +1,7 @@
 package com.renantalk
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -30,7 +31,9 @@ open class ConfigPrintTest {
         print("recem-instalado")
     }
 
-    @Test fun tudoPronto() {
+    @Test fun tudoPronto() = tudoPronto("tudo-pronto")
+
+    private fun tudoPronto(nome: String) {
         ChaveiroFalso.instalar()
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         Settings.Secure.putString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
@@ -41,7 +44,13 @@ open class ConfigPrintTest {
         Vocabulario(app).run { adicionar("Betinhos"); adicionar("Dataverse"); adicionar("Guarulhos") }
         app.getSharedPreferences(BolhaService.PREFS, 0).edit()
             .putStringSet(BolhaService.ESCONDIDOS, setOf("com.banco.exemplo", "com.jogo.exemplo")).commit()
-        print("tudo-pronto")
+        print(nome)
+    }
+
+    /** PC pareado e notificação negada: o aviso entra nos passos, sem tirar o "Pronto.". */
+    @Test fun semNotificacao() {
+        shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(false)
+        tudoPronto("sem-notificacao")
     }
 
     /** Microfone indo para o PC: interruptor aceso e a linha "Conectado". */

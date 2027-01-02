@@ -5,6 +5,7 @@ import com.renantalk.MesaCelular.Fase
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,7 +24,7 @@ class MesaCelularTest {
         mesa.receber(Controle.Mensagem(tipo, Controle.PC, ident, sessao, nome))
 
     /** Anda o relógio em passos de 250 ms, como o app. */
-    private fun passar(ms: Long) = repeat((ms / 250).toInt()) { agora += 250; if (mesa.contando) mesa.passo() }
+    private fun passar(ms: Long) = repeat((ms / 250).toInt()) { agora += 250; mesa.proximoPasso?.let { if (it <= 250) mesa.passo() } }
 
     // ---------- ligar pelo celular ----------
 
@@ -37,7 +38,6 @@ class MesaCelularTest {
         chega(Controle.ACEITAR, sessao = 50)
         assertEquals(Evento.ABRIR, eventos.last())
         assertEquals(50L, mesa.sessao)
-        assertFalse("nenhum relógio correndo", mesa.contando)
         mesa.confirmada()
         assertEquals(Fase.LIGADO, mesa.fase)
         assertEquals("quem aceitou foi o PC: nada de ACEITAR", listOf(Controle.PEDIR), tipos)
@@ -73,7 +73,7 @@ class MesaCelularTest {
         assertEquals(List(3) { Controle.CANCELAR }, tipos)
         assertEquals(50L, envios[0].sessao)
         assertEquals(Evento.ENCERREI, eventos.last())
-        assertFalse(mesa.contando)
+        assertNull(mesa.proximoPasso)
     }
 
     @Test fun pedidoExpiraEm30s() {
@@ -93,7 +93,9 @@ class MesaCelularTest {
         passar(250)
         assertEquals(listOf(Evento.ESPERA, Evento.ABRIR), eventos)
         assertEquals(50L, mesa.sessao)
-        assertFalse(mesa.contando)
+        assertNull("sem prazo: o PC pode estar perguntando ao ouvir a voz", mesa.proximoPasso)
+        passar(120_000)
+        assertTrue(mesa.liberada)
     }
 
     /** O pedido se perdeu, o PC perguntou ao ouvir a voz (id dele, sessão nossa) e a resposta foi não. */
@@ -149,12 +151,54 @@ class MesaCelularTest {
         assertEquals(Evento.LIGADO, eventos.last())
     }
 
-    @Test fun semVozParaDeRepetir() {
+    // ---------- o PC não confirma a voz ----------
+
+    private fun desligouPorFaltaDoPc(sessao: Long) {
+        assertEquals(Evento.SEM_PC, eventos.last())
+        assertEquals(List(3) { Controle.PARAR }, tipos.takeLast(3))
+        assertEquals(sessao, envios.last().sessao)
+        assertEquals(Fase.LIVRE, mesa.fase)
+        assertNull(mesa.proximoPasso)
+    }
+
+    @Test fun permitidoNoCelularESemVozDesligaEm10s() {
         perguntando()
         mesa.permitir(60)
-        passar(30_000)
-        assertFalse(mesa.contando)
-        assertTrue("o serviço continua tentando, como antes", mesa.liberada)
+        passar(9_750)
+        assertTrue(mesa.liberada)
+        passar(250)
+        desligouPorFaltaDoPc(60)
+    }
+
+    @Test fun permitidoNoPcESemVozDesligaEm10s() {
+        mesa.pedir(50)
+        chega(Controle.RECEBIDO)
+        passar(20_000) // a pessoa demorou a responder: os 10 s contam do sim
+        chega(Controle.ACEITAR, sessao = 50)
+        passar(9_750)
+        assertTrue(mesa.liberada)
+        passar(250)
+        desligouPorFaltaDoPc(50)
+    }
+
+    @Test fun sessentaSegundosSemConfirmacaoDesligam() {
+        ligado()
+        passar(59_750)
+        assertEquals(Fase.LIGADO, mesa.fase)
+        passar(250)
+        desligouPorFaltaDoPc(50)
+    }
+
+    @Test fun quedaCurtaDeWifiNaoDerruba() {
+        ligado()
+        repeat(3) {
+            passar(59_000)
+            mesa.confirmada()
+        }
+        assertEquals(Fase.LIGADO, mesa.fase)
+        assertEquals("o prazo recomeça inteiro", MesaCelular.VOLTA_MS, mesa.proximoPasso)
+        assertEquals("avisa que ligou uma vez só", 1, eventos.count { it == Evento.LIGADO })
+        assertTrue(envios.isEmpty())
     }
 
     @Test fun recusar() {
@@ -195,6 +239,22 @@ class MesaCelularTest {
         chega(Controle.PEDIR, idPc, nome = "PC")
         assertTrue(eventos.isEmpty())
         assertEquals(Fase.LIVRE, mesa.fase)
+    }
+
+    /** O que volta do disco depois de o processo morrer. */
+    @Test fun pedidoLembradoNaoPergunta() {
+        mesa.lembrar(listOf(idPc))
+        chega(Controle.PEDIR, idPc, nome = "PC")
+        assertTrue(eventos.isEmpty())
+        assertEquals(Fase.LIVRE, mesa.fase)
+    }
+
+    @Test fun lembraOsUltimos64() {
+        val ids = (0..64).map { ByteArray(16) { _ -> it.toByte() } }
+        mesa.lembrar(ids)
+        assertEquals(64, mesa.vistos.size)
+        assertTrue("o mais velho saiu", mesa.novo(ids[0]))
+        assertFalse(mesa.novo(ids[1]))
     }
 
     /** O PC reiniciou com a pergunta na tela: o pedido novo também precisa do RECEBIDO. */
@@ -290,6 +350,11 @@ class MesaCelularTest {
         assertArrayEquals(idPc, envios[0].ident)
         assertEquals(50L, envios[0].sessao)
         assertEquals(Fase.LIGADO, mesa.fase)
+        chega(Controle.PEDIR, idPc)
+        assertEquals("a resposta pode ter se perdido", 2, envios.size)
+        mesa.parar()
+        chega(Controle.PEDIR, idPc)
+        assertEquals("já respondido: não vira pergunta", Fase.LIVRE, mesa.fase)
     }
 
     // ---------- parar ----------

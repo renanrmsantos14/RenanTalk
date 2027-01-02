@@ -1,17 +1,24 @@
 package com.renantalk
 
+import android.Manifest
+import android.app.Activity
 import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Looper
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +28,10 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.SocketTimeoutException
 import java.time.Duration
 
 /** Onde a pergunta do PC aparece e o que não pode abrir o microfone. */
@@ -76,6 +87,93 @@ class PedidoTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
         botao.performClick()
         assertEquals(1, permitiu)
+    }
+
+    @Test fun apagarATelaTrocaOCartaoPelaNotificacao() {
+        val p = pergunta()
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull("respondível por cima do bloqueio", p.cartao())
+        assertNotNull(aviso())
+        assertFalse("o receiver sai com o cartão", ouveATelaApagar())
+        p.fechar()
+    }
+
+    @Test fun oReceiverSaiQuandoAPerguntaAcaba() {
+        val p = pergunta()
+        assertTrue(ouveATelaApagar())
+        p.fechar()
+        assertFalse(ouveATelaApagar())
+    }
+
+    private fun ouveATelaApagar() = shadowOf(app).registeredReceivers.any { it.intentFilter.hasAction(Intent.ACTION_SCREEN_OFF) }
+
+    @Test fun semJanelaViraNotificacao() {
+        val real = servico.getSystemService(WindowManager::class.java)
+        val recusa = object : WindowManager by real {
+            override fun addView(v: View, p: ViewGroup.LayoutParams): Unit = throw WindowManager.BadTokenException("recusada")
+        }
+        val contexto = object : ContextWrapper(servico) {
+            override fun getSystemService(nome: String): Any? =
+                if (nome == Context.WINDOW_SERVICE) recusa else super.getSystemService(nome)
+        }
+        val p = PerguntaPc(contexto) { false }.apply { mostrar("PC") }
+        assertNull(p.cartao())
+        assertNotNull(aviso())
+        p.fechar()
+    }
+
+    /** O mesmo PEDIR repetido de outro endereço não desvia a resposta, e o id fica em disco. */
+    @Test fun pedidoRepetidoNaoDesviaAResposta() {
+        parear()
+        Pedidos.escutando(app)
+        val par = MicProtocolo.ler(Cofre(app).lerMicrofone())!!
+        val local = InetAddress.getLoopbackAddress()
+        val canal = Canal(par) { _, _, _ -> }
+        val pc = DatagramSocket(0, local).apply { soTimeout = 5000 }
+        val outro = DatagramSocket(0, local).apply { soTimeout = 300 }
+        val pedido = Controle.Mensagem(Controle.PEDIR, Controle.PC, Controle.sortear(16), 0, "PC")
+        try {
+            Pedidos.chegou(canal, pedido, pc.localSocketAddress)
+            Pedidos.chegou(canal, pedido, outro.localSocketAddress)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(Pedidos.perguntando)
+            Pedidos.visivel()
+            val pacote = DatagramPacket(ByteArray(Controle.PACOTE_MAX), Controle.PACOTE_MAX)
+            pc.receive(pacote)
+            assertEquals(Controle.RECEBIDO, Controle.abrir(Controle.chave(par.chave), pacote.data, pacote.length)!!.tipo)
+            assertThrows(SocketTimeoutException::class.java) { outro.receive(pacote) }
+
+            Pedidos.parar()
+            esquecer() // o processo morreu
+            Pedidos.escutando(app)
+            Pedidos.chegou(canal, pedido, outro.localSocketAddress)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse("pedido antigo não pergunta de novo", Pedidos.perguntando)
+        } finally {
+            Pedidos.parar()
+            canal.close(); pc.close(); outro.close()
+        }
+    }
+
+    private fun esquecer() {
+        val mesa = Pedidos::class.java.getDeclaredField("mesa").apply { isAccessible = true }.get(Pedidos)
+        val lembrados = MesaCelular::class.java.getDeclaredField("lembrados").apply { isAccessible = true }.get(mesa)
+        (lembrados as MutableList<*>).clear()
+    }
+
+    @Test fun notificacaoNegadaComPcPareadoLevaAPermissao() {
+        parear()
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        fun permitir(tela: Activity) = tela.window.decorView.botoes().filter { it.text.toString() == "Permitir" }
+        val tela = Robolectric.buildActivity(ConfigActivity::class.java).setup()
+        assertTrue("com notificação, nada a avisar", permitir(tela.get()).isEmpty())
+        shadowOf(avisos).setNotificationsEnabled(false)
+        tela.pause().resume()
+        permitir(tela.get()).single().performClick()
+        val aberta = shadowOf(tela.get()).nextStartedActivity
+        assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, aberta.action)
+        assertEquals(app.packageName, aberta.getStringExtra(Settings.EXTRA_APP_PACKAGE))
     }
 
     private fun parear() {

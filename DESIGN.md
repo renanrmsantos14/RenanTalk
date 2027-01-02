@@ -82,6 +82,7 @@ Programa próprio (`barra/`); cores, medidas e prazos em `barra/src/contas.rs` e
   O mesmo cartão é a pergunta, a espera ("Aguardando o PC", com Cancelar) e o desfecho, que some em 3 s. Entra em 200 ms; recusado,
   sai em 140; aceito, encolhe em 420 ms na direção do microfone da barra de status: o pedido vira o sinal de "em uso".
   Bloqueado ou no meio de um ditado, a pergunta é notificação com os mesmos textos, sem som. Toque nos primeiros 0,5 s não conta.
+  Apagar a tela com o cartão aberto também o troca pela notificação. Notificação negada com PC pareado: vira um passo na tela do app, sem tirar o "Pronto.".
 - Microfone em uso: notificação fixa com Parar, ícone na barra de status e bolinha no ícone do app; verde (`certo`) só aqui.
 
 ## Organização da janela
