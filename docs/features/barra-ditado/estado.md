@@ -32,6 +32,9 @@
 | 01/01/2027 | Cota que libera em até 8 s: espera e tenta a Groq de novo | limite por minuto; sai mais certo que o modelo local | assumido |
 | 01/01/2027 | Ilha do Android: azul de sempre, Manrope no tempo, "Colado" ao lado do ✓ por 1,3 s (era 0,65) | igual ao PC; o ✓ leva 0,5 s para se formar | assumido |
 | 01/01/2027 | Áudio reenviado no celular se acende com barras iguais | as barras na memória podem ser de outra gravação | assumido |
+| 02/01/2027 | As barras se juntam num selo verde com ✓ (D), no lugar de formarem o ✓ | escolha entre 4 animações | Renan (card) |
+| 02/01/2027 | Sem campo de texto com o foco o PC não cola e oferece Copiar por 8 s; sem certeza, cola como antes | "Colado" aparecia com o cursor fora do campo | Renan (card) |
+| 02/01/2027 | Foco lido pela UI Automation (`app/foco.py`); o "não" só vale repetido; com a barra desligada, cola sempre | o Chrome responde errado à primeira leitura | assumido |
 
 ### Modelo local (01/01/2027)
 100 frases do FLEURS pt (1368 s de áudio), 2 threads, i5-1334U com o PC em uso.

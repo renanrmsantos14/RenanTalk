@@ -3,6 +3,7 @@ volume	0.250
 voz	0
 estado	proc	0	0	azul	media	embaixo	Microfone	
 estado	colado	0	0	azul	media	embaixo	Microfone	Colado
+estado	copiar	0	1	azul	media	embaixo	Microfone	Nenhum campo de texto
 estado	nada	0	1	azul	media	embaixo	Microfone	Não ouvi sua voz
 estado	erro	0	0	azul	media	embaixo	Microfone	Sem internet agora
 some

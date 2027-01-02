@@ -120,6 +120,7 @@ class NaoOuvido:
 
 
 pendente: Pendente | None = None  # só o último que falhou
+para_copiar = ""  # ditado sem campo de texto, à espera do botão Copiar da barra
 nao_ouvido: NaoOuvido | None = None
 reenviando = False
 reiniciando = False  # a versão nova vai abrir: não começa outro ditado
@@ -396,12 +397,17 @@ def esquecer() -> None:
 
 
 def colar(texto: str, app: str, enter: bool = False) -> corrigir.Trecho:
-    """Cola (e manda Enter, se pedido) e guarda o trecho para corrigir falando."""
+    """Cola (e manda Enter, se pedido) e guarda o trecho para corrigir falando. Sem campo de texto com o foco não manda
+    tecla nenhuma: quem chama oferece a cópia."""
     global ultimo
     colado_em = 0.0
+    sem_campo = False
 
     def acao() -> bool:
-        nonlocal colado_em
+        nonlocal colado_em, sem_campo
+        if LUZ.oferece_copia() and plat.campo_de_texto() is False:
+            sem_campo = True
+            return False
         antes = time.time()
         colou = plat.colar(texto)
         if plat.colado_em >= antes:  # o Ctrl+V saiu: daqui até a volta é só devolver a área de transferência
@@ -411,9 +417,32 @@ def colar(texto: str, app: str, enter: bool = False) -> corrigir.Trecho:
         return bool(colou)
 
     colou = teclar(acao)
-    trecho = corrigir.Trecho(texto, app, time.time(), colou=bool(colou), colado_em=colado_em)
+    trecho = corrigir.Trecho(texto, app, time.time(), colou=bool(colou), colado_em=colado_em, sem_campo=sem_campo)
     ultimo = trecho if colou else None  # não colou: Shift+← apagaria texto do usuário
     return trecho
+
+
+def oferecer_copia(texto: str) -> None:
+    """Nenhum campo de texto com o foco: a barra oferece Copiar, a não ser que já seja de outro ditado."""
+    global para_copiar
+    log("não colou: nenhum campo de texto com o foco")
+    if not gravando and len(vezes) <= 1:
+        para_copiar = texto.strip()
+        LUZ.definir("copiar", texto="Nenhum campo de texto", botao=True)
+    plat.bipe(300, 150)
+
+
+def copiar_oferecido() -> None:
+    """O clique em Copiar: o ditado vai para a área de transferência e a barra fecha."""
+    global para_copiar
+    texto, para_copiar = para_copiar, ""
+    if not texto:
+        return
+    if plat.copiar(texto):
+        log("copiado pela barra")
+        luz_pronta("Copiado")
+    else:
+        falhar("copiar: área de transferência ocupada por outro app", "Não consegui copiar")
 
 
 def esperar_livre() -> bool:
@@ -755,7 +784,9 @@ def transcrever_e_colar(audio: bytes, duracao: float = 0.0, em_ingles: bool = Fa
                 teclar(plat.enter)
             if modo != pedido and pedido in escrita.INSTRUCOES:  # a IA falhou: bipe grave
                 plat.bipe(300, 150)
-        if colado and not colado.colou:
+        if colado and colado.sem_campo:
+            oferecer_copia(final)
+        elif colado and not colado.colou:
             falhar("não colou: teclas do atalho apertadas ou área de transferência ocupada", "Não consegui colar")
             avisar("Não consegui colar o ditado", "Use “Colar último ditado” para colar de novo.")
         elif not texto:  # o Whisper não achou fala, ou só devolveu a frase que inventa no silêncio
@@ -928,6 +959,8 @@ def colar_ultimo(atraso: float = 0.0) -> None:
             if trecho.colou:
                 log(f"colar último: colado em {(trecho.colado_em or time.time()) - inicio:.2f}s")
                 luz_pronta("Colado")
+            elif trecho.sem_campo:
+                oferecer_copia(itens[0]["texto"])
             else:
                 falhar("colar último: não colou", "Não consegui colar")
         except Exception as e:  # noqa: BLE001 - nunca derruba o app; o motivo vai ao log
@@ -1025,6 +1058,7 @@ if __name__ == "__main__":
     bandeja = plat.Bandeja(ao_sair=sair, ao_atualizar=atualizar, versao=versao,
                            ao_colar=lambda: colar_ultimo(0.35),
                            ao_reanalisar=lambda: reanalisar(0.35))  # pelo menu: espera o foco voltar
+    LUZ.ao_copiar = copiar_oferecido
     LUZ.ao_reanalisar = reanalisar  # o botão da barra não tira o foco do campo: não precisa esperar
     if not ler_chave():
         bandeja.abrir_configuracoes("key")

@@ -20,7 +20,7 @@ import kotlin.math.sqrt
  * A bolha sobre o teclado, no estilo "ilha dinâmica", no visual Console: parada é uma pílula escura
  * com o microfone azul e "Ditar"; gravando, cresce com mola e vira cancelar ✕ + barras da voz + tempo +
  * enviar ↑, com contorno e halo azuis; escrevendo, a gravação inteira se acende da esquerda para a direita;
- * no fim as barras viram o ✓ e ela volta a ser a pílula. As contas das barras ficam em [Barras].
+ * no fim as barras se juntam no selo do ✓ e ela volta a ser a pílula. As contas das barras ficam em [Barras].
  * As bordas da cápsula seguem uma mola (posição e velocidade), então trocar de estado no meio da animação
  * continua suave: o halo acende e o conteúdo antigo some enquanto o novo entra. Sombra e halo são assados uma vez em bitmap.
  */
@@ -104,6 +104,10 @@ class IlhaView(contexto: Context) : View(contexto) {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     private val cheio = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val risco = Paint(Paint.ANTI_ALIAS_FLAG).apply { // o ✓ dentro do selo
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = Barras.CERTO_TRACO * dp
+        color = contexto.getColor(R.color.superficie)
+    }
     private val capsula = Path()
     private val rect = RectF()
     private val interno = RectF()
@@ -228,7 +232,7 @@ class IlhaView(contexto: Context) : View(contexto) {
             Modo.DITAR -> { alvoEsq = ancora + margem; alvoDir = ancora + pilulaL - margem }
             Modo.GRAVANDO -> { alvoEsq = margem.toFloat(); alvoDir = (width - margem).toFloat() }
             Modo.ESCREVENDO -> centrar(ESCREVENDO_L * dp)
-            Modo.OK -> centrar(maxOf(OK_L * dp, CERTO_L * dp + larguraColado + 56 * dp))
+            Modo.OK -> centrar(maxOf(OK_L * dp, SELO_TEXTO * dp + larguraColado + 52 * dp))
         }
     }
 
@@ -392,16 +396,28 @@ class IlhaView(contexto: Context) : View(contexto) {
         gravacao.escrevendo(t, rect.centerX() / dp, corPorVir, corAzul, !ValueAnimator.areAnimatorsEnabled(), pincel)
     }
 
-    /** As barras viram o ✓ e "Colado" sobe ao lado dele, os dois centrados na cápsula. */
+    /** As barras se juntam no selo do ✓, que abre espaço para "Colado"; os dois centrados na cápsula. */
     private fun desenharOk(c: Canvas, alfa: Int, t: Float) {
         val parado = !ValueAnimator.areAnimatorsEnabled()
         val cx = rect.centerX(); val cy = rect.centerY()
-        val x = cx - (CERTO_L * dp + larguraColado) / 2
         pincel.preparar(c, cy, alfa)
-        gravacao.virandoCerto(t, cx / dp, x / dp + 7, corAzul, corCerto, parado, pincel)
-        val p = if (parado) 1f else Barras.curva((t - 0.22f) / 0.34f)
-        colado.alpha = (alfa * p).toInt()
-        c.drawText(COLADO, x + CERTO_L * dp, cy + (1 - p) * 8 * dp - (colado.ascent() + colado.descent()) / 2, colado)
+        gravacao.juntando(t, cx / dp, corAzul, parado, pincel)
+        val abre = Barras.abreDoSelo(t, parado)
+        val ini = cx - (SELO_TEXTO * dp + larguraColado) / 2
+        val meio = cx + (ini + Barras.SELO * dp - cx) * abre
+        if (abre > 0) {
+            c.save()
+            c.clipRect(meio + (Barras.SELO + 1) * dp, rect.top, rect.right, rect.bottom) // sai de trás do selo
+            colado.alpha = (alfa * abre).toInt()
+            c.drawText(COLADO, ini + SELO_TEXTO * dp * abre, cy - (colado.ascent() + colado.descent()) / 2, colado)
+            c.restore()
+        }
+        val raio = Barras.raioDoSelo(t, parado)
+        if (raio <= 0) return
+        cheio.color = corCerto; cheio.alpha = alfa
+        c.drawCircle(meio, cy, raio * dp, cheio)
+        risco.alpha = alfa
+        Barras.riscarCerto(t, parado) { x0, y0, x1, y1 -> c.drawLine(meio + x0 * dp, cy + y0 * dp, meio + x1 * dp, cy + y1 * dp, risco) }
     }
 
     /** Desenha as contas de [Barras] (em dp) na tela. */
@@ -426,10 +442,10 @@ class IlhaView(contexto: Context) : View(contexto) {
     private fun entrada(t: Float) = suave(((t - 0.06f) / 0.2f).coerceIn(0f, 1f))
 
     private companion object {
-        const val OK_MS = 1300L // 0,5 s para as barras virarem o ✓ e o resto para ele ser visto
+        const val OK_MS = 1300L // 0,5 s para o selo se formar e o resto para ele ser visto
         const val ESCREVENDO_L = 230 // dp
         const val OK_L = 136 // dp
-        const val CERTO_L = 24 // dp: o ✓ (14) e a folga até "Colado"
+        const val SELO_TEXTO = 30 // dp: o selo (22) e a folga até "Colado"
         const val SEM_VOZ = "Não ouço sua voz"
         const val COLADO = "Colado"
         const val ROTULO = "Ditar"

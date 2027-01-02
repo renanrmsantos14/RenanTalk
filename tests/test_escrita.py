@@ -136,6 +136,7 @@ class Fluxo(unittest.TestCase):
         d = self.d
         with mock.patch.object(d, "transcrever", return_value=texto), \
                 mock.patch.object(d.plat, "app_ativo", return_value=app), \
+                mock.patch.object(d.plat, "campo_de_texto", return_value=None), \
                 mock.patch.object(d.plat, "colar") as colar, \
                 mock.patch.object(d.plat, "enter") as self.enter, \
                 mock.patch.object(d.plat, "modificador_apertado", return_value=False), \

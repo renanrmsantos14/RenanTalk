@@ -347,6 +347,10 @@ def _superficie(rgba) -> "cairo.ImageSurface":
 ERRO = ((254 / 255, 202 / 255, 202 / 255), (248 / 255, 113 / 255, 113 / 255), (220 / 255, 38 / 255, 38 / 255))
 
 
+def campo_de_texto() -> None:
+    """No Linux não há leitura do foco: o ditado cola sempre."""
+
+
 class Luz:
     """Mesma linha de luz do Windows: nasce no centro, forte no meio, apaga nas pontas.
 

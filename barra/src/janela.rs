@@ -37,8 +37,8 @@ fn prazo(aviso: &Aviso) -> f64 {
     match aviso.estado {
         Estado::Colado => 1.5,
         Estado::Erro => 3.5,
-        Estado::NaoOuvi if aviso.botao => 8.0,
-        Estado::NaoOuvi => 4.0,
+        Estado::NaoOuvi | Estado::SemCampo if aviso.botao => 8.0,
+        Estado::NaoOuvi | Estado::SemCampo => 4.0,
         _ => f64::INFINITY,
     }
 }
@@ -193,9 +193,10 @@ impl Janela {
             WM_LBUTTONUP => {
                 let clicou = std::mem::take(&mut self.cena.apertado) && self.no_botao();
                 if clicou && self.saindo.is_none() {
+                    let pedido: &[u8] = if self.estado() == Estado::SemCampo { b"copiar\n" } else { b"reanalisar\n" };
                     self.clicavel(false); // um clique só
                     let mut saida = std::io::stdout();
-                    let _ = saida.write_all(b"reanalisar\n").and_then(|_| saida.flush());
+                    let _ = saida.write_all(pedido).and_then(|_| saida.flush());
                 }
             }
             _ => {
@@ -216,7 +217,7 @@ impl Janela {
         (x0..x1).contains(&x) && (y0..y1).contains(&y)
     }
 
-    /// Fora do "Não ouvi" o clique atravessa a barra.
+    /// Sem botão o clique atravessa a barra.
     fn clicavel(&mut self, sim: bool) {
         self.cena.aviso.botao &= sim;
         // SAFETY: a janela é desta thread.
@@ -256,6 +257,7 @@ impl Janela {
             self.cena.larga = self.para * 0.8;
         }
         let botao = aviso.botao;
+        self.cena.sem_faixa = self.estado() == Estado::SemCampo;
         self.cena.aviso = aviso;
         self.cena.apertado = false;
         (self.t0, self.pausa, self.saindo) = (agora, 0.0, None);

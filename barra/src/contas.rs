@@ -1,5 +1,5 @@
 //! Medidas e contas da barra, sem nada de tela. Desenho aprovado em docs/features/barra-ditado/prototipo.html:
-//! faixa de áudio de poucas barras grossas, que se acende no envio e vira o ✓, fonte Manrope. Medidas em px a 96 dpi.
+//! faixa de áudio de poucas barras grossas, que se acende no envio e se junta no selo do ✓, fonte Manrope. Medidas em px a 96 dpi.
 
 pub const ALTURA: f64 = 46.0;
 pub const LARGURA: f64 = 320.0;
@@ -12,9 +12,14 @@ pub const COM_BANDEIRA: f64 = 31.0; // a bandeira do inglês e o respiro dela em
 const PASSO: f64 = 8.0; // de uma barra à outra
 const BARRA: f64 = 5.0; // largura; no silêncio a barra é uma bolinha desse tamanho
 const ALTA: f64 = 32.0; // barra com o volume no máximo
-const CERTO_TRACO: f64 = 2.6; // grossura do ✓
+pub const SELO: f64 = 11.0; // raio do selo verde
+pub const SELO_TEXTO: f64 = 2.0 * SELO + 8.0; // da esquerda do selo até "Colado"
+pub const CERTO_TRACO: f64 = 2.6; // grossura do ✓
+const PONTO: f64 = 6.0; // as barras se juntam num ponto desse tamanho
+const JUNTA_S: f64 = 0.22;
+const NASCE_S: f64 = 0.16; // o selo nasce um pouco antes de as barras chegarem
 const POR_SEGUNDO: f64 = 10.0; // barras novas por segundo
-const QUANTAS: usize = 24; // barras que mostram a gravação no envio e que formam o ✓
+const QUANTAS: usize = 24; // barras que mostram a gravação no envio e que se juntam no selo
 const ACENDE_S: f64 = 1.25; // a luz percorre a gravação nesse tempo
 const VOLTA_S: f64 = 1.5; // e recomeça depois de uma pausa
 pub const LETRA_S: f64 = 0.34;
@@ -114,13 +119,38 @@ pub fn mola(mut valor: f64, mut veloc: f64, alvo: f64, dt: f64) -> (f64, f64) {
     (valor, veloc)
 }
 
-/// Ponto do ✓, de u = 0 (ponta esquerda) a 1, em volta do centro dele.
-fn no_certo(u: f64) -> (f64, f64) {
-    let d = u * 20.6;
-    if d < 7.1 {
-        return (entre(-7.0, -2.0, d / 7.1), entre(0.5, 5.5, d / 7.1));
+/// O selo redondo do ✓ de "Colado" num instante.
+pub struct Selo {
+    pub raio: f64,
+    pub abre: f64, // de 0 (selo no meio da barra) a 1 (selo no lugar, com o texto ao lado)
+    risco: f64,    // quanto do ✓ já foi riscado, de 0 a 1
+}
+
+/// `t` conta do fim do envio. O selo nasce do ponto em que as barras se juntaram, passa um pouco do tamanho e volta.
+pub fn selo(t: f64, parado: bool) -> Selo {
+    if parado {
+        return Selo { raio: SELO, abre: 1.0, risco: 1.0 };
     }
-    (entre(-2.0, 7.0, (d - 7.1) / 13.5), entre(5.5, -4.5, (d - 7.1) / 13.5))
+    let n = t - NASCE_S;
+    let raio = if n < 0.0 { 0.0 } else { entre(PONTO / 2.0, SELO, 1.0 - (-15.0 * n).exp() * (17.0 * n).cos()) };
+    Selo { raio, abre: curva((t - 0.3) / 0.32), risco: suave((t - 0.26) / 0.2) }
+}
+
+impl Selo {
+    /// Os pontos do ✓ já riscado, em volta do centro do selo.
+    pub fn certo(&self) -> Vec<(f64, f64)> {
+        const PONTAS: [(f64, f64); 3] = [(-5.0, 0.0), (-1.4, 3.6), (5.0, -3.6)];
+        const DESCE: f64 = 0.35; // parte do risco que é o traço curto
+        let meio = |a: (f64, f64), b: (f64, f64), p: f64| (entre(a.0, b.0, p), entre(a.1, b.1, p));
+        if self.risco <= 0.0 {
+            return vec![];
+        }
+        let mut pontos = vec![PONTAS[0], meio(PONTAS[0], PONTAS[1], (self.risco / DESCE).min(1.0))];
+        if self.risco > DESCE {
+            pontos.push(meio(PONTAS[1], PONTAS[2], (self.risco - DESCE) / (1.0 - DESCE)));
+        }
+        pontos
+    }
 }
 
 /// Volume (1 é voz normal, 2,3 é alta) em altura de barra, de 0 a 1. A curva deixa folga acima da voz
@@ -206,19 +236,19 @@ impl Gravacao {
             .collect()
     }
 
-    /// As barras saem do lugar e se juntam no ✓.
-    pub fn virando_certo(&self, t: f64, centro: f64, do_certo: f64, tema: &Tema, parado: bool) -> Vec<Traco> {
+    /// As barras correm para o meio e viram um ponto, de onde nasce o selo. Vazio depois que chegaram.
+    pub fn juntando(&self, t: f64, centro: f64, tema: &Tema, parado: bool) -> Vec<Traco> {
+        let p = suave(t / JUNTA_S);
+        if parado || p >= 1.0 {
+            return vec![];
+        }
         self.inteira()
-            .map(|(i, u, v)| {
-                let p = if parado { 1.0 } else { suave((t - u * 0.12) / 0.38) };
-                let (dx, dy) = no_certo(u);
-                Traco {
-                    x: entre(no_meio(i, centro), do_certo + dx, p),
-                    y: dy * p,
-                    largo: entre(BARRA, CERTO_TRACO, p),
-                    altura: entre(altura(v), CERTO_TRACO, p),
-                    cor: mistura(tema.voz, tema.certo, p),
-                }
+            .map(|(i, _, v)| Traco {
+                x: entre(no_meio(i, centro), centro, p),
+                y: 0.0,
+                largo: entre(BARRA, PONTO, p),
+                altura: entre(altura(v), PONTO, p),
+                cor: tema.voz,
             })
             .collect()
     }
@@ -310,7 +340,7 @@ mod testes {
     }
 
     #[test]
-    fn a_gravacao_se_acende_e_vira_o_certo() {
+    fn a_gravacao_se_acende_e_se_junta_no_meio() {
         let tema = tema("roxo", false);
         for gravou in [0.0, 1.0, 20.0] {
             let mut g = Gravacao::default();
@@ -319,10 +349,24 @@ mod testes {
             let acesas = |t| g.escrevendo(t, 115.0, &tema, false).iter().filter(|b| b.cor == tema.voz).count();
             assert_eq!((acesas(0.0), acesas(ACENDE_S)), (0, QUANTAS));
             assert!((1..QUANTAS).contains(&acesas(ACENDE_S / 2.0)));
-            let fim = g.virando_certo(2.0, 68.0, 40.0, &tema, false);
-            assert_eq!(fim.len(), QUANTAS);
-            assert!(fim.iter().all(|b| b.cor == tema.certo && (b.x - 40.0).abs() <= 7.01 && b.y.abs() <= 5.51));
+            let quase = g.juntando(JUNTA_S * 0.95, 68.0, &tema, false);
+            assert_eq!(quase.len(), QUANTAS);
+            assert!(quase.iter().all(|b| (b.x - 68.0).abs() < 2.0 && b.altura < PONTO + 1.0), "viram um ponto no meio");
+            assert!(g.juntando(JUNTA_S, 68.0, &tema, false).is_empty());
         }
+    }
+
+    #[test]
+    fn selo_nasce_passa_um_pouco_do_tamanho_e_risca_o_certo() {
+        assert_eq!(selo(NASCE_S - 0.01, false).raio, 0.0);
+        assert!(selo(NASCE_S, false).raio > 0.0 && NASCE_S < JUNTA_S, "sem quadro vazio entre as barras e o selo");
+        let maior = (0..120).map(|q| selo(q as f64 / 120.0, false).raio).fold(0.0, f64::max);
+        assert!(maior > SELO && maior < SELO + 1.0, "{maior}");
+        for s in [selo(1.0, false), selo(0.0, true)] {
+            assert!((s.raio - SELO).abs() < 0.01 && s.abre == 1.0);
+            assert_eq!(s.certo().last(), Some(&(5.0, -3.6)));
+        }
+        assert!(selo(0.2, false).certo().is_empty());
     }
 
     #[test]

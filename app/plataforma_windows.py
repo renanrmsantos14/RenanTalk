@@ -12,6 +12,7 @@ import keyboard
 import ajustes
 from comum import DESCER_S, SUBIR_S, TERMINAIS, log, rampa
 from bandeja import Bandeja  # noqa: F401  (reexportado para o ditado)
+from foco import campo_de_texto, preparar as preparar_foco  # noqa: F401
 from luz import Luz  # noqa: F401
 
 _mutex = None
@@ -159,6 +160,17 @@ def colar(texto: str) -> bool:
     return True
 
 
+def copiar(texto: str) -> bool:
+    """Deixa o texto na área de transferência, como um Ctrl+C. False se outro app a segurou."""
+    if not _abrir_area():
+        return False
+    try:
+        _gravar_area([(CF_UNICODETEXT, (texto + "\0").encode("utf-16-le"))])
+    finally:
+        _u32.CloseClipboard()
+    return True
+
+
 def enter() -> None:
     keyboard.send("enter")
 
@@ -291,6 +303,7 @@ def rodar(ao_iniciar, ao_parar, ao_outra, esta_gravando, ao_colar=None, ao_digit
         elif r == "digitou" and ao_digitar and ev.scan_code != 0:
             ao_digitar()
 
+    preparar_foco()
     keyboard.hook(evento)
     keyboard.wait()
 

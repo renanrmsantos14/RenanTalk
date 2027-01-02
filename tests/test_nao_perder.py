@@ -106,6 +106,7 @@ class Fluxo(unittest.TestCase):
             mock.patch.object(d.som, "offline_pronto", return_value=False),
             mock.patch.object(d.som, "trechos_de_fala", return_value=None),
             mock.patch.object(d.plat, "app_ativo", return_value="firefox"),
+            mock.patch.object(d.plat, "campo_de_texto", return_value=None),
             mock.patch.object(d.plat, "modificador_apertado", side_effect=lambda: bool(self.apertados)),
             mock.patch.object(d.plat, "colar", side_effect=self.colar), mock.patch.object(d.plat, "enter"),
             mock.patch.object(d.historico, "gravar", return_value=1),

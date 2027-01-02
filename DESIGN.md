@@ -56,7 +56,8 @@ Programa próprio (`barra/`); cores, medidas e prazos em `barra/src/contas.rs` e
 - Voz e botão Reanalisar numa cor só, escolhida nos ajustes (escuro / claro): azul `#5AA2FF` / `#1D64D8`, verde `#4ADE80` / `#137A39`,
   roxo `#A78BFA` / `#6D43D9`, âmbar `#F5B94A` / `#A86800`. Contorno colorido só no erro.
 - Faixa de áudio com poucas barras grossas: 5 px de largura, 8 px de passo, ponta redonda; no silêncio viram bolinhas. Anda uma barra por vez. Voz normal fica perto de 70% da altura: a folga acima é o que mostra as sílabas.
-- Assinatura: no envio a gravação inteira fica na barra e se acende da esquerda para a direita; as mesmas barras se juntam no ✓ de "Colado".
+- Assinatura: no envio a gravação inteira fica na barra e se acende da esquerda para a direita; as mesmas barras correm para o meio, viram um ponto e dele nasce o selo verde (22 px, ✓ na cor do bloco), que abre espaço para "Colado". Tudo em ~0,6 s.
+- Sem campo de texto com o foco: "Nenhum campo de texto" com o botão "Copiar", por 8 s; o clique vira o selo com "Copiado" e a barra fecha.
 - Aviso sempre em texto ("Não ouço sua voz", "Não ouvi sua voz"), com "Reanalisar" quando há áudio guardado. Nunca só a cor.
 - Animações desligadas no Windows: os estados trocam sem movimento.
 
@@ -66,7 +67,7 @@ Programa próprio (`barra/`); cores, medidas e prazos em `barra/src/contas.rs` e
   (Microfone do PC, Vocabulário, Chave Groq, Acessibilidade, Apps sem a aba, Atualização). O valor de cada ajuste fica na própria linha.
 - Ilha: parada é a pílula "Ditar" (microfone azul); gravando cresce com ✕, as barras da voz, o tempo e ↑ azul, com
   contorno e halo azuis. Opaca, no tema do celular.
-- Barras, acender no envio e ✓ de "Colado": os mesmos da barra do Windows, em azul (`Barras.kt` repete `barra/src/contas.rs`; mudou uma, muda a outra).
+- Barras, acender no envio e selo do ✓ de "Colado": os mesmos da barra do Windows, em azul (`Barras.kt` repete `barra/src/contas.rs`; mudou uma, muda a outra).
   Cápsula de 268 dp gravando, 230 escrevendo e 136 no ✓. Manrope 500 e 600 no tempo (14), em "Colado" (14) e em "Não ouço sua voz" (13).
 - Aviso da ilha: pílula escura; só o erro ganha cor (vermelho, com o contorno da tela). Recado ("Cancelado.") é neutro.
 - Esconder num app: ao arrastar a pílula para o lado aparece, 40 dp acima dela, o alvo "Esconder aqui" (pílula de

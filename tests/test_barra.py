@@ -126,6 +126,7 @@ class Conversa(unittest.TestCase):
         b.ouviu_voz(False)
         b.definir("proc")
         b.definir("colado", texto="Colado")
+        b.definir("copiar", texto="Nenhum campo de texto", botao=True)
         b.definir("nada", texto="Não ouvi sua voz", botao=True)
         b.definir("erro", texto="Sem\tinternet\nagora")
         b.audio(0.5)  # fora da gravação o volume não interessa
@@ -185,6 +186,20 @@ class Conversa(unittest.TestCase):
         b._ouvir(Barra(b"reanalisar\nalgum erro\n"))
         b.ao_reanalisar.assert_called_once_with()
         self.assertIn("barra: algum erro", self.registro)
+
+    def test_clique_em_copiar_chega_ao_ditado(self):
+        b = luz.Luz()
+        b.ao_copiar = mock.Mock()
+        b._ouvir(Barra(b"copiar\n"))
+        b.ao_copiar.assert_called_once_with()
+
+    def test_so_oferece_copia_com_a_barra_ligada_e_no_lugar(self):
+        b = luz.Luz()
+        self.assertTrue(b.oferece_copia())
+        b.faltando = True
+        self.assertFalse(b.oferece_copia())
+        b.faltando, self.cfg["ligada"] = False, False
+        self.assertFalse(b.oferece_copia())
 
 
 if __name__ == "__main__":

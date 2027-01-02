@@ -12,7 +12,6 @@ class BarrasTest {
 
     private val voz = 0xFF5AA2FF.toInt()
     private val porVir = 0xFF3A404B.toInt()
-    private val certo = 0xFF4ADE80.toInt()
 
     private fun tracos(desenhar: (Barras.Pincel) -> Unit) = buildList {
         desenhar { x, y, _, altura, cor -> add(Traco(x, y, altura, cor)) }
@@ -41,17 +40,29 @@ class BarrasTest {
         assertEquals("área estreita", 0, tracos { g.correndo(50f, 40f, voz, it) }.size)
     }
 
-    @Test fun gravacaoSeAcendeEViraOCerto() {
+    @Test fun gravacaoSeAcendeESeJunta() {
         for (segundos in listOf(0f, 0.5f, 20f, 300f)) { // sem gravação, menos de 1 s, comum e no limite
             val g = gravou(segundos, 0.8f)
             fun acesas(t: Float) = tracos { g.escrevendo(t, 134f, porVir, voz, false, it) }.count { it.cor == voz }
             assertEquals(0, acesas(0f))
             assertTrue(acesas(Barras.ACENDE_S / 2) in 1 until Barras.QUANTAS)
             assertEquals(Barras.QUANTAS, acesas(Barras.ACENDE_S))
-            val fim = tracos { g.virandoCerto(1f, 134f, 100f, voz, certo, false, it) }
-            assertEquals(Barras.QUANTAS, fim.size)
-            assertTrue(fim.all { it.cor == certo && abs(it.x - 100f) <= 7.01f && abs(it.y) <= 5.51f })
+            val quase = tracos { g.juntando(Barras.JUNTA_S * 0.95f, 134f, voz, false, it) }
+            assertEquals(Barras.QUANTAS, quase.size)
+            assertTrue(quase.all { abs(it.x - 134f) < 2f && it.altura < 7f })
+            assertEquals(0, tracos { g.juntando(Barras.JUNTA_S, 134f, voz, false, it) }.size)
         }
+    }
+
+    @Test fun seloNascePassaUmPoucoDoTamanhoERiscaOCerto() {
+        assertEquals(0f, Barras.raioDoSelo(Barras.NASCE_S - 0.01f, false))
+        assertTrue("sem quadro vazio", Barras.raioDoSelo(Barras.NASCE_S, false) > 0 && Barras.NASCE_S < Barras.JUNTA_S)
+        val maior = (0..120).maxOf { Barras.raioDoSelo(it / 120f, false) }
+        assertTrue("$maior", maior > Barras.SELO && maior < Barras.SELO + 1)
+        fun pontas(t: Float, parado: Boolean) = buildList { Barras.riscarCerto(t, parado) { _, _, x, y -> add(x to y) } }
+        assertEquals(0, pontas(0.2f, false).size)
+        assertEquals(listOf(-1.4f to 3.6f, 5f to -3.6f), pontas(1f, false))
+        assertEquals(pontas(1f, false), pontas(0f, true))
     }
 
     @Test fun animacoesDesligadasFicamParadas() {
@@ -59,7 +70,8 @@ class BarrasTest {
         fun cores(t: Float) = tracos { g.escrevendo(t, 134f, porVir, voz, true, it) }.map { it.cor }
         assertEquals(cores(0f), cores(0.9f))
         assertEquals(Barras.QUANTAS / 2, cores(0f).count { it == voz })
-        assertTrue(tracos { g.virandoCerto(0f, 134f, 100f, voz, certo, true, it) }.all { it.cor == certo })
+        assertEquals(0, tracos { g.juntando(0f, 134f, voz, true, it) }.size)
+        assertEquals(Barras.SELO, Barras.raioDoSelo(0f, true))
     }
 
     @Test fun gravacaoNovaNaoMostraAAnterior() {
