@@ -6,6 +6,8 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import urllib.error
 from unittest import mock
@@ -673,6 +675,31 @@ class Ditado(unittest.TestCase):
             d.parar()
             self.assertFalse(d.travado)
         d.gravando = False
+
+    def test_apito_de_solto_nao_espera_a_deteccao_de_fala(self):
+        """Ditado longo: o corte em andamento e o VAD levam segundos; soltar o atalho responde antes deles."""
+        d = self.d
+        for tipo, traduz in (("iniciar", False), ("traduzir", True)):
+            liberar = threading.Event()
+            with self.subTest(tipo=tipo), \
+                    mock.patch.object(d.ajustes, "ler", return_value={"microfone_pronto": True}), \
+                    mock.patch.object(d, "fila_volume"), mock.patch.object(d, "LUZ") as luz, \
+                    mock.patch.object(d.som, "trechos_de_fala", side_effect=lambda _: liberar.wait(5) and []), \
+                    mock.patch.object(d.som, "tem_voz", return_value=True), \
+                    mock.patch.object(d, "transcrever_e_colar") as colar, mock.patch.object(d.plat, "bipe") as bipe:
+                d.quadros, d.fatiador, d.travado, d.outra_tecla = [b"\0\0"], None, False, False
+                d.gravando, d.tipo, d.inicio = True, tipo, time.time() - 60
+                d.parar()
+                try:
+                    bipe.assert_called_once_with(660, 60)
+                    luz.definir.assert_called_once_with("proc", traduz)
+                    colar.assert_not_called()
+                finally:
+                    liberar.set()
+                    comum.esperar(lambda: colar.called, 5)
+                colar.assert_called_once()
+                bipe.assert_called_once()  # um apito só por ditado
+                self.assertIn("voz", colar.call_args.args[-1])  # a espera aparece na linha de tempos
 
     def test_microfone_pronto_comeca_sem_ligar_e_nao_desliga_ao_parar(self):
         fluxo, ordem = self._comecar_e_parar(pronto=True, ativo=True, quadro_ha=0.01)
