@@ -4,7 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -13,7 +13,8 @@ import java.net.URL
  * baixa e entrega ao instalador do Android (ele pede a confirmação do usuário).
  */
 object Atualizador {
-    private const val API = "https://api.github.com/repos/renanrmsantos14/RenanTalk/releases/latest"
+    // Página pública, não a API: sem login, a API só aceita 60 consultas por hora para a rede inteira.
+    private const val RELEASES = "https://github.com/renanrmsantos14/RenanTalk/releases"
     private const val PACOTE = "RenanTalk.apk"
     const val INTERVALO_MS = 6 * 3600 * 1000L
 
@@ -23,25 +24,33 @@ object Atualizador {
 
     /** null = já está na mais recente (ou o release não tem APK). Lança exceção se não conseguir consultar. */
     fun procurar(): Novidade? {
-        val con = (URL(API).openConnection() as HttpURLConnection).apply {
+        val destino = consultar("$RELEASES/latest") { con ->
+            if (con.responseCode != 200) throw IOException("GitHub respondeu ${con.responseCode}")
+            con.url.toString()
+        }
+        val versao = Regras.versaoDoRelease(destino) ?: throw IOException("página de releases inesperada: $destino")
+        if (!Regras.versaoMaior(versao, BuildConfig.VERSION_NAME)) return null
+        val apk = "$RELEASES/download/v$versao/$PACOTE"
+        return when (val codigo = consultar(apk) { it.responseCode }) {
+            200 -> Novidade(versao, apk)
+            404 -> null
+            else -> throw IOException("GitHub respondeu $codigo")
+        }
+    }
+
+    /** HEAD seguindo os redirecionamentos; depois da resposta, `url` é o endereço final. */
+    private fun <T> consultar(url: String, ler: (HttpURLConnection) -> T): T {
+        val con = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "HEAD"
             connectTimeout = 10_000
             readTimeout = 15_000
-            setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "renantalk-android/${BuildConfig.VERSION_NAME}")
         }
-        val json = try {
-            JSONObject(con.inputStream.bufferedReader().use { it.readText() })
+        return try {
+            ler(con)
         } finally {
             con.disconnect()
         }
-        val versao = json.getString("tag_name").removePrefix("v")
-        if (!Regras.versaoMaior(versao, BuildConfig.VERSION_NAME)) return null
-        val assets = json.getJSONArray("assets")
-        for (i in 0 until assets.length()) {
-            val a = assets.getJSONObject(i)
-            if (a.getString("name") == PACOTE) return Novidade(versao, a.getString("browser_download_url"))
-        }
-        return null
     }
 
     /** Baixa direto para uma sessão do PackageInstaller (sem arquivo no armazenamento). Rodar fora da main thread. */

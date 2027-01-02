@@ -48,6 +48,11 @@ Lógica no CI (`RegrasTest.kt`): silêncio por tempo de voz (200 ms) e nova tent
 5. Dizer "sim" e "ok" baixo → o texto entra (o corte é de 200 ms de voz; "Não ouvi sua voz" aqui é falha).
 6. Deixar gravando 5 min → envia sozinho. Perda do microfone no meio não se provoca com facilidade: só conferir se acontecer.
 
+## Procurar atualização (aparelho)
+`Atualizador.kt` lê a versão do endereço para onde `releases/latest` redireciona, sem a API do GitHub (60 consultas por hora para a rede inteira). Lógica no CI: `RegrasTest.versaoDoRelease`.
+1. Tela do app → Atualização → "Procurar atualização": "Você já está na mais recente" ou "Nova versão disponível: vX".
+2. Com a cota da rede esgotada (`curl -s https://api.github.com/rate_limit` mostra `core` com `remaining` 0), o passo 1 tem que dar o mesmo resultado.
+
 ## Microfone do celular (com o PC na mesma rede)
 Precisa do VB-CABLE no PC e da aba Celular ligada (ver `verificar-janela`). Lógica de pacote: `MicProtocoloTest.kt` no CI, com o vetor `docs/features/microfone-pc/vetor.txt` também lido por `tests/test_microfone.py`.
 1. Ler o QR com a câmera → o app abre pareado, com a linha "Microfone do PC" aberta e o interruptor à direita dela.
